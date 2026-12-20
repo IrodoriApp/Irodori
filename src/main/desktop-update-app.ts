@@ -1,9 +1,68 @@
-import { app, shell } from 'electron'
+import { app, dialog, MenuItem, shell, type BrowserWindow, type Menu } from 'electron'
 import type { UpdateView } from '../shared/desktop-updates'
+import { runningBrewCopy } from './desktop-update-brew'
+import { brewApp, brewAppDirectory } from './desktop-update-brew-proof'
 import type { DesktopUpdateConfig } from './desktop-update-source'
 import { DesktopUpdates, type DesktopUpdateOptions } from './desktop-updates'
 
 declare const __IRODORI_DESKTOP_UPDATE_CONFIG__: DesktopUpdateConfig | null
+declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string | null
+
+// Only an explicit native menu command can start registration. No renderer
+// channel, startup scan, automatic check or launch argument can request it.
+export function addBrewEnrollment(menu: Menu, available: () => BrowserWindow | null) {
+  if (!__IRODORI_HOMEBREW_PUBLIC_KEY__) return
+  const submenu = menu.items[0]?.submenu
+  if (!submenu) return
+  let enrollment
+  try {
+    enrollment = runningBrewCopy(app, __IRODORI_HOMEBREW_PUBLIC_KEY__)
+  } catch {
+    return // Unknown account, runtime or path: don't interfere with ordinary startup.
+  }
+  if (!enrollment) return
+  const item = new MenuItem({
+    id: 'homebrew-enrollment',
+    label: 'Homebrew registration…',
+    async click() {
+      const window = available()
+      if (!item.enabled || !window) return
+      item.enabled = false
+      const frame = window.webContents.mainFrame
+      const current = () => window === available() && window.webContents.mainFrame === frame
+      try {
+        await enrollment.review(async (registered) => {
+          const { response } = await dialog.showMessageBox(window, {
+            type: 'question',
+            message: registered
+              ? 'Forget this Homebrew registration?'
+              : 'Register this Homebrew copy of Irodori?',
+            detail: `Irodori ${app.getVersion()} · ~/Applications/${brewAppDirectory}/${brewApp}\n\n${
+              registered
+                ? 'This removes only the local registration. Homebrew still owns the app.'
+                : 'Remember this installation on this Mac. This does not authorize downloads, updates or restarts.'
+            }`,
+            buttons: [registered ? 'Forget registration' : 'Register this copy', 'Cancel'],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true,
+          })
+          return response === 0
+        }, current)
+      } catch {
+        if (current())
+          await dialog.showMessageBox(window, {
+            type: 'warning',
+            message: 'Could not confirm this Homebrew installation.',
+            detail: 'Check the app and its Homebrew receipt. No update was started.',
+          })
+      } finally {
+        item.enabled = true
+      }
+    },
+  })
+  submenu.insert(1, item)
+}
 
 export function appUpdates(changed: (view: UpdateView) => void) {
   const test = globalThis as {

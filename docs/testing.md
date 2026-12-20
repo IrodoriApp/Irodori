@@ -55,6 +55,17 @@ catalog migration, original and backup hashes, checkpoint, Undo/Redo, display
 preference and offline notes. No test-account enrollment, private helper,
 production key or real browser download is involved.
 
+### Homebrew registration
+
+`npm run verify -- --target desktop-update-enrollment --target desktop-updates-ui`
+checks [registration](desktop-update-research.md#homebrew-enrollment) separately
+from transfers. On an active Apple Silicon desktop, it runs a temporary signed
+copy of `/bin/cat` inside a disposable app structure with Homebrew 7.0.18-shaped
+receipts. It verifies the actual process and bundle, signed recipe, consent,
+changed receipts, profile isolation, refusal and removal. The unconfigured
+hidden editor must have no registration command. This does not run Homebrew,
+launch a packaged editor, test the native confirmation sheet or qualify a tap.
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

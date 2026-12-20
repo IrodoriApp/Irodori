@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { cp, mkdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { enrollmentKey } from './src/main/desktop-update-brew-proof'
 import { desktopUpdateSource } from './src/main/desktop-update-source'
 import { nativeEncoderPath } from './src/main/export/encoder'
 import { nativeCpuExecutable } from './src/main/native-cpu-executable'
@@ -15,10 +16,20 @@ export default defineConfig(({ command }) => {
   const input = command === 'build' && process.env.IRODORI_DESKTOP_UPDATE_CONFIG
   const updateConfig = input ? JSON.parse(readFileSync(input, 'utf8')) : null
   if (input) desktopUpdateSource(updateConfig)
+  const brewInput = command === 'build' && process.env.IRODORI_HOMEBREW_PUBLIC_KEY
+  const brewKey = brewInput ? readFileSync(brewInput, 'base64') : null
+  if (brewKey !== null) {
+    if (process.platform !== 'darwin' || process.arch !== 'arm64')
+      throw new Error('Homebrew enrollment requires an Apple Silicon build.')
+    enrollmentKey(brewKey, updateConfig)
+  }
 
   return {
     main: {
-      define: { __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(updateConfig) },
+      define: {
+        __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(updateConfig),
+        __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(brewKey),
+      },
       plugins: [
         {
           name: 'irodori-opencv-runtime',

@@ -200,6 +200,35 @@ accepted pins and revision floor. A single DER instead of JSON verifies that
 one signer with a floor of 1, not the complete release policy. Without a config
 the app remains offline. Never distribute a build made with a rehearsal key.
 
+### Homebrew registration files
+
+**Local preparation only.** [Enrollment](../../docs/desktop-update-research.md#homebrew-enrollment)
+is separate from v1 discovery and never authorizes an upgrade. For a future
+Apple Silicon release newer than 0.3.11, verify a second, independent Ed25519
+SPKI DER public key out of band. Set `IRODORI_HOMEBREW_PUBLIC_KEY` to its absolute
+path alongside `IRODORI_DESKTOP_UPDATE_CONFIG` **only at build time**. No pin
+means no registration command. Reusing any discovery pin is refused.
+
+After qualifying the actual ZIP, independently review the SHA-256 and the
+40-hex `CDHash` printed by `codesign --display --verbose=3 --arch arm64` on
+its extracted, strictly verified app. Sign those values for the same stable
+version from protected offline storage, not a local Homebrew receipt:
+
+```sh
+node scripts/release/mac-brew-enrollment.ts /trusted/desktop.json /trusted/enrollment.der \
+  "$VERSION" "$ZIP_SHA256" "$ARM64_CDHASH" /staging/new-registration < /secure/enrollment-private.pem
+```
+
+The [signer](mac-brew-enrollment.ts) self-verifies before writing a fresh
+directory. It does not measure, qualify, publish or install the archive.
+`Casks/irodori.rb` is the complete app-only recipe for the versioned GitHub
+ZIP. `Identities/VERSION.signed` contains the 64-byte signature followed by
+the exact UTF-8 identity including the recipe and installed code hash. Keep
+prior signed identities when advancing the recipe. A release identity is
+immutable; it says nothing about update freshness or restart consent.
+Never publish the staging directory automatically, sign with a discovery
+key, or treat a matching ad-hoc seal as Apple notarization.
+
 ### Sign, verify, then publish
 
 On a trusted offline host, from a reviewed checkout with the complete changelog, use Node 24+:

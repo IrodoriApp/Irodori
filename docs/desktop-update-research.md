@@ -34,6 +34,50 @@ key, public cask or in-app installation is enabled by this work.
   verifies an actual HTTPS download and a quarantined cache hit. Neither the
   probe nor the fixture ships in the editor.
 
+## Homebrew enrollment
+
+[Enrollment #242](https://github.com/VaclavKlima/Irodori/issues/242) registers
+an **already installed** copy. It does not install Homebrew, add or trust a tap,
+run `brew`, download an offer, or change the manual v1 workflow. The proposed
+tap is not live. No current public package can enroll.
+
+1. **Before a first transition**, check the exact release and [shared-folder
+   warnings](install.md#before-upgrading), back up the entire folder, finish
+   saving and quit the ZIP copy on all devices. Never start an older editor
+   on migrated settings. Wait if the new version is older than the installed
+   version, lacks compatible sources, or the destination or cask is occupied.
+2. The future setup must use a reviewed Homebrew installation and the exact
+   `vaclavklima/irodori/irodori` cask with an explicit per-user app directory,
+   `~/Applications/Irodori (Homebrew)`. Do not adopt, move, overwrite or delete
+   a manual copy. The cask and download must be authenticated **before**
+   Homebrew evaluates anything. The checks here cannot secure that initial
+   installation retroactively. Open the managed copy at its exact path, not
+   by bundle ID. Respect all macOS approval decisions.
+3. In a [separately provisioned build](../scripts/release/README.md#homebrew-registration-files),
+   choose **Irodori → Homebrew registration…**. This native command is absent
+   from ordinary ZIP, development and isolated-profile launches. Review the
+   version and location. **Cancel** is the default. **Register this copy**
+   records an opt-in for this installation only. Use the same command to
+   **Forget registration** without affecting the cask or application data.
+
+[Main](../src/main/desktop-update-brew.ts) checks the active desktop owner,
+normal profile, direct Caskroom link, exact tap, explicit destination and
+single app-only receipt. It compares the recipe byte for byte with signed
+evidence and checks both the running process and the on-disk bundle against
+the installed version’s signed code identity. A newer signed recipe may
+coexist with the old identity. No Ruby is evaluated. On confirmation, the
+checks run again before changing `homebrew-enrollment.json` in the profile.
+That file is a local preference bound to file identities and receipt bytes,
+**not a credential or permission to replace anything**.
+
+If evidence disagrees, registration stops. Preserve the app, receipt and
+profile. Investigate missing or altered files before retrying. An external
+reinstall or restored profile can invalidate the binding. After independent
+review and with Irodori closed, retain a copy of the old registration file
+outside the profile before explicitly registering afresh. Do not repair a
+receipt by hand or delete migration backups. An eventual managed upgrade must
+advance the binding only after successful health checks.
+
 ## Consent and recovery
 
 The following are acceptance criteria for a **future managed installer**,
@@ -98,7 +142,7 @@ is preserved in the original local clone on `archive/desktop-update-research-240
 do not merge it into the release branch or publish its trial builds.
 
 **Next gate:** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224#issuecomment-7875873859)
-needs explicit enrollment, publisher and cask verification, a newer
-authenticated release pair, attended upgrades from HTTPS, interruption
-and recovery checks, and bounded post-health cleanup. Existing ZIPs
-alone do not establish any of these.
+needs a reviewed first install, publisher and Homebrew trust, verified
+enrollment with a real cask, newer authenticated releases, attended upgrades
+from HTTPS, interruption and recovery checks, and bounded post-health
+cleanup. Existing ZIPs alone do not establish any of these.
