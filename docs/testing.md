@@ -66,6 +66,22 @@ changed receipts, profile isolation, refusal and removal. The unconfigured
 hidden editor must have no registration command. This does not run Homebrew,
 launch a packaged editor, test the native confirmation sheet or qualify a tap.
 
+### Homebrew handoff
+
+```sh
+npm run verify -- --target desktop-update-handoff --target desktop-update-enrollment --target desktop-update-brew --target desktop-releases --target desktop-updates --target desktop-updates-ui --target shutdown-model --target shutdown-ui --target desktop-update-brew-ui
+```
+
+On an active Apple Silicon desktop with over 6 GiB free, the explicit
+`desktop-update-handoff` target uses the [registration fixture](#homebrew-registration),
+ephemeral signing keys, local streams and a private cache. It verifies
+transition signing, cancellation, discard, cache restoration, expiry,
+confirmed saves, an exclusive watcher, real non-GUI process exit and
+refusal on changed trust or uncertain installation. The cask operation
+is simulated, including a false success with the old receipt. No host
+Homebrew invocation, live download, Gatekeeper approval or relaunch.
+See [private handoff and release limits](desktop-update-research.md#private-homebrew-handoff).
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

@@ -1,5 +1,12 @@
-import { verify } from 'node:crypto'
-import { compareStableVersions, desktopAsset } from './desktop-releases.ts'
+import { createHash, verify } from 'node:crypto'
+import {
+  compareStableVersions,
+  desktopAsset,
+  desktopFeedLifetime,
+  type DesktopBuild,
+} from './desktop-releases.ts'
+import { checkBrewArchive } from './desktop-update-download.ts'
+import type { Discovery } from './desktop-update-install.ts'
 import { desktopPublicKey, type DesktopUpdateConfig } from './desktop-update-source.ts'
 
 export const brewTap = 'vaclavklima/irodori'
@@ -40,7 +47,7 @@ end
   const payload = Buffer.from(
     JSON.stringify({ schema: 'irodori-brew-enrollment-v1', tap: brewTap, sha256, cdhash, cask }),
   )
-  return { cask, cdhash, payload }
+  return { version, sha256, cask, cdhash, payload }
 }
 
 export function verifyBrewIdentity(bytes: Buffer, version: string, key: string) {
@@ -55,4 +62,50 @@ export function verifyBrewIdentity(bytes: Buffer, version: string, key: string) 
   const identity = brewIdentity(version, sha256, cdhash)
   if (!identity.payload.equals(payload)) throw new Error('Mismatched Homebrew release identity.')
   return identity
+}
+
+// Detached authorization for one transition. The two immutable identities
+// alone are not an upgrade path. The digest covers *all* signed discovery
+// bytes (including every migration warning), not just the chosen ZIP.
+export function brewUpgradePayload(
+  discovery: Discovery,
+  build: DesktopBuild,
+  from: ReturnType<typeof brewIdentity>,
+  to: ReturnType<typeof brewIdentity>,
+  now: number,
+) {
+  checkBrewArchive(build)
+  const { installed, digest, revision, issuedAt, expiresAt } = discovery
+  if (
+    installed !== from.version ||
+    to.version !== build.version ||
+    to.sha256 !== build.sha256 ||
+    compareStableVersions(installed, build.upgradeFrom) < 0 ||
+    compareStableVersions(installed, to.version) >= 0 ||
+    !/^[a-f0-9]{64}$/.test(digest) ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    !Number.isSafeInteger(now) ||
+    !Number.isSafeInteger(issuedAt) ||
+    !Number.isSafeInteger(expiresAt) ||
+    issuedAt < 1 ||
+    issuedAt > now ||
+    now >= expiresAt ||
+    expiresAt - issuedAt > desktopFeedLifetime
+  )
+    throw new Error('Unqualified Homebrew upgrade.')
+  const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+  return Buffer.from(
+    JSON.stringify({
+      schema: 'irodori-brew-upgrade-v1',
+      digest,
+      revision,
+      issuedAt,
+      expiresAt,
+      from: hash(from.payload),
+      to: hash(to.payload),
+      upgradeFrom: build.upgradeFrom,
+      size: build.size,
+    }),
+  )
 }

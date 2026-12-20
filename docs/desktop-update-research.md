@@ -78,6 +78,36 @@ outside the profile before explicitly registering afresh. Do not repair a
 receipt by hand or delete migration backups. An eventual managed upgrade must
 advance the binding only after successful health checks.
 
+## Private Homebrew handoff
+
+[#243](https://github.com/VaclavKlima/Irodori/issues/243) connects the existing
+update controls and shutdown coordinator to an **optional main-process owner**.
+The public entry does not provide one. Even a provisioned build with a registered
+copy and two signed identities needs a [separately approved transition](../scripts/release/README.md#homebrew-upgrade-authorization)
+for the exact discovery revision and starting version.
+
+- [The editor](../src/main/desktop-update-brew-installer.ts) checks without
+  transferring anything. An explicit action stages one ZIP under the profile’s
+  private `homebrew-cache/downloads`. The size, SHA-256, file identity, cask
+  shortcut and quarantine must agree after offline `brew fetch`. A fresh check
+  can recover a verified download, never restart consent. Unknown files or a
+  pending installation lock prevent cleanup. The same-volume 6 GiB reserve is
+  a qualification floor, not a measured production space bound.
+- [The installation owner](../src/main/desktop-update-brew-owner.ts) locks the
+  attempt and subscribes to process exit before saves. It needs both the
+  attempt-specific drain receipt and independent exit, within the original
+  restart deadline. It rechecks the saved revision, registration, app, receipt,
+  signed transition, ZIP and quarantine around backup. Only then may Homebrew
+  upgrade the named cask without quitting another app. Verify the resulting
+  receipt, strict arm64 seal and quarantine even on command success. On
+  uncertainty preserve evidence and stop; never retry the command blindly.
+
+The supervisor contract is exercised in isolation. There is **no shipping
+supervisor**. Production still needs an independent native process, pinned
+offline Homebrew environment, protected extraction and complete inventory,
+durable recovery across both app and receipt, relaunch, health and retirement.
+Do not treat the TypeScript handoff as a recovery journal or ship the Rust fixture.
+
 ## Consent and recovery
 
 The following are acceptance criteria for a **future managed installer**,
@@ -134,6 +164,13 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   it. A separate benchmark reduced median full verification from 4.080 to
   2.688 s per private bundle, not per restart. The experiments used
   disposable keys and do not establish production publisher identity.
+- [Handoff qualification](https://github.com/VaclavKlima/Irodori/issues/243)
+  exercised one actual Homebrew 7.0.18 upgrade of inert fixtures, 1.2.3 → 1.2.4.
+  The ZIP stream was local; the harness supplied registration and observed a
+  separate test process exit. Both the replacement and independent APFS backup
+  matched their receipts, files, modes and arm64 signatures, with quarantine on
+  9/9 entries each. Neither was launched. [Regression tests](testing.md#homebrew-handoff)
+  cover the running copy separately with a simulated cask operation.
 
 [Cleanup #240](https://github.com/VaclavKlima/Irodori/issues/240) retired the
 direct adapter and account-specific handoff tools. The pre-cleanup worktree

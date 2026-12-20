@@ -229,6 +229,28 @@ immutable; it says nothing about update freshness or restart consent.
 Never publish the staging directory automatically, sign with a discovery
 key, or treat a matching ad-hoc seal as Apple notarization.
 
+### Homebrew upgrade authorization
+
+**Private qualification only.** Review the source and target identities,
+the complete discovery history (especially migration warnings), and the
+qualified ZIP before signing. Use a fresh staging tap containing both
+`Identities` files and the target `Casks/irodori.rb`. Create its `Upgrades`
+directory and sign one explicitly supported starting version at a time:
+
+```sh
+node scripts/release/mac-brew-upgrade.ts /trusted/desktop.json /trusted/enrollment.der \
+  /private/desktop-v1.signed /staging/tap /private "$FROM" "$TO" \
+  "/staging/tap/Upgrades/$FROM-$TO.sig" < /secure/enrollment-private.pem
+```
+
+The [offline signer](mac-brew-upgrade.ts) verifies discovery, both identities,
+the target recipe and local archive. It writes a new 64-byte Ed25519 signature
+over the [reconstructed transition](../../src/main/desktop-update-brew-proof.ts),
+not a command or a new feed. Any discovery refresh changes the digest; review
+and re-sign each approved pair. A missing or mismatched signature leaves
+discovery manual. This does not provision a supervisor, run Homebrew, authorize
+a restart or publish anything.
+
 ### Sign, verify, then publish
 
 On a trusted offline host, from a reviewed checkout with the complete changelog, use Node 24+:

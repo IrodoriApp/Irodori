@@ -1,0 +1,607 @@
+import { expect, test } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { createHash, randomUUID, sign, verify } from 'node:crypto'
+import { once } from 'node:events'
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, relative } from 'node:path'
+import { brewIdentity, brewUpgradePayload } from '../src/main/desktop-update-brew-proof'
+import {
+  BrewInstaller,
+  checkBrewSpace,
+  type BrewPackage,
+} from '../src/main/desktop-update-brew-installer'
+import { OfflineBrewOwner, type BrewSupervisor } from '../src/main/desktop-update-brew-owner'
+import { brewArchiveName } from '../src/main/desktop-update-download'
+import { DesktopUpdateStore } from '../src/main/desktop-update-store'
+import { DesktopUpdates } from '../src/main/desktop-updates'
+import { ShutdownCoordinator } from '../src/main/shutdown'
+import type { UpdateAction, UpdateView } from '../src/shared/desktop-updates'
+import {
+  der,
+  dir,
+  privateKey,
+  publicKey,
+  seal,
+  signedBundle,
+  version,
+  withBrewCopy,
+  type BrewFixture,
+} from './desktop-update-brew.helpers'
+import { build, config, feed, mac, signed } from './desktop-updates.helpers'
+
+const next = '1.2.4'
+const zip = Buffer.from('local archive fixture')
+const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+const target = {
+  ...build(next, { platform: 'darwin', requirements: { minimumMacOS: '26.0' } }),
+  upgradeFrom: version,
+  sha256: sha(zip),
+  size: zip.length,
+}
+let root: string
+test.beforeEach(() => {
+  root = mkdtempSync(join(realpathSync(tmpdir()), 'irodori-handoff-'))
+})
+test.afterEach(() => rmSync(root, { force: true, recursive: true }))
+
+function listing() {
+  const value = feed()
+  const last = value.history.at(-1)!
+  for (const v of [version, next])
+    value.history.push({ ...last, version: v, migrationWarning: null })
+  value.builds = [target]
+  const bytes = signed(value)
+  const { issuedAt, expiresAt, revision } = value
+  const discovery = { installed: version, digest: sha(bytes), issuedAt, expiresAt, revision }
+  return { bytes, discovery, value }
+}
+
+test('the offline signer binds both identities, exact discovery bytes and the local ZIP', () => {
+  const { bytes, discovery } = listing()
+  const from = brewIdentity(version, 'ab'.repeat(32), 'aa'.repeat(20))
+  const to = brewIdentity(next, target.sha256, 'bb'.repeat(20))
+  const pin = join(root, 'public.der')
+  const policy = join(root, 'public.json')
+  const input = join(root, 'desktop-v1.signed')
+  const output = join(root, 'transition.sig')
+  const cask = join(root, 'Casks/irodori.rb')
+  const file = join(root, basename(target.url))
+  dir(dirname(cask))
+  dir(join(root, 'Identities'))
+  for (const identity of [from, to])
+    writeFileSync(join(root, 'Identities', `${identity.version}.signed`), seal(identity.payload))
+  writeFileSync(pin, der)
+  writeFileSync(policy, JSON.stringify(config))
+  writeFileSync(input, bytes)
+  writeFileSync(cask, to.cask)
+  const stage = () =>
+    execFileSync(
+      process.execPath,
+      [
+        'scripts/release/mac-brew-upgrade.ts',
+        policy,
+        pin,
+        input,
+        root,
+        root,
+        version,
+        next,
+        output,
+      ],
+      { input: privateKey.export({ type: 'pkcs8', format: 'pem' }), stdio: 'pipe' },
+    )
+  writeFileSync(file, Buffer.alloc(zip.length))
+  expect(stage).toThrow(/digest mismatch/)
+  writeFileSync(file, zip)
+  writeFileSync(cask, to.cask + '# changed')
+  expect(stage).toThrow(/cask does not match/)
+  expect(existsSync(output)).toBe(false)
+  writeFileSync(cask, to.cask)
+  stage()
+  expect(stage).toThrow(/EEXIST/)
+  const proof = readFileSync(output)
+  expect(proof).toHaveLength(64)
+  const payload = (patch = {}) =>
+    brewUpgradePayload({ ...discovery, ...patch }, target, from, to, Date.now())
+  expect(verify(null, payload(), publicKey, proof)).toBe(true)
+  for (const patch of [
+    { digest: '22'.repeat(32) },
+    { revision: 6 },
+    { expiresAt: discovery.expiresAt - 1 },
+  ])
+    expect(verify(null, payload(patch), publicKey, proof)).toBe(false)
+  expect(() => payload({ installed: '1.2.2' })).toThrow()
+  expect(() => payload({ expiresAt: Date.now() })).toThrow()
+  expect(() => brewUpgradePayload(discovery, target, from, from, Date.now())).toThrow()
+})
+
+function mark(path: string) {
+  // Homebrew 7.0.18 emitted an empty agent name on this Mac.
+  execFileSync('/usr/bin/xattr', [
+    '-w',
+    'com.apple.quarantine',
+    `0081;6b27b7d4;;${randomUUID()}`,
+    path,
+  ])
+}
+
+function prepare(f: BrewFixture) {
+  const { bytes, discovery, value } = listing()
+  const staged = join(root, 'new/Irodori.app')
+  const to = f.publish(next, signedBundle(staged, next), target.sha256)
+  const proof = join(f.tap, 'Upgrades', `${version}-${next}.sig`)
+  dir(dirname(proof))
+  const approve = (offer = discovery) =>
+    writeFileSync(
+      proof,
+      sign(null, brewUpgradePayload(offer, target, f.source, to, Date.now()), privateKey),
+    )
+  approve()
+  writeFileSync(
+    join(root, 'release-highlights.json'),
+    JSON.stringify({
+      schema: 1,
+      notice: value.notice,
+      history: value.history.slice(0, -1),
+    }),
+  )
+  const cache = join(f.profile, 'homebrew-cache')
+  const downloads = join(cache, 'downloads')
+  const archive = join(downloads, brewArchiveName(target))
+  const shortcut = join(cache, 'Cask', `irodori--${next}.zip`)
+  const lock = join(f.profile, 'homebrew-install.lock')
+  const events: string[] = []
+  const supervisor: BrewSupervisor = {
+    ...f.copy,
+    async observeExit(pid, signal) {
+      expect(pid).toBe(f.child.pid)
+      events.push('watch')
+      return {
+        exited: once(f.child, 'exit', { signal }).then(([code]) => {
+          expect(code).toBe(0)
+          events.push('exit')
+        }),
+      }
+    },
+    async brew(args, path) {
+      expect(path).toBe(cache)
+      const item = 'vaclavklima/irodori/irodori'
+      events.push(args[0])
+      if (args[0] === 'fetch') {
+        expect(args).toEqual(['fetch', '--cask', item])
+        expect(readFileSync(archive)).toEqual(zip)
+        mark(archive)
+        dir(dirname(shortcut))
+        symlinkSync(relative(dirname(shortcut), archive), shortcut)
+        return
+      }
+      expect(args).toEqual([
+        'upgrade',
+        '--cask',
+        '--yes',
+        '--no-quit',
+        '--require-sha',
+        `--appdir=${dirname(f.bundle)}`,
+        item,
+      ])
+      expect(f.child.exitCode).toBe(0)
+      expect(existsSync(lock)).toBe(true)
+      // Simulate only Homebrew's filesystem result. No Ruby or GUI is run.
+      renameSync(f.bundle, join(root, 'old.app'))
+      renameSync(staged, f.bundle)
+      mark(f.bundle)
+      for (const parent of [f.room, join(f.room, '.metadata')])
+        renameSync(join(parent, version), join(parent, next))
+      writeFileSync(
+        f.receipt,
+        JSON.stringify({ ...f.tab, source: { ...f.tab.source, version: next } }),
+      )
+    },
+    async retain() {
+      events.push('retain')
+    },
+    async installed() {
+      events.push('verified')
+    },
+    async recoveryRequired() {
+      events.push('recovery')
+    },
+  }
+  const owner = new OfflineBrewOwner(supervisor)
+  const installer = new BrewInstaller(f.registration, owner, async (url, init) => {
+    expect(url).toBe(target.url)
+    expect(init?.credentials).toBe('omit')
+    events.push('transfer')
+    return new Response(zip, { headers: { 'Content-Length': String(zip.length) } })
+  })
+  const inspect = () => installer.inspect(target, discovery)
+  const trust = async (offer = discovery) => {
+    const { digest, revision, expiresAt } = offer
+    await new DesktopUpdateStore(f.profile).save({
+      lastLaunch: version,
+      trusted: { digest, revision, expiresAt },
+    })
+  }
+  const enroll = async () => {
+    await trust()
+    await f.registration.review(
+      async () => true,
+      () => true,
+    )
+  }
+  return {
+    installer,
+    owner,
+    supervisor,
+    inspect,
+    enroll,
+    events,
+    discovery,
+    bytes,
+    proof,
+    approve,
+    archive,
+    downloads,
+    shortcut,
+    lock,
+    cache,
+    trust,
+  }
+}
+
+async function fixture(run: (f: BrewFixture, ctx: ReturnType<typeof prepare>) => Promise<void>) {
+  await withBrewCopy(root, async (f) => run(f, prepare(f)))
+}
+
+test.describe('registered Apple Silicon handoff', () => {
+  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64', 'Apple Silicon only.')
+
+  test('a valid listing and even a registered recipe do not alone enable a transfer', async () => {
+    await fixture(async (f, t) => {
+      await expect(t.inspect()).rejects.toThrow()
+      await t.enroll()
+      unlinkSync(t.proof)
+      await expect(t.inspect()).rejects.toThrow()
+      writeFileSync(t.proof, Buffer.alloc(64))
+      await expect(t.inspect()).rejects.toThrow()
+      t.approve()
+      await expect(
+        t.installer.inspect(target, { ...t.discovery, digest: '12'.repeat(32) }),
+      ).rejects.toThrow()
+      const offer = await t.inspect()
+      expect(offer.ready).toBe(false)
+      const authorized = await f.registration.authorize(target, t.discovery)
+      await expect(checkBrewSpace(authorized, Number.MAX_SAFE_INTEGER)).rejects.toThrow()
+      await t.enroll() // Forget registration.
+      await expect(offer.download(new AbortController().signal, () => {})).rejects.toThrow()
+      expect(t.events).toEqual([])
+      expect(existsSync(t.cache)).toBe(false)
+    })
+  })
+
+  test('cancel, missing quarantine, retry, restore and discard own only the staged files', async () => {
+    await fixture(async (_f, t) => {
+      await t.enroll()
+      const first = await t.inspect()
+      const cancel = new AbortController()
+      await expect(first.download(cancel.signal, () => cancel.abort())).rejects.toMatchObject({
+        name: 'AbortError',
+      })
+      expect(readdirSync(t.downloads)).toEqual([])
+      const brew = t.supervisor.brew
+      t.supervisor.brew = async () => {
+        dir(dirname(t.shortcut))
+        symlinkSync(relative(dirname(t.shortcut), t.archive), t.shortcut)
+      }
+      const download = () => first.download(new AbortController().signal, () => {})
+      await expect(download()).rejects.toThrow()
+      expect(readdirSync(t.downloads)).toEqual([])
+      expect(readdirSync(dirname(t.shortcut))).toEqual([])
+      t.supervisor.brew = brew
+      expect(await download()).toBe(true)
+      const restored = await t.inspect()
+      expect(restored.ready).toBe(true)
+      expect(t.events).toEqual(['transfer', 'transfer', 'transfer', 'fetch'])
+      const foreign = join(t.downloads, 'keep')
+      writeFileSync(foreign, 'unrelated')
+      await expect(restored.discard()).rejects.toThrow()
+      expect(readFileSync(foreign, 'utf8')).toBe('unrelated')
+      unlinkSync(foreign)
+      await restored.discard()
+      expect(existsSync(t.downloads)).toBe(false)
+      expect(readdirSync(dirname(t.shortcut))).toEqual([])
+      expect((await t.inspect()).ready).toBe(false)
+    })
+  })
+
+  test('refuse a changed cache, replacement inode, symlink and altered receipt', async () => {
+    await fixture(async (f, t) => {
+      await t.enroll()
+      const offer = await t.inspect()
+      await offer.download(new AbortController().signal, () => {})
+      const restart = () =>
+        offer.restart(
+          () => true,
+          async () => 'kept-open',
+          Date.now() + 60_000,
+        )
+      const backup = join(root, 'saved')
+      renameSync(t.archive, backup)
+      symlinkSync(backup, t.archive)
+      await expect(restart()).rejects.toThrow()
+      unlinkSync(t.archive)
+      writeFileSync(t.archive, zip, { mode: 0o600 })
+      await expect(offer.discard()).rejects.toThrow()
+      expect(readFileSync(t.archive)).toEqual(zip)
+      unlinkSync(t.archive)
+      renameSync(backup, t.archive)
+      writeFileSync(f.receipt, '{}')
+      await expect(restart()).rejects.toThrow()
+      writeFileSync(f.receipt, JSON.stringify(f.tab))
+      writeFileSync(t.archive, Buffer.alloc(zip.length))
+      await expect(restart()).rejects.toThrow(/digest/)
+      await expect(t.inspect()).rejects.toThrow(/digest/)
+      expect(existsSync(t.downloads)).toBe(false)
+      expect(t.events).toEqual(['transfer', 'fetch'])
+    })
+  })
+
+  test('a newer authorization retires the superseded download without arming a restart', async () => {
+    await fixture(async (f, t) => {
+      await t.enroll()
+      const offer = await t.inspect()
+      await offer.download(new AbortController().signal, () => {})
+      const newer = { ...t.discovery, revision: t.discovery.revision + 1, digest: 'ba'.repeat(32) }
+      t.approve(newer)
+      await t.trust(newer)
+      const replacement = await t.installer.inspect(target, newer)
+      expect(replacement.ready).toBe(false)
+      expect(existsSync(t.archive)).toBe(false)
+      await replacement.download(new AbortController().signal, () => {})
+      await replacement.discard()
+      expect(existsSync(t.downloads)).toBe(false)
+      expect(readFileSync(f.receipt, 'utf8')).toBe(JSON.stringify(f.tab))
+      expect(t.events).toEqual(['transfer', 'fetch', 'transfer', 'fetch'])
+    })
+  })
+
+  test('expiry after a new check removes the verified download, not the user’s other files', async () => {
+    await fixture(async (f, t) => {
+      await t.enroll()
+      let clock = Date.now()
+      let view!: UpdateView
+      const app = new DesktopUpdates({
+        version,
+        profile: f.profile,
+        appPath: root,
+        config,
+        runtime: async () => mac,
+        now: () => clock,
+        installer: t.installer,
+        request: async () => new Response(t.bytes),
+        changed: (next) => {
+          view = next
+        },
+        openExternal: async () => {
+          throw Error('Unexpected browser')
+        },
+      })
+      const file = join(f.profile, 'user.zip')
+      writeFileSync(file, zip)
+      try {
+        await app.start()
+        await app.check()
+        await app.act(view.offer!.id, 'download', {
+          idle: () => true,
+          retrySave: async () => false,
+          shutdown: async () => {
+            throw Error('No restart')
+          },
+        })
+        await app.check()
+        expect(view.offer?.install?.phase).toBe('ready')
+        clock = t.discovery.expiresAt
+        app.resume()
+        expect(view.offer).toBeNull()
+      } finally {
+        await app.stop()
+      }
+      expect(t.events).toEqual(['transfer', 'fetch'])
+      expect(existsSync(t.downloads)).toBe(false)
+      expect(readFileSync(file)).toEqual(zip)
+    })
+  })
+
+  test('a failed save and save retry cannot authorize replacement; a fresh action waits for exit', async () => {
+    await fixture(async (f, t) => {
+      await t.enroll()
+      let view!: UpdateView
+      const app = new DesktopUpdates({
+        version,
+        profile: f.profile,
+        appPath: root,
+        config,
+        runtime: async () => mac,
+        installer: t.installer,
+        request: async () => new Response(t.bytes),
+        changed: (next) => {
+          view = next
+        },
+        openExternal: async () => {
+          throw Error('Unexpected browser')
+        },
+      })
+      let saved = false
+      const shutdown = new ShutdownCoordinator({
+        pauseAdmission() {},
+        confirmTasks: async () => false,
+        sealAdmission() {},
+        flushEdits: async () =>
+          saved ? { status: 'saved' } : { status: 'unknown', reason: 'fixture' },
+        flushWorkspace: async () => ({ status: 'saved' }),
+        recover: async () => {
+          throw Error('No Quit anyway')
+        },
+        async cleanup() {
+          await app.stop()
+          t.events.push('drain')
+        },
+        report(error) {
+          throw error
+        },
+        exit(code) {
+          t.events.push(`closing ${code}`)
+        },
+      })
+      const act = (action: UpdateAction) =>
+        app.act(view.offer!.id, action, {
+          idle: () => true,
+          shutdown: (done, current) => shutdown.requestUpdate(current, done),
+          retrySave: async () => (saved = true),
+        })
+      try {
+        await app.start()
+        await app.check()
+        expect(view.offer?.install?.phase).toBe('available')
+        expect(t.events).toEqual([])
+        await act('update-now')
+        expect(view.offer?.install?.phase).toBe('unsaved')
+        expect(existsSync(t.lock)).toBe(false)
+        await act('retry-save')
+        expect(view.offer?.install?.phase).toBe('ready')
+        expect(t.events).toEqual(['transfer', 'fetch', 'watch'])
+        await act('restart')
+        expect(t.events).toEqual(['transfer', 'fetch', 'watch', 'watch', 'drain', 'closing 0'])
+        expect(existsSync(t.lock)).toBe(true)
+        expect(f.child.exitCode).toBeNull()
+        f.child.stdin.end()
+        await t.owner.settled()
+        expect(t.events.slice(-4)).toEqual(['exit', 'retain', 'upgrade', 'verified'])
+        expect(existsSync(t.lock)).toBe(false)
+        expect(lstatSync(t.archive).isFile()).toBe(true) // Not a health receipt.
+        expect(JSON.parse(readFileSync(f.marker, 'utf8')).version).toBe(version)
+      } finally {
+        await app.stop()
+      }
+    })
+  })
+
+  test('lost consent, overlapping watches and incorrect receipts never reach the cask', async () => {
+    await fixture(async (_f, t) => {
+      await t.enroll()
+      const offer = await t.inspect()
+      await offer.download(new AbortController().signal, () => {})
+      const deadline = Date.now() + 60_000
+      await expect(
+        offer.restart(
+          () => true,
+          async (done) => {
+            await done(() => false)
+            return 'closing'
+          },
+          deadline,
+        ),
+      ).rejects.toThrow()
+      expect(existsSync(t.lock)).toBe(false)
+      const original = t.owner.watch.bind(t.owner)
+      let held!: BrewPackage
+      t.owner.watch = async (candidate, attempt, limit) => {
+        held = candidate
+        return original(candidate, attempt, limit)
+      }
+      await offer.restart(
+        () => true,
+        async () => 'closing',
+        deadline,
+      )
+      expect(existsSync(t.lock)).toBe(false)
+      await expect(original(held, 'too late', Date.now() - 1)).rejects.toThrow()
+      const watcher = await original(held, 'first', deadline)
+      await expect(original(held, 'second', deadline)).rejects.toThrow()
+      await expect(offer.discard()).rejects.toThrow()
+      await expect(watcher.drained('other')).rejects.toThrow()
+      await expect(watcher.drained('first')).rejects.toThrow()
+      expect(existsSync(t.lock)).toBe(false)
+      expect(t.events).not.toContain('upgrade')
+    })
+  })
+
+  test('ordinary exit without a drain receipt releases the watcher, not the upgrade', async () => {
+    await fixture(async (f, t) => {
+      await t.enroll()
+      const offer = await t.inspect()
+      await offer.download(new AbortController().signal, () => {})
+      const earlyExit = once(f.child, 'exit')
+      await expect(
+        offer.restart(
+          () => true,
+          async (done) => {
+            f.child.stdin.end()
+            await earlyExit
+            await expect.poll(() => existsSync(t.lock)).toBe(false)
+            await done(() => true)
+            return 'closing'
+          },
+          Date.now() + 60_000,
+        ),
+      ).rejects.toThrow()
+      expect(t.events).toEqual(['transfer', 'fetch', 'watch', 'exit'])
+      expect(readFileSync(t.archive)).toEqual(zip)
+    })
+  })
+
+  for (const failure of [
+    'registration revoked',
+    'revision advanced',
+    'receipt replaced',
+    'command returned without switching',
+  ]) {
+    test(`after exit: ${failure} requires recovery, never a blind second attempt`, async () => {
+      await fixture(async (f, t) => {
+        await t.enroll()
+        const offer = await t.inspect()
+        await offer.download(new AbortController().signal, () => {})
+        t.supervisor.retain = async () => {
+          if (failure === 'registration revoked') unlinkSync(f.marker)
+          if (failure === 'revision advanced')
+            await t.trust({ ...t.discovery, revision: t.discovery.revision + 1 })
+          if (failure === 'receipt replaced') {
+            renameSync(f.receipt, join(root, 'original'))
+            writeFileSync(f.receipt, JSON.stringify(f.tab))
+          }
+        }
+        t.supervisor.brew = async () => {
+          t.events.push('upgrade')
+        }
+        await offer.restart(
+          () => true,
+          async (done) => {
+            await done(() => true)
+            return 'closing'
+          },
+          Date.now() + 60_000,
+        )
+        f.child.stdin.end()
+        await expect(t.owner.settled()).rejects.toThrow()
+        expect(t.events.at(-1)).toBe('recovery')
+        expect(t.events.includes('upgrade')).toBe(failure === 'command returned without switching')
+        expect(existsSync(t.lock)).toBe(true)
+        await expect(offer.discard()).rejects.toThrow()
+        expect(readFileSync(t.archive)).toEqual(zip)
+      })
+    })
+  }
+})

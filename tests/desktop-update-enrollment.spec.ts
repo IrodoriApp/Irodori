@@ -1,14 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { generateKeyPairSync, sign } from 'node:crypto'
-import { once } from 'node:events'
+import { execFileSync } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
   existsSync,
   linkSync,
   lstatSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -28,15 +25,21 @@ import {
   verifyBrewIdentity,
 } from '../src/main/desktop-update-brew-proof'
 import { verifyDesktopFeed } from '../src/main/desktop-releases'
+import {
+  archive,
+  der,
+  dir,
+  key,
+  privateKey,
+  publicKey,
+  seal,
+  version,
+  withBrewCopy,
+  type BrewFixture,
+} from './desktop-update-brew.helpers'
 import { config, feed, signed } from './desktop-updates.helpers'
 
-const version = '1.2.3'
-const archive = 'ab'.repeat(32)
-const { privateKey, publicKey } = generateKeyPairSync('ed25519')
-const der = publicKey.export({ type: 'spki', format: 'der' })
-const key = der.toString('base64')
-const seal = (bytes: Buffer) => Buffer.concat([sign(null, bytes, privateKey), bytes])
-const dir = (path: string) => mkdirSync(path, { mode: 0o700, recursive: true })
+const fixture = (run: (f: BrewFixture) => Promise<void>) => withBrewCopy(root, run)
 let root: string
 test.beforeEach(() => {
   root = mkdtempSync(join(realpathSync(tmpdir()), 'irodori-registration-'))
@@ -95,117 +98,6 @@ test('the offline signer stages only a fixed recipe and an independent enrollmen
   expect(() => brewIdentity(version, 'not a digest', cdhash)).toThrow()
   expect(() => brewIdentity(version, archive, 'invalid')).toThrow()
 })
-
-// Use a disposable, ad-hoc signed non-GUI process. No Homebrew command,
-// installed editor, LaunchServices, profile, or connection to a feed is needed.
-async function fixture(run: (f: ReturnType<typeof setup>) => Promise<void>) {
-  const f = setup()
-  const closed = once(f.child, 'close')
-  try {
-    await once(f.child, 'spawn')
-    await run(f)
-  } finally {
-    f.child.stdin.end()
-    await closed
-  }
-}
-
-function setup() {
-  const home = join(root, 'home')
-  const prefix = join(root, 'prefix')
-  const profile = join(home, 'Library/Application Support/Irodori')
-  const apps = join(home, 'Applications/Irodori (Homebrew)')
-  const bundle = join(apps, 'Irodori.app')
-  const executable = join(bundle, 'Contents/MacOS/Irodori')
-  const marker = join(profile, 'homebrew-enrollment.json')
-  const room = join(prefix, 'Caskroom/irodori')
-  const link = join(room, version, 'Irodori.app')
-  const meta = join(room, '.metadata')
-  const saved = join(meta, version, '20261220010101.000/Casks')
-  const receipt = join(meta, 'INSTALL_RECEIPT.json')
-  const settings = join(meta, 'config.json')
-  const tap = join(prefix, 'Library/Taps/vaclavklima/homebrew-irodori')
-  const recipe = join(tap, 'Casks/irodori.rb')
-  const identities = join(tap, 'Identities')
-  const pins = join(prefix, 'var/homebrew/pinned_casks')
-  for (const path of [
-    profile,
-    join(bundle, 'Contents/MacOS'),
-    join(bundle, 'Contents/Resources'),
-    join(prefix, 'bin'),
-    join(room, version),
-    saved,
-    join(tap, 'Casks'),
-    identities,
-    pins,
-  ])
-    dir(path)
-  writeFileSync(join(prefix, 'bin/brew'), 'must not run', { mode: 0o700 })
-  writeFileSync(
-    join(bundle, 'Contents/Info.plist'),
-    JSON.stringify({
-      CFBundleExecutable: 'Irodori',
-      CFBundleIdentifier: 'io.github.vaclavklima.Irodori',
-      CFBundlePackageType: 'APPL',
-      CFBundleVersion: version,
-      CFBundleShortVersionString: version,
-      LSMinimumSystemVersion: '26.0',
-    }),
-  )
-  execFileSync('/usr/bin/plutil', ['-convert', 'xml1', join(bundle, 'Contents/Info.plist')])
-  copyFileSync('/bin/cat', executable)
-  chmodSync(executable, 0o755)
-  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', bundle], {
-    stdio: 'pipe',
-  })
-  const display = spawnSync('/usr/bin/codesign', ['-d', '--verbose=3', '--arch', 'arm64', bundle], {
-    encoding: 'utf8',
-  })
-  expect(display.status, display.stderr).toBe(0)
-  const cdhash = /^CDHash=([a-f0-9]{40})$/m.exec(display.stderr)![1]
-  function publish(v: string, hash = cdhash) {
-    const identity = brewIdentity(v, archive, hash)
-    writeFileSync(recipe, identity.cask)
-    writeFileSync(join(identities, `${v}.signed`), seal(identity.payload))
-  }
-  publish(version)
-  symlinkSync(bundle, link)
-  // Homebrew 7.0.18 Cask::Tab and Cask::Config, simple app-only artifact.
-  const tab = {
-    homebrew_version: '7.0.18',
-    loaded_from_api: false,
-    loaded_from_internal_api: false,
-    installed_on_request: true,
-    arch: 'arm64',
-    uninstall_flight_blocks: false,
-    runtime_dependencies: {},
-    uninstall_artifacts: [{ app: ['Irodori.app'] }],
-    source: { tap: 'vaclavklima/irodori', path: recipe, tap_git_head: 'a1'.repeat(20), version },
-  }
-  writeFileSync(receipt, JSON.stringify(tab))
-  writeFileSync(settings, JSON.stringify({ explicit: { appdir: apps } }))
-  writeFileSync(join(saved, 'irodori.json'), '{}')
-  const child = spawn(executable, [], { stdio: ['pipe', 'ignore', 'ignore'], timeout: 20_000 })
-  const copy = { home, prefix, profile, executable, version, pid: child.pid!, key }
-  const registration = new BrewEnrollment(copy)
-  return {
-    registration,
-    copy,
-    child,
-    bundle,
-    profile,
-    marker,
-    receipt,
-    tab,
-    room,
-    link,
-    saved,
-    settings,
-    recipe,
-    pins,
-    publish,
-  }
-}
 
 test.describe('Apple Silicon installation evidence', () => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64', 'Apple Silicon only.')

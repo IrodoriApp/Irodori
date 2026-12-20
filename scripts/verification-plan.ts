@@ -1037,6 +1037,7 @@ const definitions: Suite[] = [
   { file: 'desktop-update-helper', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-update-brew', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-update-enrollment', group: 'node', scopes: [], explicitOnly: true },
+  { file: 'desktop-update-handoff', group: 'node', scopes: [], explicitOnly: true },
   {
     file: 'desktop-update-brew-ui',
     group: 'raw-gpu',

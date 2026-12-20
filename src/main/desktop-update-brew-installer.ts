@@ -1,0 +1,375 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { lstat, mkdir, opendir, readlink, realpath, rmdir, statfs, unlink } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { promisify } from 'node:util'
+import { verifyDesktopArchive, type DesktopBuild } from './desktop-releases'
+import {
+  brewFile,
+  brewFileIdentity,
+  readBrewFile,
+  type BrewEnrollment,
+} from './desktop-update-brew'
+import { brewToken } from './desktop-update-brew-proof'
+import { brewArchiveName, maxBrewArchiveBytes, stageBrewDownload } from './desktop-update-download'
+import type { Discovery, UpdateInstaller, VerifiedInstall } from './desktop-update-install'
+import { settingsFiles } from './resource-settings'
+
+type Authorization = Awaited<ReturnType<BrewEnrollment['authorize']>>
+type Offer = Readonly<
+  Authorization & {
+    build: DesktopBuild
+    discovery: Discovery
+  }
+>
+export type BrewPackage = Readonly<
+  Offer & {
+    archive: string
+    archiveId: string
+  }
+>
+
+// Main never executes a cask or replaces a bundle. A single offline owner
+// must verify the cached file, preserve quarantine and take the exclusive
+// installation lock before shutdown. Only it can observe actual process exit.
+export interface BrewInstallationOwner {
+  fetch(candidate: BrewPackage, signal: AbortSignal): Promise<void>
+  watch(
+    candidate: BrewPackage,
+    attempt: string,
+    deadline: number,
+  ): Promise<{
+    drained(attempt: string): Promise<void>
+    cancel(): Promise<void>
+  }>
+}
+
+function requireMatch(condition: unknown): asserts condition {
+  if (!condition) throw new Error('The pending Homebrew update could not be verified.')
+}
+
+export const brewLock = (profile: string) => join(profile, 'homebrew-install.lock')
+export const brewCache = (profile: string) => join(profile, 'homebrew-cache')
+
+async function exists(path: string) {
+  try {
+    await lstat(path)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+export async function privateDirectory(path: string) {
+  const info = await lstat(path, { bigint: true })
+  requireMatch(
+    info.isDirectory() &&
+      info.uid === BigInt(process.getuid!()) &&
+      (info.mode & 0o777n) === 0o700n &&
+      (await realpath(path)) === path,
+  )
+  return brewFileIdentity(info)
+}
+
+// Never let fetch repoint someone else's shortcut. On discard unlink only
+// the direct relative link Homebrew created for the exact cached archive.
+export async function brewShortcut(cache: string, version: string, archive?: string) {
+  const casks = join(cache, 'Cask')
+  if (!(await exists(casks))) return null
+  await privateDirectory(casks)
+  const link = join(casks, `${brewToken}--${version}.zip`)
+  if (!(await exists(link))) return null
+  const info = await lstat(link)
+  requireMatch(
+    archive &&
+      info.isSymbolicLink() &&
+      info.uid === process.getuid!() &&
+      (await readlink(link)) === relative(casks, archive),
+  )
+  return link
+}
+
+export async function brewQuarantine(path: string) {
+  const { stdout } = await promisify(execFile)(
+    '/usr/bin/xattr',
+    ['-p', 'com.apple.quarantine', path],
+    {
+      env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+      timeout: 5000,
+      maxBuffer: 4096,
+    },
+  )
+  // Homebrew 7.0.18 can leave the agent name empty. Require a real quarantine
+  // flag, timestamp and event, not an arbitrary nonempty attribute.
+  const mark = stdout.trim()
+  const flags =
+    /^([a-f0-9]{4});[a-f0-9]+;[^;\r\n]*;[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.exec(mark)
+  requireMatch(flags && (parseInt(flags[1], 16) & 1) !== 0)
+  return mark
+}
+
+// Reserve space for the extracted app and separate backups without assuming
+// clone savings or crediting future cleanup. Limit qualification to one volume.
+export async function checkBrewSpace(copy: Authorization, bytes: number) {
+  const root = await lstat(copy.profile)
+  for (const path of [copy.appDirectory, join(copy.prefix, 'Caskroom')])
+    requireMatch((await lstat(path)).dev === root.dev)
+  const disk = await statfs(copy.profile)
+  requireMatch(disk.bavail * disk.bsize >= bytes + 6 * 1024 ** 3)
+}
+
+interface Pending {
+  id: string
+  name: string
+  archiveId: string
+  directoryId: string
+  mark: string
+  revision: number
+  expiresAt: number
+}
+
+// The editor's single-instance profile owns one private downloads directory.
+// Neither the user's Downloads folder nor Homebrew's normal cache is searched.
+class PendingArchive {
+  private readonly cache: string
+  private readonly path: string
+  private readonly receipt: string
+
+  constructor(private readonly offer: Offer) {
+    this.cache = brewCache(offer.profile)
+    this.path = join(this.cache, 'downloads')
+    this.receipt = join(this.path, 'pending.json')
+  }
+
+  private async existing() {
+    if (!(await exists(this.cache))) return null
+    await privateDirectory(this.cache)
+    if (!(await exists(this.path))) return null
+    const directoryId = await privateDirectory(this.path)
+    const entries = new Set<string>()
+    for await (const entry of await opendir(this.path)) {
+      entries.add(entry.name)
+      requireMatch(entries.size <= 2)
+    }
+    if (!entries.size) return null
+    const file = await readBrewFile(this.receipt, 8192, true)
+    const pending: Pending = JSON.parse(file.bytes.toString())
+    requireMatch(
+      pending.directoryId === directoryId &&
+        typeof pending.name === 'string' &&
+        /^[a-f0-9]{64}--Irodori-\d+\.\d+\.\d+-macos-arm64\.zip$/.test(pending.name) &&
+        entries.has(pending.name) &&
+        entries.has('pending.json') &&
+        typeof pending.id === 'string' &&
+        /^[a-f0-9]{64}$/.test(pending.id) &&
+        Number.isSafeInteger(pending.revision) &&
+        Number.isSafeInteger(pending.expiresAt),
+    )
+    const path = join(this.path, pending.name)
+    const info = await brewFile(path, maxBrewArchiveBytes, true)
+    requireMatch(brewFileIdentity(info) === pending.archiveId)
+    return { pending, path, receiptId: file.id }
+  }
+
+  private async removeArchive(path: string, directoryId: string, archiveId: string) {
+    const version = /--Irodori-(\d+\.\d+\.\d+)-macos-arm64\.zip$/.exec(path)?.[1]
+    requireMatch(version && !(await exists(brewLock(this.offer.profile))))
+    await privateDirectory(this.cache)
+    requireMatch(
+      (await privateDirectory(this.path)) === directoryId &&
+        brewFileIdentity(await brewFile(path, maxBrewArchiveBytes, true)) === archiveId,
+    )
+    const shortcut = await brewShortcut(this.cache, version, path)
+    if (shortcut) await unlink(shortcut)
+    requireMatch(
+      !(await exists(brewLock(this.offer.profile))) &&
+        (await privateDirectory(this.path)) === directoryId &&
+        brewFileIdentity(await brewFile(path, maxBrewArchiveBytes, true)) === archiveId,
+    )
+    await unlink(path)
+  }
+
+  async discard(id = this.offer.id) {
+    const slot = await this.existing()
+    requireMatch(slot && slot.pending.id === id)
+    await this.removeArchive(slot.path, slot.pending.directoryId, slot.pending.archiveId)
+    requireMatch(
+      (await privateDirectory(this.path)) === slot.pending.directoryId &&
+        (await readBrewFile(this.receipt, 8192, true)).id === slot.receiptId,
+    )
+    await unlink(this.receipt)
+    await rmdir(this.path)
+  }
+
+  async inspect() {
+    const { id, profile, discovery } = this.offer
+    requireMatch(!(await exists(brewLock(profile))))
+    const slot = await this.existing()
+    if (!slot) return false
+    if (slot.pending.id !== id) {
+      requireMatch(
+        slot.pending.expiresAt <= Date.now() || slot.pending.revision < discovery.revision,
+      )
+      await this.discard(slot.pending.id)
+      return false
+    }
+    try {
+      await this.verify()
+    } catch (error) {
+      // Reclaim damaged bytes only if they still belong to this exact slot.
+      // A replacement file or unknown entry makes discard() refuse as well.
+      await this.discard()
+      throw error
+    }
+    return true
+  }
+
+  async verify(): Promise<BrewPackage> {
+    const { build, discovery, id } = this.offer
+    const slot = await this.existing()
+    requireMatch(
+      slot &&
+        slot.pending.id === id &&
+        slot.pending.name === brewArchiveName(build) &&
+        slot.pending.revision === discovery.revision &&
+        slot.pending.expiresAt === discovery.expiresAt,
+    )
+    const { path, pending } = slot
+    requireMatch(await brewShortcut(this.cache, build.version, path))
+    const file = await verifyDesktopArchive(path, build)
+    requireMatch(
+      brewFileIdentity(file) === pending.archiveId &&
+        (await brewQuarantine(path)) === pending.mark &&
+        (await this.existing())?.receiptId === slot.receiptId,
+    )
+    return Object.freeze({ ...this.offer, archive: path, archiveId: pending.archiveId })
+  }
+
+  async download(
+    signal: AbortSignal,
+    progress: (received: number) => void,
+    request: typeof fetch,
+    owner: BrewInstallationOwner,
+    recheck: () => Promise<void>,
+  ) {
+    const { build, discovery } = this.offer
+    requireMatch(!(await exists(brewLock(this.offer.profile))))
+    await checkBrewSpace(this.offer, build.size)
+    signal.throwIfAborted()
+    for (const dir of [this.cache, this.path]) {
+      await mkdir(dir, { mode: 0o700 }).catch((error) => {
+        if (error.code !== 'EEXIST') throw error
+      })
+      await privateDirectory(dir)
+    }
+    const directoryId = await privateDirectory(this.path)
+    requireMatch(!(await this.existing()))
+    await brewShortcut(this.cache, build.version)
+    const { path: archive, file: staged } = await stageBrewDownload(
+      build,
+      this.path,
+      signal,
+      progress,
+      request,
+    )
+    const archiveId = brewFileIdentity(staged)
+    try {
+      signal.throwIfAborted()
+      await owner.fetch(Object.freeze({ ...this.offer, archive, archiveId }), signal)
+      const mark = await brewQuarantine(archive)
+      await recheck()
+      requireMatch(await brewShortcut(this.cache, build.version, archive))
+      const file = await verifyDesktopArchive(archive, build, signal)
+      requireMatch(
+        brewFileIdentity(file) === archiveId &&
+          (await privateDirectory(this.path)) === directoryId &&
+          brewFileIdentity(await brewFile(archive, build.size, true)) === archiveId,
+      )
+      signal.throwIfAborted()
+      const pending: Pending = {
+        id: this.offer.id,
+        name: brewArchiveName(build),
+        archiveId,
+        directoryId,
+        mark,
+        revision: discovery.revision,
+        expiresAt: this.offer.expiresAt,
+      }
+      await settingsFiles.writeExclusive(this.receipt, JSON.stringify(pending))
+    } catch (error) {
+      await this.removeArchive(archive, directoryId, archiveId)
+      if (signal.aborted) return false
+      throw error
+    }
+    if (signal.aborted) {
+      await this.discard()
+      return false
+    }
+    return true
+  }
+}
+
+/** Private integration only. Never expose a restart without an offline owner. */
+export class BrewInstaller implements UpdateInstaller {
+  constructor(
+    private readonly enrollment: BrewEnrollment,
+    private readonly owner: BrewInstallationOwner,
+    private readonly request = fetch,
+  ) {}
+
+  async inspect(selected: DesktopBuild, envelope: Discovery): Promise<VerifiedInstall> {
+    const build = Object.freeze(structuredClone(selected))
+    Object.freeze(build.requirements)
+    const discovery = Object.freeze({ ...envelope })
+    const copy = await this.enrollment.authorize(build, discovery)
+    const cache = new PendingArchive({ ...copy, build, discovery })
+    let ready = await cache.inspect()
+    const recheck = async () => {
+      const current = await this.enrollment.authorize(build, discovery)
+      requireMatch(current.id === copy.id && Date.now() < copy.expiresAt)
+    }
+    return {
+      get ready() {
+        return ready
+      },
+      issuedAt: discovery.issuedAt,
+      expiresAt: copy.expiresAt,
+      download: async (signal, progress) => {
+        await recheck()
+        ready = await cache.download(signal, progress, this.request, this.owner, recheck)
+        return ready
+      },
+      discard: async () => {
+        await cache.discard()
+        ready = false
+      },
+      expire: async () => {
+        if (ready) await cache.discard()
+      },
+      restart: async (idle, shutdown, deadline) => {
+        const candidate = await cache.verify()
+        requireMatch(idle())
+        const attempt = randomUUID()
+        const watcher = await this.owner.watch(candidate, attempt, deadline)
+        let sent = false
+        try {
+          await recheck()
+          await checkBrewSpace(copy, 0)
+          requireMatch(idle())
+          return await shutdown(async (authorized) => {
+            await recheck()
+            const final = await cache.verify()
+            requireMatch(authorized() && final.archiveId === candidate.archiveId)
+            await watcher.drained(attempt)
+            sent = true
+          })
+        } finally {
+          // A "closing" outcome, ordinary quit, EOF or late cancellation is
+          // not the receipt. Disarm the watcher unless it received this attempt.
+          if (!sent) await watcher.cancel()
+        }
+      },
+    }
+  }
+}

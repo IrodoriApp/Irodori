@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, verify } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { lstat, open, opendir, readlink, realpath } from 'node:fs/promises'
 import { userInfo } from 'node:os'
@@ -8,13 +8,16 @@ import { promisify } from 'node:util'
 import type { App } from 'electron'
 import { APP_NAME } from '../shared/app-identity'
 import { DESKTOP_ID } from '../shared/desktop-identity'
-import { compareStableVersions } from './desktop-releases'
+import { compareStableVersions, type DesktopBuild } from './desktop-releases'
+import type { Discovery } from './desktop-update-install'
+import { desktopPublicKey } from './desktop-update-source'
 import { supportsMacOS } from './desktop-update-runtime'
 import {
   brewApp,
   brewAppDirectory,
   brewTap,
   brewToken,
+  brewUpgradePayload,
   lastPreEnrollment,
   verifyBrewIdentity,
 } from './desktop-update-brew-proof'
@@ -74,7 +77,7 @@ function requireMatch(condition: unknown): asserts condition {
   if (!condition) throw new Error('Could not confirm ownership of this Homebrew installation.')
 }
 
-function identity(info: BigIntStats) {
+export function brewFileIdentity(info: BigIntStats) {
   return `${info.dev}:${info.ino}:${info.birthtimeNs}`
 }
 
@@ -90,7 +93,7 @@ async function directory(path: string, shared = false) {
       (info.mode & 0o700n) === 0o700n &&
       (await realpath(path)) === path,
   )
-  return identity(info)
+  return brewFileIdentity(info)
 }
 
 async function contents(path: string, expected: string[]) {
@@ -99,7 +102,7 @@ async function contents(path: string, expected: string[]) {
   requireMatch(!remaining.size)
 }
 
-async function regular(path: string, limit: number, privateFile = false) {
+export async function brewFile(path: string, limit: number, privateFile = false) {
   const before = await lstat(path, { bigint: true })
   requireMatch(
     before.isFile() &&
@@ -113,17 +116,17 @@ async function regular(path: string, limit: number, privateFile = false) {
   return before
 }
 
-async function read(path: string, limit = 16_384, privateFile = false) {
-  const before = await regular(path, limit, privateFile)
+export async function readBrewFile(path: string, limit = 16_384, privateFile = false) {
+  const before = await brewFile(path, limit, privateFile)
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const same = (info: BigIntStats) =>
-      identity(info) === identity(before) && info.ctimeNs === before.ctimeNs
+      brewFileIdentity(info) === brewFileIdentity(before) && info.ctimeNs === before.ctimeNs
     requireMatch(same(await file.stat({ bigint: true })))
     const bytes = Buffer.alloc(Number(before.size) + 1)
     const { bytesRead } = await file.read(bytes)
     requireMatch(bytesRead === bytes.length - 1 && same(await lstat(path, { bigint: true })))
-    return { bytes: bytes.subarray(0, bytesRead), id: identity(before) }
+    return { bytes: bytes.subarray(0, bytesRead), id: brewFileIdentity(before) }
   } finally {
     await file.close()
   }
@@ -139,39 +142,40 @@ async function absent(path: string) {
   }
 }
 
-async function verifyCode(copy: Installation, cdhash: string) {
-  // Both pieces of evidence matter: a different process can have the same ID,
-  // and a valid bundle at the same path may have replaced the running binary.
-  const requirement = [
+const codesign = (...args: string[]) =>
+  promisify(execFile)('/usr/bin/codesign', args, {
+    env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+    timeout: 30_000,
+    maxBuffer: 16_384,
+  })
+
+function codeRequirement(version: string, cdhash: string) {
+  return [
     `-R=identifier "${DESKTOP_ID}"`,
     `cdhash H"${cdhash}"`,
-    `info[CFBundleVersion] = "${copy.version}"`,
-    `info[CFBundleShortVersionString] = "${copy.version}"`,
+    `info[CFBundleVersion] = "${version}"`,
+    `info[CFBundleShortVersionString] = "${version}"`,
     `info[CFBundleExecutable] = "${APP_NAME}"`,
     'info[LSMinimumSystemVersion] = "26.0"',
   ].join(' and ')
-  const codesign = (...args: string[]) =>
-    promisify(execFile)('/usr/bin/codesign', args, {
-      env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
-      timeout: 30_000,
-      maxBuffer: 16_384,
-    })
+}
+
+async function verifyProcess(
+  copy: Pick<Installation, 'pid' | 'version' | 'executable'>,
+  cdhash: string,
+) {
+  // Both pieces of evidence matter: a different process can have the same ID,
+  // and a valid bundle at the same path may have replaced the running binary.
+  const requirement = codeRequirement(copy.version, cdhash)
   const pid = String(copy.pid)
   const { stderr } = await codesign('--display', pid)
   requireMatch(stderr.split('\n')[0] === `Executable=${copy.executable}`)
   await codesign('--verify', '--strict', requirement, pid)
-  await codesign(
-    '--verify',
-    '--strict',
-    '--deep',
-    '--arch',
-    'arm64',
-    requirement,
-    bundlePath(copy.home),
-  )
 }
 
-async function inspectTap(copy: Installation) {
+type InstalledCopy = Pick<Installation, 'home' | 'prefix' | 'version' | 'key'>
+
+async function inspectTap(copy: InstalledCopy) {
   const { prefix, version, key } = copy
   const tap = join(prefix, taps, `homebrew-${tapName}`)
   const cask = join(tap, 'Casks', `${brewToken}.rb`)
@@ -182,24 +186,24 @@ async function inspectTap(copy: Installation) {
   await directory(join(tap, 'Casks'))
   await contents(join(tap, 'Casks'), [`${brewToken}.rb`])
   const signed = async (v: string) => {
-    const proof = await read(join(tap, 'Identities', `${v}.signed`), 4096)
+    const proof = await readBrewFile(join(tap, 'Identities', `${v}.signed`), 4096)
     return verifyBrewIdentity(proof.bytes, v, key)
   }
   const installed = await signed(version)
   // A normal tap refresh advances the recipe without changing the installed
   // build. Require the exact signed recipe at the tip, but never enroll its version.
-  const recipe = await read(cask, 4096)
+  const recipe = await readBrewFile(cask, 4096)
   const tip = /^ {2}version "([0-9.]+)"$/m.exec(recipe.bytes.toString())?.[1]
   requireMatch(tip && compareStableVersions(tip, version) >= 0)
   const current = tip === version ? installed : await signed(tip)
   requireMatch(recipe.bytes.equals(Buffer.from(current.cask)))
-  return { tapId, cask, release: installed, tip: current.cask }
+  return { tapId, tap, cask, release: installed, target: current }
 }
 
 async function checkPrefix(prefix: string) {
   await directory(prefix)
   await directory(join(prefix, 'bin'), true)
-  const brew = await regular(join(prefix, 'bin/brew'), 1024 * 1024)
+  const brew = await brewFile(join(prefix, 'bin/brew'), 1024 * 1024)
   requireMatch(brew.mode & 0o100n)
   await directory(join(prefix, 'var'), true)
   await directory(join(prefix, 'var/homebrew'), true)
@@ -211,13 +215,13 @@ async function checkPrefix(prefix: string) {
   await directory(join(prefix, 'Caskroom'), true)
 }
 
-async function receipt(copy: Installation) {
+async function receipt(copy: InstalledCopy) {
   const { home, prefix, version } = copy
   const room = join(prefix, 'Caskroom', brewToken)
   const metadata = join(room, '.metadata')
   const slot = join(room, version)
   await checkPrefix(prefix)
-  const { tapId, cask, release, tip } = await inspectTap(copy)
+  const { tapId, tap, cask, release, target } = await inspectTap(copy)
   const roomId = await directory(room)
   await contents(room, ['.metadata', version])
   await directory(slot)
@@ -231,8 +235,8 @@ async function receipt(copy: Installation) {
   )
   await directory(metadata)
   await contents(metadata, ['INSTALL_RECEIPT.json', 'config.json', version])
-  const installed = await read(join(metadata, 'INSTALL_RECEIPT.json'))
-  const config = await read(join(metadata, 'config.json'))
+  const installed = await readBrewFile(join(metadata, 'INSTALL_RECEIPT.json'))
+  const config = await readBrewFile(join(metadata, 'config.json'))
   const tab = JSON.parse(installed.bytes.toString())
   requireMatch(
     typeof tab.homebrew_version === 'string' &&
@@ -267,7 +271,7 @@ async function receipt(copy: Installation) {
   await contents(folder, ['Casks'])
   await directory(join(folder, 'Casks'))
   await contents(join(folder, 'Casks'), [`${brewToken}.json`])
-  const definition = await read(join(folder, 'Casks', `${brewToken}.json`))
+  const definition = await readBrewFile(join(folder, 'Casks', `${brewToken}.json`))
   requireMatch(definition.bytes.toString().trim() === '{}')
 
   const files = [installed, config, definition].map(({ id, bytes }) => [
@@ -275,10 +279,56 @@ async function receipt(copy: Installation) {
     createHash('sha256').update(bytes).digest('hex'),
   ])
   return {
-    cdhash: release.cdhash,
-    tip,
-    binding: JSON.stringify([tapId, roomId, identity(info), release.payload.toString(), files]),
+    tap,
+    release,
+    target,
+    binding: JSON.stringify([
+      tapId,
+      roomId,
+      brewFileIdentity(info),
+      release.payload.toString(),
+      files,
+    ]),
   }
+}
+
+export async function inspectInstalledBrewCopy(copy: InstalledCopy, pid?: number) {
+  requireMatch(compareStableVersions(copy.version, lastPreEnrollment) > 0)
+  const before = await receipt(copy)
+  const bundle = bundlePath(copy.home)
+  const app = await directory(bundle)
+  if (pid !== undefined)
+    await verifyProcess({ ...copy, pid, executable: binaryPath(copy.home) }, before.release.cdhash)
+  await codesign(
+    '--verify',
+    '--strict',
+    '--deep',
+    '--arch',
+    'arm64',
+    codeRequirement(copy.version, before.release.cdhash),
+    bundle,
+  )
+  const checked = await receipt(copy)
+  requireMatch(
+    app === (await directory(bundle)) &&
+      checked.binding === before.binding &&
+      checked.target.payload.equals(before.target.payload),
+  )
+  return checked
+}
+
+async function checkTransition(
+  { tap, release, target }: Awaited<ReturnType<typeof inspectInstalledBrewCopy>>,
+  build: DesktopBuild,
+  discovery: Discovery,
+  key: string,
+) {
+  const payload = brewUpgradePayload(discovery, build, release, target, Date.now())
+  const upgrades = join(tap, 'Upgrades')
+  await directory(upgrades)
+  const proof = await readBrewFile(join(upgrades, `${release.version}-${target.version}.sig`), 64)
+  requireMatch(verify(null, payload, desktopPublicKey(key), proof.bytes))
+  return payload
 }
 
 /** A device-local opt-in, not an installer or authorization for any download.
@@ -292,7 +342,7 @@ export class BrewEnrollment {
     this.marker = join(copy.profile, 'homebrew-enrollment.json')
   }
 
-  private async inspect() {
+  private async inspect(afterExit = false) {
     const { home, profile, prefix, executable, version, pid } = this.copy
     requireMatch(
       process.platform === 'darwin' &&
@@ -316,16 +366,13 @@ export class BrewEnrollment {
     await directory(join(home, 'Applications'))
     const destination = await directory(appDirectory(home))
     const app = await directory(bundle)
-    const binary = await regular(executable, 256 * 1024 ** 2)
+    const binary = await brewFile(executable, 256 * 1024 ** 2)
     requireMatch(binary.mode & 0o100n)
-    const { cdhash, binding, tip } = await receipt(this.copy)
-    await verifyCode(this.copy, cdhash)
-    const checked = await receipt(this.copy)
+    const installed = await inspectInstalledBrewCopy(this.copy, afterExit ? undefined : pid)
+    const { binding } = installed
     requireMatch(
-      checked.tip === tip &&
-        checked.binding === binding &&
-        app === (await directory(bundle)) &&
-        identity(binary) === identity(await lstat(executable, { bigint: true })) &&
+      app === (await directory(bundle)) &&
+        brewFileIdentity(binary) === brewFileIdentity(await lstat(executable, { bigint: true })) &&
         destination === (await directory(appDirectory(home))) &&
         profileId === (await directory(profile)),
     )
@@ -339,20 +386,60 @@ export class BrewEnrollment {
           profileId,
           destination,
           app,
-          identity(binary),
+          brewFileIdentity(binary),
           binding,
         ]),
       )
       .digest('hex')
     const record = JSON.stringify({ schema: 1, version, installation }) + '\n'
-    if (await absent(this.marker)) return { record, tip, marker: null }
-    const marker = await read(this.marker, 512, true)
+    const evidence = { record, installed, installation }
+    if (await absent(this.marker)) return { ...evidence, marker: null }
+    const marker = await readBrewFile(this.marker, 512, true)
     requireMatch(marker.bytes.equals(Buffer.from(record)))
-    return { record, tip, marker: marker.id }
+    return { ...evidence, marker: marker.id }
   }
 
   async registered() {
     return (await this.inspect()).marker !== null
+  }
+
+  /** Reconstruct the signed transition from trusted inputs at each boundary.
+   * Never derive an instruction or destination from the receipt or the ZIP. */
+  async authorize(build: DesktopBuild, discovery: Discovery) {
+    return this.transition(build, discovery, false)
+  }
+
+  // Only for the offline owner after it observes exit. Reconstruct the
+  // original binding from disk; never mint a fresh registration in this path.
+  async checkAfterExit(build: DesktopBuild, discovery: Discovery, id: string) {
+    const current = await this.transition(build, discovery, true)
+    requireMatch(current.id === id)
+  }
+
+  private async transition(build: DesktopBuild, discovery: Discovery, afterExit: boolean) {
+    const { profile, prefix, home, pid, key } = this.copy
+    requireMatch(!(await absent(this.marker)))
+    const { installation, marker, installed } = await this.inspect(afterExit)
+    requireMatch(marker)
+    const { release, target } = installed
+    const payload = await checkTransition(installed, build, discovery, key)
+    const id = createHash('sha256')
+      .update(installation)
+      .update(marker)
+      .update(payload)
+      .digest('hex')
+    return {
+      id,
+      pid,
+      profile,
+      prefix,
+      appDirectory: appDirectory(home),
+      source: release.version,
+      version: target.version,
+      cdhash: target.cdhash,
+      cask: target.cask,
+      expiresAt: discovery.expiresAt,
+    }
   }
 
   async review(confirm: (registered: boolean) => Promise<boolean>, current: () => boolean) {
@@ -363,7 +450,7 @@ export class BrewEnrollment {
     requireMatch(
       current() &&
         before.record === after.record &&
-        before.tip === after.tip &&
+        before.installed.target.payload.equals(after.installed.target.payload) &&
         before.marker === after.marker,
     )
     if (before.marker) await settingsFiles.remove(this.marker)
