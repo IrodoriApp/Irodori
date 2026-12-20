@@ -100,6 +100,14 @@ No installed app, host cask, real photo library, external download or
 LaunchServices call is part of this target. See the [limits and separate
 disk trial](desktop-update-research.md#evidence-and-limits).
 
+For the [HEIC-enabled private kit](../scripts/release/MACOS-BREW-TRIAL.md)
+add `--target heic --target native-hdr-mask-capability --target export-encoder-selection`
+to the command above. The transfer target covers the two allowed local paths,
+the final version, wrong URLs, missing and corrupt archives and separation
+from the real changelog. The editor fixture now includes the 0.3.13 notes.
+It still simulates the installer. Do not run `desktop-package` on a trial:
+that target supplies an isolated profile switch, which these builds must refuse.
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

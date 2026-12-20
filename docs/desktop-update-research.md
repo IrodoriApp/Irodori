@@ -8,10 +8,10 @@ copy, install Homebrew, claim a user's downloads or require administrator access
 installation decision. Windows is not a supported download.
 
 The [published 0.3.11 builds](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.11)
-on both platforms predate the updater. They require a first manual upgrade.
-Their release notes describe the folder-aware Console, not the experimental
-updater that once used the same version locally. No live feed, production
-key, public cask or in-app installation is enabled by this work.
+predate discovery. [Mac 0.3.13](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.13)
+adds system HEIC and offline notes, not online checks or enrollment. All
+require manual upgrades. No live feed, production key, public cask or
+in-app installation is enabled by this work.
 
 ## What is maintained
 
@@ -130,7 +130,8 @@ of Homebrew; the companion never runs Homebrew. No service is installed.
    settings and library open. Check the launched process and the native
    admission peer, persist `Guarded` and a separate `data.guard`, then
    issue a one-use challenge. Only the matching editor may answer after
-   library open, workspace restoration and essential helper checks. Until
+   library open, workspace restoration, native mask startup and successful
+   HDR and system HEIC capability checks on the Mac. Until
    then, keep both copies and do not advance registration or What’s New.
 4. Persist `Healthy` before committing the new local binding. Retire only
    the recorded ZIP, shortcut, pending record and inactive trees. A later
@@ -224,6 +225,14 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   did not reach admission before the test timeout. Only a **locally built,
   unquarantined** non-GUI process completed the health exchange. This is not
   evidence of Gatekeeper acceptance or a successful packaged editor restart.
+- [Integrated trial preparation #251](https://github.com/VaclavKlima/Irodori/issues/251)
+  brings the three private changes onto `563d69d`. The [trial kit](../scripts/release/MACOS-BREW-TRIAL.md)
+  uses the actual editor and native supervisor with a separate bundle ID,
+  isolated paths, three synthetic versions of the same HEIC-enabled tree
+  and two signed **local** transfers. No signing key is retained. The
+  ordinary Mac wrapper rejects these packages. The [disk rehearsal](../scripts/release/MACOS-BREW-TRIAL.md#disk-rehearsal--december-20-2026)
+  installed the first editor and completed both real Homebrew upgrades
+  with verified receipts and quarantine. It did not launch an editor.
 
 [Cleanup #240](https://github.com/VaclavKlima/Irodori/issues/240) retired the
 direct adapter and account-specific handoff tools. The pre-cleanup worktree

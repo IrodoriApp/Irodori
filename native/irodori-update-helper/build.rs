@@ -7,7 +7,11 @@ fn main() {
     }
     assert_eq!(env::var("TARGET").unwrap(), "aarch64-apple-darwin");
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("mac.o");
-    let status = Command::new("/usr/bin/clang")
+    let mut clang = Command::new("/usr/bin/clang");
+    if env::var_os("CARGO_FEATURE_MAC_TRIAL").is_some() {
+        clang.arg("-DIRODORI_BREW_TRIAL");
+    }
+    let status = clang
         .args([
             "-fobjc-arc",
             "-fblocks",

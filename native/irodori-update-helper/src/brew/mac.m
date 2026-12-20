@@ -72,6 +72,11 @@ int iro_clone(const char *src, const char *dst) {
 
 int iro_open(const char *path) {
     @autoreleasepool {
+#ifdef IRODORI_BREW_TRIAL
+        NSString *identifier = @"io.github.vaclavklima.Irodori.BrewTrial";
+#else
+        NSString *identifier = @"io.github.vaclavklima.Irodori";
+#endif
         NSURL *url = [NSURL fileURLWithPath:@(path) isDirectory:YES];
         NSWorkspaceOpenConfiguration *config = NSWorkspaceOpenConfiguration.configuration;
         config.allowsRunningApplicationSubstitution = NO;
@@ -86,7 +91,7 @@ int iro_open(const char *path) {
                         error.code == NSUserCancelledError) result = -1;
                     if (!error && app && !app.terminated &&
                         [app.bundleURL.path isEqual:url.path] &&
-                        [app.bundleIdentifier isEqual:@"io.github.vaclavklima.Irodori"] &&
+                        [app.bundleIdentifier isEqual:identifier] &&
                         app.processIdentifier > 1) result = app.processIdentifier;
                     done = YES;
                 });

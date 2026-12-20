@@ -1,4 +1,7 @@
 import { app, dialog, MenuItem, shell, type BrowserWindow, type Menu } from 'electron'
+import { lstatSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
+import { APP_NAME } from '../shared/app-identity'
 import type { UpdateView } from '../shared/desktop-updates'
 import { runningBrewCopy } from './desktop-update-brew'
 import {
@@ -9,13 +12,43 @@ import {
   type SupervisorPins,
 } from './desktop-update-brew-channel'
 import { BrewInstaller } from './desktop-update-brew-installer'
+import { brewLayout, brewTrial } from './desktop-update-brew-layout'
 import { brewApp, brewAppDirectory } from './desktop-update-brew-proof'
+import { trialRequest } from './desktop-update-brew-trial'
 import type { DesktopUpdateConfig } from './desktop-update-source'
 import { DesktopUpdates, type DesktopUpdateOptions } from './desktop-updates'
 
 declare const __IRODORI_DESKTOP_UPDATE_CONFIG__: DesktopUpdateConfig | null
 declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string | null
 declare const __IRODORI_PRIVATE_BREW_SUPERVISOR__: SupervisorPins | null
+
+// Do this before configureAppIdentity creates a profile or Chromium takes
+// the single-instance lock. A misplaced trial must not open the normal app.
+export function configureBrewTrial() {
+  if (!brewTrial) return
+  const { home } = brewLayout()
+  const data = join(home, 'Library/Application Support')
+  const profile = join(data, APP_NAME)
+  const dir = lstatSync(profile)
+  if (
+    !__IRODORI_PRIVATE_BREW_SUPERVISOR__ ||
+    !app.isPackaged ||
+    app.commandLine.hasSwitch('user-data-dir') ||
+    process.execPath !==
+      join(home, 'Applications', brewAppDirectory, brewApp, 'Contents/MacOS', APP_NAME) ||
+    realpathSync(process.execPath) !== process.execPath ||
+    realpathSync(profile) !== profile ||
+    !dir.isDirectory() ||
+    dir.uid !== process.getuid!() ||
+    (dir.mode & 0o777) !== 0o700
+  )
+    throw Error('Start only the installed private trial editor.')
+  app.setPath('appData', data)
+}
+
+function localRequest() {
+  return brewTrial ? trialRequest(brewLayout().home, app.getVersion()) : undefined
+}
 
 function appEnrollment(key: string) {
   try {
@@ -48,7 +81,7 @@ export function addBrewEnrollment(menu: Menu, available: () => BrowserWindow | n
             message: registered
               ? 'Forget this Homebrew registration?'
               : 'Register this Homebrew copy of Irodori?',
-            detail: `Irodori ${app.getVersion()} · ~/Applications/${brewAppDirectory}/${brewApp}\n\n${
+            detail: `Irodori ${app.getVersion()} · ~/${brewTrial ? 'IrodoriTrial/' : ''}Applications/${brewAppDirectory}/${brewApp}\n\n${
               registered
                 ? 'This removes only the local registration. Homebrew still owns the app.'
                 : 'Remember this installation on this Mac. This does not authorize downloads, updates or restarts.'
@@ -87,7 +120,7 @@ export async function admitManagedUpdate() {
   const verify = () => verifySupervisor(root, pins)
   await verify()
   const healthy = await admitBrewEditor(root, app.getVersion())
-  return new BrewInstaller(enrollment, new DetachedBrewOwner(root, verify), fetch, healthy)
+  return new BrewInstaller(enrollment, new DetachedBrewOwner(root, verify), localRequest(), healthy)
 }
 
 export function appUpdates(changed: (view: UpdateView) => void, installer?: BrewInstaller) {
@@ -108,7 +141,11 @@ export function appUpdates(changed: (view: UpdateView) => void, installer?: Brew
     appPath: app.isPackaged || fixture ? app.getAppPath() : null,
     profile: app.getPath('userData'),
     config: app.isPackaged && !isolated ? __IRODORI_DESKTOP_UPDATE_CONFIG__ : null,
-    openExternal: (url) => shell.openExternal(url),
+    request: localRequest(),
+    openExternal: (url) =>
+      brewTrial
+        ? Promise.reject(Error('No public release for a private trial.'))
+        : shell.openExternal(url),
     installer,
     ...fixture,
     changed,

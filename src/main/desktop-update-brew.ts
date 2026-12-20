@@ -2,12 +2,11 @@ import { execFile } from 'node:child_process'
 import { createHash, randomUUID, verify } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { lstat, open, opendir, readlink, realpath } from 'node:fs/promises'
-import { userInfo } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { App } from 'electron'
 import { APP_NAME } from '../shared/app-identity'
-import { DESKTOP_ID } from '../shared/desktop-identity'
+import { brewBundleId, brewLayout } from './desktop-update-brew-layout'
 import { compareStableVersions, desktopAsset, type DesktopBuild } from './desktop-releases'
 import type { Discovery } from './desktop-update-install'
 import { desktopPublicKey } from './desktop-update-source'
@@ -52,7 +51,7 @@ export function runningBrewCopy(app: App, key: string | null) {
     compareStableVersions(app.getVersion(), lastPreEnrollment) <= 0
   )
     return null
-  const home = userInfo().homedir
+  const { home, prefix } = brewLayout()
   const profile = join(home, 'Library/Application Support', APP_NAME)
   if (
     process.execPath !== binaryPath(home) ||
@@ -65,7 +64,7 @@ export function runningBrewCopy(app: App, key: string | null) {
   return new BrewEnrollment({
     home,
     profile,
-    prefix: '/opt/homebrew',
+    prefix,
     executable: process.execPath,
     pid: process.pid,
     version: app.getVersion(),
@@ -151,7 +150,7 @@ const codesign = (...args: string[]) =>
 
 function codeRequirement(version: string, cdhash: string) {
   return [
-    `-R=identifier "${DESKTOP_ID}"`,
+    `-R=identifier "${brewBundleId}"`,
     `cdhash H"${cdhash}"`,
     `info[CFBundleVersion] = "${version}"`,
     `info[CFBundleShortVersionString] = "${version}"`,

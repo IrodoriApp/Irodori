@@ -7,6 +7,7 @@ import {
   type DesktopRelease,
 } from '../../src/main/desktop-releases.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
+import { trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
 
 // First release writing each format pair, newest change first, independent of platform.
 // The verification target checks the final pair against the application constants.
@@ -55,8 +56,36 @@ export function desktopHistory(changelog: string, through: string): DesktopRelea
   return history
 }
 
-export async function stageDesktopHighlights(root: string, stage: string, version: string) {
-  const history = desktopHistory(await readFile(join(root, 'CHANGELOG.md'), 'utf8'), version)
+// Synthetic notes belong only to the independently signed, offline trial.
+// The public signer always calls desktopHistory on the real changelog.
+export function trialHistory(changelog: string, version: string) {
+  const index = trialVersions.indexOf(version)
+  if (index < 0) throw Error('Unknown trial version.')
+  const base = desktopHistory(changelog, '0.3.13')
+  const history = [...base]
+  for (const [step, number] of trialVersions.slice(0, index + 1).entries()) {
+    history.push({
+      ...base.at(-1)!,
+      version: number,
+      title: `Private Homebrew trial ${step + 1} of 3`,
+      highlight: step
+        ? `Check the restored photograph, edits and workspace after restart ${step}.`
+        : 'Use only the supplied copies of the test photos.',
+      migrationWarning: null,
+    })
+  }
+  validateDesktopHistory(history)
+  return history
+}
+
+export async function stageDesktopHighlights(
+  root: string,
+  stage: string,
+  version: string,
+  trial = false,
+) {
+  const changelog = await readFile(join(root, 'CHANGELOG.md'), 'utf8')
+  const history = trial ? trialHistory(changelog, version) : desktopHistory(changelog, version)
   const offline = JSON.stringify({ schema: 1, notice: skyModelNotice, history })
   await writeFile(join(stage, highlightsFile), offline)
   return offline

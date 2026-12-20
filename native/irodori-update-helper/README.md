@@ -41,6 +41,12 @@ files](src/control.rs) with the selector. It does not link the simulated OS,
 fixture commands, fault injection or rehearsal entry. The separate
 `brew-rehearsal` example substitutes a temporary root and test dispatch.
 
+The [private packaged trial](../../scripts/release/MACOS-BREW-TRIAL.md)
+builds `--features mac-trial --bin irodori-brew` instead. It uses the same
+real dispatch and admission, but pins the `IrodoriTrial` subtree of the
+account home, its local prefix and the `.BrewTrial` bundle identifier.
+No runtime relocation switch or simulated dispatch is available in that binary.
+
 - `watch` holds the native lease, observes the original process with
   `EVFILT_PROC`, and owns the durable journal, backups, exact-URL launch
   and restoration. Only the detached owner runs the approved cask operation.

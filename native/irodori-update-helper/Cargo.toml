@@ -8,6 +8,7 @@ description = "Desktop update transaction and private Apple Silicon supervisor"
 
 [features]
 mac-supervisor = []
+mac-trial = ["mac-supervisor"]
 
 [[bin]]
 name = "irodori-brew"

@@ -75,7 +75,11 @@ def package(dist, cache, destination):
                  f"releases/download/v{version}/ffmpeg-2b68d2ba.tar.gz"):
         if f"https://github.com/VaclavKlima/Irodori/{link})" not in directions:
             raise ValueError("Review source links for this application version.")
+    wrap_checked(dist, cache, destination, version, TOOLS / "MACOS-README.md")
 
+
+def wrap_checked(dist, cache, destination, version, notice):
+    """Same notices, nested signing, extraction and audits after either entry's identity gate."""
     destination.mkdir(exist_ok=False)
     archive = destination / f"Irodori-{version}-macos-arm64.zip"
     with tempfile.TemporaryDirectory(dir=destination) as stage:
@@ -123,7 +127,7 @@ def package(dist, cache, destination):
             shutil.copyfile(TOOLS / name, sources / name)
         subprocess.run([sys.executable, sources / "linux-sources.py", cache, "--offline",
                         "--notices", licenses / "components"], check=True)
-        shutil.copyfile(TOOLS / "MACOS-README.md", resources / "READ-ME-FIRST.md")
+        shutil.copyfile(notice, resources / "READ-ME-FIRST.md")
 
         # Seal nested code inside-out, not with --deep --force: don't re-sign or change
         # Irodori's checksummed helpers, worker Node, or replaceable libraries in Resources.
@@ -143,14 +147,16 @@ def package(dist, cache, destination):
         check_native_checksum(app / "out/main" / helper / "darwin-arm64")
     check_system_heic(app)
     failures = audit_tree(bundle)
-    failures += audit_sky_edition(app, resources / "READ-ME-FIRST.md", TOOLS / "MACOS-README.md", "noncommercial-sky")
+    failures += audit_sky_edition(app, resources / "READ-ME-FIRST.md", notice, "noncommercial-sky")
     for excluded in ("tests", "assets/tests", "assets/readme", "out/main/native-raw", "node_modules/electron"):
         if (app / excluded).exists():
             failures.append(f"Unexpected content in the Mac package: {excluded}")
     if failures:
         raise ValueError("\n".join(failures))
     archive.with_suffix(".zip.sha256").write_text(f"{sha256(archive)}  {archive.name}\n")
-    print(f"Private candidate: {archive}\nRun desktop-package --foreground against {bundle}.")
+    print(f"Private candidate: {archive}")
+    if notice == TOOLS / "MACOS-README.md":
+        print(f"Run desktop-package --foreground against {bundle}.")
 
 
 if __name__ == "__main__":

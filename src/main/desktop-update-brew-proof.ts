@@ -13,7 +13,7 @@ export const brewTap = 'vaclavklima/irodori'
 export const brewToken = 'irodori'
 export const brewApp = 'Irodori.app'
 export const brewAppDirectory = 'Irodori (Homebrew)'
-export const lastPreEnrollment = '0.3.11'
+export const lastPreEnrollment = '0.3.13'
 
 export function enrollmentKey(encoded: string, discovery: DesktopUpdateConfig | null) {
   if (!discovery || discovery.publicKeys.includes(encoded))

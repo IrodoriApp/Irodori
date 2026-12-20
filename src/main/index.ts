@@ -32,7 +32,12 @@ import {
 import { validatePhotoDiagnosticsRequest } from '../shared/photo-diagnostics'
 import { configureAppIdentity } from './app-identity'
 import { configureDesktopIdentity, desktopIcon } from './desktop-identity'
-import { addBrewEnrollment, admitManagedUpdate, appUpdates } from './desktop-update-app'
+import {
+  addBrewEnrollment,
+  admitManagedUpdate,
+  appUpdates,
+  configureBrewTrial,
+} from './desktop-update-app'
 import { DisplayState } from './display-state'
 import { MutterOutputModes, usesMutterOutputModes } from './mutter-output-mode'
 import { connectDevelopmentSupervisor } from './development-lifecycle'
@@ -66,6 +71,7 @@ import { createAppWindow, notifyWhileAway, showMainWindow } from './window-prese
 
 const importDevices = new ImportDevices()
 
+configureBrewTrial()
 configureAppIdentity(app)
 configureDesktopIdentity()
 app.enableSandbox()
@@ -585,6 +591,7 @@ app
           !workspaceDocument ||
           workspaceDocument !== event.senderFrame ||
           !encoder?.hdrAvailable ||
+          (process.platform === 'darwin' && !encoder.heic.available) ||
           !nativeCpu ||
           quitPending
         )

@@ -7,7 +7,7 @@ import { expect, test } from './electron.fixture'
 
 // Exercise the real editor, profile and closed SQLite evidence. The two
 // restarts here are harness-driven, not a native Homebrew qualification.
-const versions = ['0.3.9', '0.3.10', '0.3.11']
+const versions = ['0.3.10', '0.3.11', '0.3.13']
 const fixtures = ['tests/fixtures/photos/alpine-lake.jpg', 'tests/fixtures/sony-zv1.ARW']
 const [jpeg, raw] = fixtures.map((file) => basename(file))
 test.use({
@@ -113,7 +113,7 @@ test('two managed update restarts preserve the editor workspace, history and ori
     ;({ app, page } = await irodori.restart())
     await expect(page.getByTestId('app-version')).toHaveText('v' + version)
     await expect(page.getByRole('region', { name: `What’s new in ${version}` })).toContainText(
-      version === '0.3.10' ? 'More room for photos' : 'Work through a folder with Codex',
+      version === '0.3.11' ? 'Work through a folder with Codex' : 'Open and export HEIC photos',
     )
     await activateButton(button('Done'))
     await expect(page.getByTestId('preview-filename')).toHaveText(jpeg)

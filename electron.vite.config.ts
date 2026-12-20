@@ -27,11 +27,12 @@ export default defineConfig(({ command }) => {
   // An enrollment pin alone must never activate the private supervisor.
   const supervisor = command === 'build' && process.env.IRODORI_PRIVATE_BREW_SUPERVISOR
   const pins = supervisor ? JSON.parse(readFileSync(supervisor, 'utf8')) : null
+  const trial = pins?.trial === true
   if (
     supervisor &&
     (!brewKey ||
       pins?.key !== brewKey ||
-      Object.keys(pins).length !== 2 ||
+      Object.keys(pins).length !== (trial ? 3 : 2) ||
       Object.keys(pins.hashes ?? {}).length !== 3 ||
       !['node', 'owner.mjs', 'irodori-brew'].every(
         (name) => typeof pins.hashes[name] === 'string' && /^[a-f0-9]{64}$/.test(pins.hashes[name]),
@@ -45,6 +46,7 @@ export default defineConfig(({ command }) => {
         __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(updateConfig),
         __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(brewKey),
         __IRODORI_PRIVATE_BREW_SUPERVISOR__: JSON.stringify(pins?.hashes ?? null),
+        __IRODORI_BREW_TRIAL__: JSON.stringify(trial),
       },
       plugins: [
         {

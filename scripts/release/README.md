@@ -212,7 +212,7 @@ the app remains offline. Never distribute a build made with a rehearsal key.
 
 **Local preparation only.** [Enrollment](../../docs/desktop-update-research.md#homebrew-enrollment)
 is separate from v1 discovery and never authorizes an upgrade. For a future
-Apple Silicon release newer than 0.3.11, verify a second, independent Ed25519
+Apple Silicon release newer than 0.3.13, verify a second, independent Ed25519
 SPKI DER public key out of band. Set `IRODORI_HOMEBREW_PUBLIC_KEY` to its absolute
 path alongside `IRODORI_DESKTOP_UPDATE_CONFIG` **only at build time**. No pin
 means no registration command. Reusing any discovery pin is refused.
@@ -295,6 +295,10 @@ candidate. It never issues another upgrade. Preserve uncertain state for
 review; see [recovery](../../docs/desktop-update-research.md#private-homebrew-supervisor).
 The [public release gate](https://github.com/VaclavKlima/Irodori/issues/224)
 remains closed. This staging recipe is not authorization for an attended run.
+
+For the [isolated packaged editor trial](MACOS-BREW-TRIAL.md), use the
+separate builder. Do not mix its trial-only companion, paths, local inputs or
+synthetic versions with this procedure or the release inventory below.
 
 ### Sign, verify, then publish
 

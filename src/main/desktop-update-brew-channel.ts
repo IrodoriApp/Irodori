@@ -5,6 +5,7 @@ import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { brewFile, brewFileIdentity, readBrewFile } from './desktop-update-brew'
+import { brewTrial } from './desktop-update-brew-layout'
 import {
   privateDirectory,
   type BrewInstallationOwner,
@@ -24,7 +25,12 @@ export async function verifyAdmissionProtocol(root: string, bundle: string, key:
     1024,
   )
   const admission = JSON.parse(file.bytes.toString())
-  if (admission.protocol !== 1 || admission.key !== key || !admission.hashes)
+  if (
+    admission.protocol !== 1 ||
+    admission.key !== key ||
+    !admission.hashes ||
+    admission.trial !== (brewTrial ? true : undefined)
+  )
     throw Error('The installed editor does not support this supervisor.')
   await verifySupervisor(root, admission.hashes)
 }

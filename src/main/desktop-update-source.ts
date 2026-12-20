@@ -1,7 +1,7 @@
 import { createPublicKey } from 'node:crypto'
 import { maxDesktopFeedBytes } from './desktop-releases.ts'
 
-const endpoint = 'https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed'
+export const desktopFeedEndpoint = 'https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed'
 
 /** Reviewed, public build input. No URL or trust configuration is read from the profile. */
 export interface DesktopUpdateConfig {
@@ -45,7 +45,7 @@ export function desktopUpdateSource(config: DesktopUpdateConfig) {
 
 export async function fetchDesktopFeed(signal: AbortSignal, request = fetch) {
   // Node's fetch, independent of Electron's browsing session, cookies and sign-in.
-  const response = await request(endpoint, {
+  const response = await request(desktopFeedEndpoint, {
     signal,
     redirect: 'error',
     credentials: 'omit',
