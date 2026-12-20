@@ -14,6 +14,12 @@ function productVersion(value: string) {
   return value.split('.').length === 2 ? `${value}.0` : value
 }
 
+export function supportsMacOS(installed: string, minimum: string) {
+  const actual = productVersion(installed)
+  const required = productVersion(minimum)
+  return !!actual && !!required && compareStableVersions(actual, required) >= 0
+}
+
 // Inspect the providers actually mapped into this process. Do not infer exported
 // ABIs from the kernel, a distro release number, strings or a library's own needs.
 export async function bazziteRuntime(
@@ -76,11 +82,8 @@ export async function desktopRuntime(signal: AbortSignal): Promise<DesktopRuntim
 
 function supports(build: DesktopBuild, runtime: DesktopRuntime) {
   if (build.arch !== runtime.arch || build.platform !== runtime.platform) return false
-  if (build.platform === 'darwin' && runtime.platform === 'darwin') {
-    const installed = productVersion(runtime.productVersion)
-    const required = productVersion(build.requirements.minimumMacOS)
-    return installed && required && compareStableVersions(installed, required) >= 0
-  }
+  if (build.platform === 'darwin' && runtime.platform === 'darwin')
+    return supportsMacOS(runtime.productVersion, build.requirements.minimumMacOS)
   if (build.platform !== 'linux' || runtime.platform !== 'linux') return false
   const requirements = build.requirements
   return (

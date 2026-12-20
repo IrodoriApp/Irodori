@@ -11,8 +11,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { stageBrewDownload, verifyBrewBuild } from '../scripts/release/mac-brew-download'
+import { verifyBrewBuild } from '../scripts/release/mac-brew-download'
 import { desktopAsset } from '../src/main/desktop-releases'
+import { stageBrewDownload } from '../src/main/desktop-update-download'
 import { build, config, feed, signed } from './desktop-updates.helpers'
 
 const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
@@ -57,7 +58,7 @@ test('one anonymous asset redirect stages only verified bytes keyed by the origi
   const downloads = downloadFolder()
   const requests: string[] = []
   const progress: number[] = []
-  const file = await stageBrewDownload(
+  const { path: file } = await stageBrewDownload(
     verifyBrewBuild(sample, config, release.version),
     downloads,
     new AbortController().signal,

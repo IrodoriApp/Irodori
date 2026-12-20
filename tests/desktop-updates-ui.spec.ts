@@ -61,8 +61,13 @@ async function failNextSave(app: ElectronApplication, kind: 'edits' | 'workspace
 }
 
 test('ordinary test and development startup stays offline without release provisioning', async ({
-  irodori: { page },
+  irodori: { app, page },
 }) => {
+  expect(
+    await app.evaluate(({ Menu }) =>
+      Boolean(Menu.getApplicationMenu()?.getMenuItemById('homebrew-enrollment')),
+    ),
+  ).toBe(false)
   await activateButton(button(page, 'About Irodori'))
   await expect(page.getByText('Update checks are not configured for this build.')).toBeVisible()
   await expect(button(page, 'Check for updates')).toBeDisabled()

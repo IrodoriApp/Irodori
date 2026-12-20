@@ -55,6 +55,51 @@ catalog migration, original and backup hashes, checkpoint, Undo/Redo, display
 preference and offline notes. No test-account enrollment, private helper,
 production key or real browser download is involved.
 
+### Homebrew registration
+
+`npm run verify -- --target desktop-update-enrollment --target desktop-updates-ui`
+checks [registration](desktop-update-research.md#homebrew-enrollment) separately
+from transfers. On an active Apple Silicon desktop, it runs a temporary signed
+copy of `/bin/cat` inside a disposable app structure with Homebrew 7.0.18-shaped
+receipts. It verifies the actual process and bundle, signed recipe, consent,
+changed receipts, profile isolation, refusal and removal. The unconfigured
+hidden editor must have no registration command. This does not run Homebrew,
+launch a packaged editor, test the native confirmation sheet or qualify a tap.
+
+### Homebrew handoff
+
+```sh
+npm run verify -- --target desktop-update-handoff --target desktop-update-enrollment --target desktop-update-brew --target desktop-releases --target desktop-updates --target desktop-updates-ui --target shutdown-model --target shutdown-ui --target desktop-update-brew-ui
+```
+
+On an active Apple Silicon desktop with over 6 GiB free, the explicit
+`desktop-update-handoff` target uses the [registration fixture](#homebrew-registration),
+ephemeral signing keys, local streams and a private cache. It verifies
+transition signing, cancellation, discard, cache restoration, expiry,
+confirmed saves, an exclusive watcher, real non-GUI process exit and
+refusal on changed trust or uncertain installation. The cask operation
+is simulated, including a false success with the old receipt. No host
+Homebrew invocation, live download, Gatekeeper approval or relaunch.
+See [private handoff and release limits](desktop-update-research.md#private-homebrew-handoff).
+
+### Homebrew supervisor
+
+```sh
+npm run verify -- --target desktop-update-supervisor --target desktop-update-helper --target desktop-update-handoff --target desktop-update-enrollment --target desktop-update-brew --target desktop-releases --target desktop-updates --target desktop-updates-ui --target shutdown-model --target shutdown-ui --target desktop-update-brew-ui --target app-identity
+```
+
+In addition to the handoff prerequisites, use local APFS, Rust 1.89+ with
+the locked dependencies cached, and an Apple SDK supporting macOS 26.
+`desktop-update-supervisor` builds both the private native executable and
+a separate non-GUI rehearsal. It runs the detached owner against ephemeral
+signed fixtures, real process exit and Unix peer checks, APFS clones and
+exchanges, a temporary profile, and simulated cask and launch results.
+The ZIP and refusal fixtures use quarantine; the locally compiled process
+used for admission and health does not request Gatekeeper approval.
+No installed app, host cask, real photo library, external download or
+LaunchServices call is part of this target. See the [limits and separate
+disk trial](desktop-update-research.md#evidence-and-limits).
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

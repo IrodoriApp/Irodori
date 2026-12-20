@@ -208,6 +208,94 @@ accepted pins and revision floor. A single DER instead of JSON verifies that
 one signer with a floor of 1, not the complete release policy. Without a config
 the app remains offline. Never distribute a build made with a rehearsal key.
 
+### Homebrew registration files
+
+**Local preparation only.** [Enrollment](../../docs/desktop-update-research.md#homebrew-enrollment)
+is separate from v1 discovery and never authorizes an upgrade. For a future
+Apple Silicon release newer than 0.3.11, verify a second, independent Ed25519
+SPKI DER public key out of band. Set `IRODORI_HOMEBREW_PUBLIC_KEY` to its absolute
+path alongside `IRODORI_DESKTOP_UPDATE_CONFIG` **only at build time**. No pin
+means no registration command. Reusing any discovery pin is refused.
+
+After qualifying the actual ZIP, independently review the SHA-256 and the
+40-hex `CDHash` printed by `codesign --display --verbose=3 --arch arm64` on
+its extracted, strictly verified app. Sign those values for the same stable
+version from protected offline storage, not a local Homebrew receipt:
+
+```sh
+node scripts/release/mac-brew-enrollment.ts /trusted/desktop.json /trusted/enrollment.der \
+  "$VERSION" "$ZIP_SHA256" "$ARM64_CDHASH" /staging/new-registration < /secure/enrollment-private.pem
+```
+
+The [signer](mac-brew-enrollment.ts) self-verifies before writing a fresh
+directory. It does not measure, qualify, publish or install the archive.
+`Casks/irodori.rb` is the complete app-only recipe for the versioned GitHub
+ZIP. `Identities/VERSION.signed` contains the 64-byte signature followed by
+the exact UTF-8 identity including the recipe and installed code hash. Keep
+prior signed identities when advancing the recipe. A release identity is
+immutable; it says nothing about update freshness or restart consent.
+Never publish the staging directory automatically, sign with a discovery
+key, or treat a matching ad-hoc seal as Apple notarization.
+
+### Homebrew upgrade authorization
+
+**Private qualification only.** Review the source and target identities,
+the complete discovery history (especially migration warnings), and the
+qualified ZIP before signing. Use a fresh staging tap containing both
+`Identities` files and the target `Casks/irodori.rb`. Create its `Upgrades`
+directory and sign one explicitly supported starting version at a time:
+
+```sh
+node scripts/release/mac-brew-upgrade.ts /trusted/desktop.json /trusted/enrollment.der \
+  /private/desktop-v1.signed /staging/tap /private "$FROM" "$TO" \
+  "/staging/tap/Upgrades/$FROM-$TO.sig" < /secure/enrollment-private.pem
+```
+
+The [offline signer](mac-brew-upgrade.ts) verifies discovery, both identities,
+the target recipe and local archive. It writes a new 64-byte Ed25519 signature
+over the [reconstructed transition](../../src/main/desktop-update-brew-proof.ts),
+not a command or a new feed. Any discovery refresh changes the digest; review
+and re-sign each approved pair. A missing or mismatched signature leaves
+discovery manual. This does not provision a supervisor, run Homebrew, authorize
+a restart or publish anything.
+
+### Private Homebrew supervisor
+
+For **isolated qualification only**, on Apple Silicon with the locked Rust
+dependencies cached, stage a fresh kit outside the app:
+
+```sh
+node scripts/release/mac-brew-supervisor.ts /trusted/desktop.json /trusted/enrollment.der /staging/new-kit
+```
+
+The [builder](mac-brew-supervisor.ts) stages worker Node, `owner.mjs`, the
+native `irodori-brew` executable, `owner.lock`, a curl config disabling
+all protocols and a `pins.json` review output. It does not install, enroll,
+launch or trust anything. Verify all three code hashes independently. Both
+private editors must use the same reviewed pins: pass the absolute path of
+`pins.json` as `IRODORI_PRIVATE_BREW_SUPERVISOR` **at build time only**, in
+addition to both registration inputs. This also embeds `homebrew-admission.json`
+under `out/main` for the signed replacement check. The public Mac wrapper
+rejects such a build. Never distribute it or use end-user profiles for tests.
+
+The private entry requires the exact managed paths, a separately provisioned
+`homebrew-supervisor` directory (0700) in the profile, the pinned kit, and an
+explicitly trusted single cask in the kit's `xdg/homebrew/trust.json`. No
+automatic provisioning or trust changes. The worker checks the tagged 7.0.18
+checkout, wrapper and portable Ruby 4.0.10 executable, environment files,
+Gatekeeper status and fixed paths. Prepopulate the private Homebrew API cache
+for the OS. Git transports and curl protocols are disabled for the cask;
+Homebrew retains its extraction sandbox. This is not system-wide network
+isolation or a full audit of Homebrew and its dependencies.
+
+Only a reviewed operator, with the editor closed and the independent kit
+verified against the original build pins, may request `./node owner.mjs --recover`
+from the kit in a clean environment. This may reopen an already installed
+candidate. It never issues another upgrade. Preserve uncertain state for
+review; see [recovery](../../docs/desktop-update-research.md#private-homebrew-supervisor).
+The [public release gate](https://github.com/VaclavKlima/Irodori/issues/224)
+remains closed. This staging recipe is not authorization for an attended run.
+
 ### Sign, verify, then publish
 
 On a trusted offline host, from a reviewed checkout with the complete changelog, use Node 24+:

@@ -32,7 +32,7 @@ import {
 import { validatePhotoDiagnosticsRequest } from '../shared/photo-diagnostics'
 import { configureAppIdentity } from './app-identity'
 import { configureDesktopIdentity, desktopIcon } from './desktop-identity'
-import { appUpdates } from './desktop-update-app'
+import { addBrewEnrollment, admitManagedUpdate, appUpdates } from './desktop-update-app'
 import { DisplayState } from './display-state'
 import { MutterOutputModes, usesMutterOutputModes } from './mutter-output-mode'
 import { connectDevelopmentSupervisor } from './development-lifecycle'
@@ -549,17 +549,24 @@ function createWindow(): void {
 app
   .whenReady()
   .then(async () => {
+    const managedUpdate = await admitManagedUpdate()
     if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)
       developmentSupervisor = connectDevelopmentSupervisor(requestQuit)
-    Menu.setApplicationMenu(
+    const menu =
       process.platform === 'darwin'
         ? Menu.buildFromTemplate([
             { role: 'appMenu' },
             { role: 'editMenu' },
             { role: 'windowMenu' },
           ])
-        : null,
-    )
+        : null
+    if (menu)
+      addBrewEnrollment(menu, () =>
+        !quitPending && !picking && workspaceDocument && mainWindow?.isFocused()
+          ? mainWindow
+          : null,
+      )
+    Menu.setApplicationMenu(menu)
 
     resourceService = new ResourceService(app.getPath('userData'))
     await resourceService.open()
@@ -567,7 +574,7 @@ app
     const service = appUpdates((view) => {
       if (mainWindow && !mainWindow.webContents.isDestroyed())
         mainWindow.webContents.send('updates:changed', view)
-    })
+    }, managedUpdate)
     updates = service
     handleLibraryRequest('updates:start', (event) => {
       trusted(event)

@@ -66,6 +66,10 @@ def package(dist, cache, destination):
     for name in ("mac-entry.mjs", "mac-editor.cjs", "qualification.cjs", "irodori-mac-update"):
         if (module / name).exists() or (module / name).is_symlink():
             raise ValueError("Private updater files must not be distributed.")
+    admission = module / "out/main/homebrew-admission.json"
+    if (admission.exists() or admission.is_symlink() or
+            any(b"homebrew-supervisor" in path.read_bytes() for path in (module / "out/main").rglob("*.js"))):
+        raise ValueError("Private Homebrew qualification builds must not be distributed.")
     directions = (TOOLS / "MACOS-README.md").read_text()
     for link in (f"tree/v{version}", f"releases/download/v{version}/Irodori-{version}-linux-x64-sources.tar.zst",
                  f"releases/download/v{version}/ffmpeg-2b68d2ba.tar.gz"):

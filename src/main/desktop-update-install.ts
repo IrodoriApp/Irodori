@@ -1,13 +1,21 @@
 import type { DesktopBuild } from './desktop-releases'
 import type { ShutdownOutcome } from './shutdown'
 
-// Main-only capabilities. Only the isolated test launcher supplies an installer;
-// a signed v1 offer alone never authorizes replacement.
-type Drained = () => Promise<void>
+// Main-only capabilities. A signed v1 offer alone never authorizes replacement.
+export const restartLifetime = 120_000
+type Drained = (authorized: () => boolean) => Promise<void>
+
+export interface Discovery {
+  installed: string
+  digest: string
+  revision: number
+  issuedAt: number
+  expiresAt: number
+}
 
 export interface UpdateHandoff {
   idle(): boolean
-  shutdown(drained: Drained, authorized: () => boolean): Promise<ShutdownOutcome>
+  shutdown(drained: () => Promise<void>, authorized: () => boolean): Promise<ShutdownOutcome>
   retrySave(): Promise<boolean>
 }
 
@@ -17,13 +25,16 @@ export interface VerifiedInstall {
   expiresAt: number
   download(signal: AbortSignal, progress: (received: number) => void): Promise<boolean>
   discard(): Promise<void>
+  /** Retire only a known, completed cache entry. Never infer restart consent. */
+  expire?(): Promise<void>
   restart(
     idle: UpdateHandoff['idle'],
     shutdown: (drained: Drained) => Promise<ShutdownOutcome>,
+    deadline: number,
   ): Promise<ShutdownOutcome>
 }
 
 export interface UpdateInstaller {
   healthy?(): Promise<void>
-  inspect(build: DesktopBuild, discovery: string): Promise<VerifiedInstall>
+  inspect(build: DesktopBuild, discovery: Discovery): Promise<VerifiedInstall>
 }

@@ -10,6 +10,22 @@ export interface DesktopUpdateConfig {
   installation: 'manual'
 }
 
+export function desktopPublicKey(encoded: string) {
+  if (typeof encoded !== 'string' || encoded.length !== 60)
+    throw new Error('Expected a base64 Ed25519 SPKI public key.')
+  const key = createPublicKey({
+    format: 'der',
+    type: 'spki',
+    key: Buffer.from(encoded, 'base64'),
+  })
+  if (
+    key.asymmetricKeyType !== 'ed25519' ||
+    key.export({ type: 'spki', format: 'der' }).toString('base64') !== encoded
+  )
+    throw new Error('Invalid desktop release verification key.')
+  return key
+}
+
 export function desktopUpdateSource(config: DesktopUpdateConfig) {
   const { minimumRevision, publicKeys, installation } = config
   if (
@@ -23,21 +39,7 @@ export function desktopUpdateSource(config: DesktopUpdateConfig) {
     new Set(publicKeys).size !== publicKeys.length
   )
     throw new Error('Invalid desktop release configuration.')
-  const keys = publicKeys.map((encoded) => {
-    if (typeof encoded !== 'string' || encoded.length !== 60)
-      throw new Error('Expected a base64 Ed25519 SPKI public key.')
-    const key = createPublicKey({
-      format: 'der',
-      type: 'spki',
-      key: Buffer.from(encoded, 'base64'),
-    })
-    if (
-      key.asymmetricKeyType !== 'ed25519' ||
-      key.export({ type: 'spki', format: 'der' }).toString('base64') !== encoded
-    )
-      throw new Error('Invalid desktop release verification key.')
-    return key
-  })
+  const keys = publicKeys.map(desktopPublicKey)
   return { minimumRevision, keys, installation }
 }
 
