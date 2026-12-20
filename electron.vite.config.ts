@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { cp, mkdir } from 'node:fs/promises'
+import { cp, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { enrollmentKey } from './src/main/desktop-update-brew-proof'
 import { desktopUpdateSource } from './src/main/desktop-update-source'
@@ -23,17 +23,40 @@ export default defineConfig(({ command }) => {
       throw new Error('Homebrew enrollment requires an Apple Silicon build.')
     enrollmentKey(brewKey, updateConfig)
   }
+  // An enrollment pin alone must never activate the private supervisor.
+  const supervisor = command === 'build' && process.env.IRODORI_PRIVATE_BREW_SUPERVISOR
+  const pins = supervisor ? JSON.parse(readFileSync(supervisor, 'utf8')) : null
+  if (
+    supervisor &&
+    (!brewKey ||
+      pins?.key !== brewKey ||
+      Object.keys(pins).length !== 2 ||
+      Object.keys(pins.hashes ?? {}).length !== 3 ||
+      !['node', 'owner.mjs', 'irodori-brew'].every(
+        (name) => typeof pins.hashes[name] === 'string' && /^[a-f0-9]{64}$/.test(pins.hashes[name]),
+      ))
+  )
+    throw new Error('Expected the independently reviewed private supervisor pins.')
 
   return {
     main: {
       define: {
         __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(updateConfig),
         __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(brewKey),
+        __IRODORI_PRIVATE_BREW_SUPERVISOR__: JSON.stringify(pins?.hashes ?? null),
       },
       plugins: [
         {
           name: 'irodori-opencv-runtime',
           async closeBundle() {
+            // Covered by the app's resource seal. A signed manual ZIP
+            // without the matching pre-data admission gate cannot relaunch.
+            if (pins)
+              await writeFile(
+                'out/main/homebrew-admission.json',
+                JSON.stringify({ protocol: 1, ...pins }),
+                { flag: 'wx' },
+              )
             const codecBundle = resolve('vendor/ultrahdr')
             const encoder = await nativeEncoderPath(codecBundle)
             if (process.platform === 'linux' && process.arch === 'x64') {

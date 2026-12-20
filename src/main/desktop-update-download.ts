@@ -93,7 +93,11 @@ export function checkBrewArchive(build: DesktopBuild) {
 // Homebrew keys downloads by the original URL, never by a temporary CDN URL.
 export function brewArchiveName(build: DesktopBuild) {
   checkBrewArchive(build)
-  return `${createHash('sha256').update(build.url).digest('hex')}--${basename(build.url)}`
+  return brewArchiveFilename(build.url)
+}
+
+export function brewArchiveFilename(url: string) {
+  return `${createHash('sha256').update(url).digest('hex')}--${basename(url)}`
 }
 
 /** Call with a verified build and a fresh, private Homebrew downloads directory. */

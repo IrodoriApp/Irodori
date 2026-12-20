@@ -30,7 +30,7 @@ export async function withBrewCopy(root: string, run: (f: BrewFixture) => Promis
   }
 }
 
-export function signedBundle(bundle: string, version: string) {
+export function signedBundle(bundle: string, version: string, binary = '/bin/cat') {
   const executable = join(bundle, 'Contents/MacOS/Irodori')
   dir(join(bundle, 'Contents/MacOS'))
   dir(join(bundle, 'Contents/Resources'))
@@ -46,7 +46,7 @@ export function signedBundle(bundle: string, version: string) {
     }),
   )
   execFileSync('/usr/bin/plutil', ['-convert', 'xml1', join(bundle, 'Contents/Info.plist')])
-  copyFileSync('/bin/cat', executable)
+  copyFileSync(binary, executable)
   chmodSync(executable, 0o755)
   execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', bundle], {
     stdio: 'pipe',

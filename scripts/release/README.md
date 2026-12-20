@@ -251,6 +251,43 @@ and re-sign each approved pair. A missing or mismatched signature leaves
 discovery manual. This does not provision a supervisor, run Homebrew, authorize
 a restart or publish anything.
 
+### Private Homebrew supervisor
+
+For **isolated qualification only**, on Apple Silicon with the locked Rust
+dependencies cached, stage a fresh kit outside the app:
+
+```sh
+node scripts/release/mac-brew-supervisor.ts /trusted/desktop.json /trusted/enrollment.der /staging/new-kit
+```
+
+The [builder](mac-brew-supervisor.ts) stages worker Node, `owner.mjs`, the
+native `irodori-brew` executable, `owner.lock`, a curl config disabling
+all protocols and a `pins.json` review output. It does not install, enroll,
+launch or trust anything. Verify all three code hashes independently. Both
+private editors must use the same reviewed pins: pass the absolute path of
+`pins.json` as `IRODORI_PRIVATE_BREW_SUPERVISOR` **at build time only**, in
+addition to both registration inputs. This also embeds `homebrew-admission.json`
+under `out/main` for the signed replacement check. The public Mac wrapper
+rejects such a build. Never distribute it or use end-user profiles for tests.
+
+The private entry requires the exact managed paths, a separately provisioned
+`homebrew-supervisor` directory (0700) in the profile, the pinned kit, and an
+explicitly trusted single cask in the kit's `xdg/homebrew/trust.json`. No
+automatic provisioning or trust changes. The worker checks the tagged 7.0.18
+checkout, wrapper and portable Ruby 4.0.10 executable, environment files,
+Gatekeeper status and fixed paths. Prepopulate the private Homebrew API cache
+for the OS. Git transports and curl protocols are disabled for the cask;
+Homebrew retains its extraction sandbox. This is not system-wide network
+isolation or a full audit of Homebrew and its dependencies.
+
+Only a reviewed operator, with the editor closed and the independent kit
+verified against the original build pins, may request `./node owner.mjs --recover`
+from the kit in a clean environment. This may reopen an already installed
+candidate. It never issues another upgrade. Preserve uncertain state for
+review; see [recovery](../../docs/desktop-update-research.md#private-homebrew-supervisor).
+The [public release gate](https://github.com/VaclavKlima/Irodori/issues/224)
+remains closed. This staging recipe is not authorization for an attended run.
+
 ### Sign, verify, then publish
 
 On a trusted offline host, from a reviewed checkout with the complete changelog, use Node 24+:

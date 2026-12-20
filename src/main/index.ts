@@ -32,7 +32,7 @@ import {
 import { validatePhotoDiagnosticsRequest } from '../shared/photo-diagnostics'
 import { configureAppIdentity } from './app-identity'
 import { configureDesktopIdentity, desktopIcon } from './desktop-identity'
-import { addBrewEnrollment, appUpdates } from './desktop-update-app'
+import { addBrewEnrollment, admitManagedUpdate, appUpdates } from './desktop-update-app'
 import { DisplayState } from './display-state'
 import { MutterOutputModes, usesMutterOutputModes } from './mutter-output-mode'
 import { connectDevelopmentSupervisor } from './development-lifecycle'
@@ -549,6 +549,7 @@ function createWindow(): void {
 app
   .whenReady()
   .then(async () => {
+    const managedUpdate = await admitManagedUpdate()
     if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)
       developmentSupervisor = connectDevelopmentSupervisor(requestQuit)
     const menu =
@@ -573,7 +574,7 @@ app
     const service = appUpdates((view) => {
       if (mainWindow && !mainWindow.webContents.isDestroyed())
         mainWindow.webContents.send('updates:changed', view)
-    })
+    }, managedUpdate)
     updates = service
     handleLibraryRequest('updates:start', (event) => {
       trusted(event)

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, opendir, readlink, realpath, rmdir, statfs, unlink } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
-import { verifyDesktopArchive, type DesktopBuild } from './desktop-releases'
+import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from './desktop-releases'
 import {
   brewFile,
   brewFileIdentity,
@@ -11,7 +11,12 @@ import {
   type BrewEnrollment,
 } from './desktop-update-brew'
 import { brewToken } from './desktop-update-brew-proof'
-import { brewArchiveName, maxBrewArchiveBytes, stageBrewDownload } from './desktop-update-download'
+import {
+  brewArchiveFilename,
+  brewArchiveName,
+  maxBrewArchiveBytes,
+  stageBrewDownload,
+} from './desktop-update-download'
 import type { Discovery, UpdateInstaller, VerifiedInstall } from './desktop-update-install'
 import { settingsFiles } from './resource-settings'
 
@@ -50,6 +55,65 @@ function requireMatch(condition: unknown): asserts condition {
 
 export const brewLock = (profile: string) => join(profile, 'homebrew-install.lock')
 export const brewCache = (profile: string) => join(profile, 'homebrew-cache')
+
+export interface BrewSlot {
+  id: string
+  archiveId: string
+  directoryId: string
+  receiptId: string
+}
+
+export async function identifyBrewDownload(profile: string, id: string, archiveId: string) {
+  const cache = brewCache(profile)
+  const downloads = join(cache, 'downloads')
+  await privateDirectory(cache)
+  const directoryId = await privateDirectory(downloads)
+  const record = await readBrewFile(join(downloads, 'pending.json'), 8192, true)
+  const slot: Pending = JSON.parse(record.bytes.toString())
+  requireMatch(slot.id === id && slot.directoryId === directoryId && slot.archiveId === archiveId)
+  return { id, archiveId, directoryId, receiptId: record.id }
+}
+
+// Only a journalled terminal phase can retire a cache while the install
+// lock is held. Do not depend on the old build, version tip or offer lifetime.
+export async function retireBrewDownload(
+  profile: string,
+  version: string,
+  { id, archiveId, directoryId, receiptId }: BrewSlot,
+) {
+  const cache = brewCache(profile)
+  const downloads = join(cache, 'downloads')
+  const receipt = join(downloads, 'pending.json')
+  await privateDirectory(cache)
+  if (!(await exists(downloads))) return
+  requireMatch(directoryId === (await privateDirectory(downloads)))
+  const name = brewArchiveFilename(desktopAsset(version, 'darwin').url)
+  for await (const entry of await opendir(downloads))
+    requireMatch(entry.name === name || entry.name === 'pending.json')
+  if (await exists(receipt)) {
+    const record = await readBrewFile(receipt, 8192, true)
+    const slot: Pending = JSON.parse(record.bytes.toString())
+    requireMatch(
+      record.id === receiptId &&
+        slot.id === id &&
+        slot.directoryId === directoryId &&
+        slot.archiveId === archiveId &&
+        slot.name === name,
+    )
+    const path = join(downloads, name)
+    if (await exists(path)) {
+      requireMatch(brewFileIdentity(await brewFile(path, maxBrewArchiveBytes, true)) === archiveId)
+      const shortcut = await brewShortcut(cache, version, path)
+      if (shortcut) await unlink(shortcut)
+      requireMatch(brewFileIdentity(await brewFile(path, maxBrewArchiveBytes, true)) === archiveId)
+      await unlink(path)
+    }
+    requireMatch(record.id === (await readBrewFile(receipt, 8192, true)).id)
+    await unlink(receipt)
+  }
+  requireMatch((await privateDirectory(downloads)) === directoryId)
+  await rmdir(downloads)
+}
 
 async function exists(path: string) {
   try {
@@ -316,6 +380,7 @@ export class BrewInstaller implements UpdateInstaller {
     private readonly enrollment: BrewEnrollment,
     private readonly owner: BrewInstallationOwner,
     private readonly request = fetch,
+    readonly healthy?: () => Promise<void>,
   ) {}
 
   async inspect(selected: DesktopBuild, envelope: Discovery): Promise<VerifiedInstall> {

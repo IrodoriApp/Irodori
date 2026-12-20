@@ -20,10 +20,15 @@ import { basename, dirname, join, relative } from 'node:path'
 import { brewIdentity, brewUpgradePayload } from '../src/main/desktop-update-brew-proof'
 import {
   BrewInstaller,
+  brewQuarantine,
   checkBrewSpace,
   type BrewPackage,
 } from '../src/main/desktop-update-brew-installer'
-import { OfflineBrewOwner, type BrewSupervisor } from '../src/main/desktop-update-brew-owner'
+import {
+  brewCommand,
+  OfflineBrewOwner,
+  type BrewSupervisor,
+} from '../src/main/desktop-update-brew-owner'
 import { brewArchiveName } from '../src/main/desktop-update-download'
 import { DesktopUpdateStore } from '../src/main/desktop-update-store'
 import { DesktopUpdates } from '../src/main/desktop-updates'
@@ -166,49 +171,57 @@ function prepare(f: BrewFixture) {
   const events: string[] = []
   const supervisor: BrewSupervisor = {
     ...f.copy,
-    async observeExit(pid, signal) {
+    async verifyBundle(path) {
+      expect(path).toBe(f.bundle)
+      await brewQuarantine(path)
+    },
+    async observeExit({ pid }, _attempt, _deadline, signal) {
       expect(pid).toBe(f.child.pid)
       events.push('watch')
       return {
+        drained: async () => {},
         exited: once(f.child, 'exit', { signal }).then(([code]) => {
           expect(code).toBe(0)
           events.push('exit')
         }),
       }
     },
-    async brew(args, path) {
+    async prepare(action, path) {
+      const args = brewCommand(action, dirname(f.bundle))
       expect(path).toBe(cache)
-      const item = 'vaclavklima/irodori/irodori'
-      events.push(args[0])
-      if (args[0] === 'fetch') {
-        expect(args).toEqual(['fetch', '--cask', item])
-        expect(readFileSync(archive)).toEqual(zip)
-        mark(archive)
-        dir(dirname(shortcut))
-        symlinkSync(relative(dirname(shortcut), archive), shortcut)
-        return
+      return async () => {
+        const item = 'vaclavklima/irodori/irodori'
+        events.push(args[0])
+        if (args[0] === 'fetch') {
+          expect(args).toEqual(['fetch', '--cask', item])
+          expect(readFileSync(archive)).toEqual(zip)
+          mark(archive)
+          dir(dirname(shortcut))
+          symlinkSync(relative(dirname(shortcut), archive), shortcut)
+          return
+        }
+        expect(args).toEqual([
+          'upgrade',
+          '--cask',
+          '--yes',
+          '--no-quit',
+          '--require-sha',
+          `--appdir=${dirname(f.bundle)}`,
+          item,
+        ])
+        expect(f.child.exitCode).toBe(0)
+        expect(existsSync(lock)).toBe(true)
+        // Simulate only Homebrew's filesystem result. No Ruby or GUI is run.
+        renameSync(f.bundle, join(root, 'old.app'))
+        renameSync(staged, f.bundle)
+        mark(f.bundle)
+        for (const parent of [f.room, join(f.room, '.metadata')])
+          renameSync(join(parent, version), join(parent, next))
+        writeFileSync(
+          f.receipt,
+          JSON.stringify({ ...f.tab, source: { ...f.tab.source, version: next } }),
+        )
       }
-      expect(args).toEqual([
-        'upgrade',
-        '--cask',
-        '--yes',
-        '--no-quit',
-        '--require-sha',
-        `--appdir=${dirname(f.bundle)}`,
-        item,
-      ])
-      expect(f.child.exitCode).toBe(0)
-      expect(existsSync(lock)).toBe(true)
-      // Simulate only Homebrew's filesystem result. No Ruby or GUI is run.
-      renameSync(f.bundle, join(root, 'old.app'))
-      renameSync(staged, f.bundle)
-      mark(f.bundle)
-      for (const parent of [f.room, join(f.room, '.metadata')])
-        renameSync(join(parent, version), join(parent, next))
-      writeFileSync(
-        f.receipt,
-        JSON.stringify({ ...f.tab, source: { ...f.tab.source, version: next } }),
-      )
     },
     async retain() {
       events.push('retain')
@@ -301,8 +314,8 @@ test.describe('registered Apple Silicon handoff', () => {
         name: 'AbortError',
       })
       expect(readdirSync(t.downloads)).toEqual([])
-      const brew = t.supervisor.brew
-      t.supervisor.brew = async () => {
+      const prepare = t.supervisor.prepare
+      t.supervisor.prepare = async () => async () => {
         dir(dirname(t.shortcut))
         symlinkSync(relative(dirname(t.shortcut), t.archive), t.shortcut)
       }
@@ -310,7 +323,7 @@ test.describe('registered Apple Silicon handoff', () => {
       await expect(download()).rejects.toThrow()
       expect(readdirSync(t.downloads)).toEqual([])
       expect(readdirSync(dirname(t.shortcut))).toEqual([])
-      t.supervisor.brew = brew
+      t.supervisor.prepare = prepare
       expect(await download()).toBe(true)
       const restored = await t.inspect()
       expect(restored.ready).toBe(true)
@@ -539,6 +552,32 @@ test.describe('registered Apple Silicon handoff', () => {
     })
   })
 
+  test('a restored download still needs a working cask runtime before requesting shutdown', async () => {
+    await fixture(async (_f, t) => {
+      await t.enroll()
+      const offer = await t.inspect()
+      await offer.download(new AbortController().signal, () => {})
+      const restored = await t.inspect()
+      expect(restored.ready).toBe(true)
+      t.supervisor.prepare = async () => {
+        throw Error('Unsupported Homebrew runtime')
+      }
+      await expect(
+        restored.restart(
+          () => true,
+          async () => {
+            t.events.push('shutdown')
+            return 'closing'
+          },
+          Date.now() + 60_000,
+        ),
+      ).rejects.toThrow('Unsupported Homebrew runtime')
+      expect(t.events).toEqual(['transfer', 'fetch'])
+      expect(existsSync(t.lock)).toBe(false)
+      expect(readFileSync(t.archive)).toEqual(zip)
+    })
+  })
+
   test('ordinary exit without a drain receipt releases the watcher, not the upgrade', async () => {
     await fixture(async (f, t) => {
       await t.enroll()
@@ -583,7 +622,7 @@ test.describe('registered Apple Silicon handoff', () => {
             writeFileSync(f.receipt, JSON.stringify(f.tab))
           }
         }
-        t.supervisor.brew = async () => {
+        t.supervisor.prepare = async () => async () => {
           t.events.push('upgrade')
         }
         await offer.restart(

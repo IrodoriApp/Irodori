@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createHash, verify } from 'node:crypto'
+import { createHash, randomUUID, verify } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { lstat, open, opendir, readlink, realpath } from 'node:fs/promises'
 import { userInfo } from 'node:os'
@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import type { App } from 'electron'
 import { APP_NAME } from '../shared/app-identity'
 import { DESKTOP_ID } from '../shared/desktop-identity'
-import { compareStableVersions, type DesktopBuild } from './desktop-releases'
+import { compareStableVersions, desktopAsset, type DesktopBuild } from './desktop-releases'
 import type { Discovery } from './desktop-update-install'
 import { desktopPublicKey } from './desktop-update-source'
 import { supportsMacOS } from './desktop-update-runtime'
@@ -331,6 +331,57 @@ async function checkTransition(
   return payload
 }
 
+function transitionId(installation: string, marker: string, payload: Buffer) {
+  return createHash('sha256').update(installation).update(marker).update(payload).digest('hex')
+}
+
+// After the switch the old app and receipt no longer occupy their enrolled
+// paths. Reconstruct the original authorization using the still-current
+// opt-in, both signed identities and the newly verified installed version.
+export async function verifyReplacedBrewCopy(
+  copy: InstalledCopy & { profile: string },
+  discovery: Discovery,
+  upgradeFrom: string,
+  size: number,
+  id: string,
+  cdhash: string,
+) {
+  const marker = await readBrewFile(join(copy.profile, 'homebrew-enrollment.json'), 512, true)
+  const original = JSON.parse(marker.bytes.toString())
+  requireMatch(
+    original.schema === 1 &&
+      original.version === discovery.installed &&
+      /^[a-f0-9]{64}$/.test(original.installation) &&
+      compareStableVersions(discovery.installed, copy.version) < 0,
+  )
+  const installed = await inspectInstalledBrewCopy(copy)
+  const target = installed.release
+  requireMatch(target.cdhash === cdhash)
+  const proof = await readBrewFile(
+    join(installed.tap, 'Identities', `${discovery.installed}.signed`),
+    4096,
+  )
+  const release = verifyBrewIdentity(proof.bytes, discovery.installed, copy.key)
+  const build: DesktopBuild = {
+    ...desktopAsset(copy.version, 'darwin'),
+    version: copy.version,
+    platform: 'darwin',
+    installation: 'manual',
+    requirements: { minimumMacOS: '26.0' },
+    upgradeFrom,
+    size,
+    sha256: target.sha256,
+  }
+  const payload = await checkTransition(
+    { ...installed, release, target },
+    build,
+    discovery,
+    copy.key,
+  )
+  requireMatch(transitionId(original.installation, marker.id, payload) === id)
+  return build
+}
+
 /** A device-local opt-in, not an installer or authorization for any download.
  * The marker is only meaningful alongside fresh signed and local evidence. */
 export class BrewEnrollment {
@@ -342,7 +393,7 @@ export class BrewEnrollment {
     this.marker = join(copy.profile, 'homebrew-enrollment.json')
   }
 
-  private async inspect(afterExit = false) {
+  private async evidence(afterExit: boolean) {
     const { home, profile, prefix, executable, version, pid } = this.copy
     requireMatch(
       process.platform === 'darwin' &&
@@ -392,11 +443,34 @@ export class BrewEnrollment {
       )
       .digest('hex')
     const record = JSON.stringify({ schema: 1, version, installation }) + '\n'
-    const evidence = { record, installed, installation }
+    return { record, installed, installation }
+  }
+
+  private async inspect(afterExit = false) {
+    const evidence = await this.evidence(afterExit)
     if (await absent(this.marker)) return { ...evidence, marker: null }
     const marker = await readBrewFile(this.marker, 512, true)
-    requireMatch(marker.bytes.equals(Buffer.from(record)))
+    requireMatch(marker.bytes.equals(Buffer.from(evidence.record)))
     return { ...evidence, marker: marker.id }
+  }
+
+  // Only the supervisor can commit a verified healthy installation (or the
+  // verified restored pair). A forgotten or replaced opt-in is never recreated.
+  async commitBinding(previous: string) {
+    const { record } = await this.evidence(true)
+    const marker = await readBrewFile(this.marker, 512, true)
+    if (marker.bytes.equals(Buffer.from(record))) return // interrupted cleanup
+    requireMatch(createHash('sha256').update(marker.bytes).digest('hex') === previous)
+    const temporary = `${this.marker}.${randomUUID()}.tmp`
+    await settingsFiles.writeExclusive(temporary, record)
+    try {
+      const current = await readBrewFile(this.marker, 512, true)
+      requireMatch(current.id === marker.id && current.bytes.equals(marker.bytes))
+      await settingsFiles.rename(temporary, this.marker)
+    } catch (error) {
+      await settingsFiles.remove(temporary)
+      throw error
+    }
   }
 
   async registered() {
@@ -423,11 +497,7 @@ export class BrewEnrollment {
     requireMatch(marker)
     const { release, target } = installed
     const payload = await checkTransition(installed, build, discovery, key)
-    const id = createHash('sha256')
-      .update(installation)
-      .update(marker)
-      .update(payload)
-      .digest('hex')
+    const id = transitionId(installation, marker, payload)
     return {
       id,
       pid,

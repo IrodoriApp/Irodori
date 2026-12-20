@@ -1,13 +1,21 @@
 import { app, dialog, MenuItem, shell, type BrowserWindow, type Menu } from 'electron'
 import type { UpdateView } from '../shared/desktop-updates'
 import { runningBrewCopy } from './desktop-update-brew'
-import { BrewInstaller, type BrewInstallationOwner } from './desktop-update-brew-installer'
+import {
+  admitBrewEditor,
+  DetachedBrewOwner,
+  supervisorRoot,
+  verifySupervisor,
+  type SupervisorPins,
+} from './desktop-update-brew-channel'
+import { BrewInstaller } from './desktop-update-brew-installer'
 import { brewApp, brewAppDirectory } from './desktop-update-brew-proof'
 import type { DesktopUpdateConfig } from './desktop-update-source'
 import { DesktopUpdates, type DesktopUpdateOptions } from './desktop-updates'
 
 declare const __IRODORI_DESKTOP_UPDATE_CONFIG__: DesktopUpdateConfig | null
 declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string | null
+declare const __IRODORI_PRIVATE_BREW_SUPERVISOR__: SupervisorPins | null
 
 function appEnrollment(key: string) {
   try {
@@ -67,7 +75,22 @@ export function addBrewEnrollment(menu: Menu, available: () => BrowserWindow | n
   submenu.insert(1, item)
 }
 
-export function appUpdates(changed: (view: UpdateView) => void, owner?: BrewInstallationOwner) {
+// Run before opening any settings or catalog. On a private build, missing
+// evidence must never fall through to an unguarded normal launch.
+export async function admitManagedUpdate() {
+  if (!__IRODORI_PRIVATE_BREW_SUPERVISOR__) return
+  const enrollment =
+    __IRODORI_HOMEBREW_PUBLIC_KEY__ && appEnrollment(__IRODORI_HOMEBREW_PUBLIC_KEY__)
+  if (!enrollment) throw Error('The private managed editor cannot open this profile.')
+  const root = supervisorRoot(app.getPath('userData'))
+  const pins = __IRODORI_PRIVATE_BREW_SUPERVISOR__
+  const verify = () => verifySupervisor(root, pins)
+  await verify()
+  const healthy = await admitBrewEditor(root, app.getVersion())
+  return new BrewInstaller(enrollment, new DetachedBrewOwner(root, verify), fetch, healthy)
+}
+
+export function appUpdates(changed: (view: UpdateView) => void, installer?: BrewInstaller) {
   const test = globalThis as {
     __irodoriTestUiMode?: string
     __irodoriTestUpdates?: Pick<
@@ -80,17 +103,13 @@ export function appUpdates(changed: (view: UpdateView) => void, owner?: BrewInst
   const isolated = app.commandLine.hasSwitch('user-data-dir')
   const fixture =
     isolated && !app.isPackaged && test.__irodoriTestUiMode ? test.__irodoriTestUpdates : null
-  // Neither pin opts a build into installation. The public entry supplies
-  // no owner; only a separately qualified main-process caller can do so.
-  const enrollment =
-    owner && __IRODORI_HOMEBREW_PUBLIC_KEY__ ? appEnrollment(__IRODORI_HOMEBREW_PUBLIC_KEY__) : null
   return new DesktopUpdates({
     version: app.getVersion(),
     appPath: app.isPackaged || fixture ? app.getAppPath() : null,
     profile: app.getPath('userData'),
     config: app.isPackaged && !isolated ? __IRODORI_DESKTOP_UPDATE_CONFIG__ : null,
     openExternal: (url) => shell.openExternal(url),
-    installer: enrollment && owner ? new BrewInstaller(enrollment, owner) : undefined,
+    installer,
     ...fixture,
     changed,
   })

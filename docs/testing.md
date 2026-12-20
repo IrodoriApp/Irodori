@@ -82,6 +82,24 @@ is simulated, including a false success with the old receipt. No host
 Homebrew invocation, live download, Gatekeeper approval or relaunch.
 See [private handoff and release limits](desktop-update-research.md#private-homebrew-handoff).
 
+### Homebrew supervisor
+
+```sh
+npm run verify -- --target desktop-update-supervisor --target desktop-update-helper --target desktop-update-handoff --target desktop-update-enrollment --target desktop-update-brew --target desktop-releases --target desktop-updates --target desktop-updates-ui --target shutdown-model --target shutdown-ui --target desktop-update-brew-ui --target app-identity
+```
+
+In addition to the handoff prerequisites, use local APFS, Rust 1.89+ with
+the locked dependencies cached, and an Apple SDK supporting macOS 26.
+`desktop-update-supervisor` builds both the private native executable and
+a separate non-GUI rehearsal. It runs the detached owner against ephemeral
+signed fixtures, real process exit and Unix peer checks, APFS clones and
+exchanges, a temporary profile, and simulated cask and launch results.
+The ZIP and refusal fixtures use quarantine; the locally compiled process
+used for admission and health does not request Gatekeeper approval.
+No installed app, host cask, real photo library, external download or
+LaunchServices call is part of this target. See the [limits and separate
+disk trial](desktop-update-research.md#evidence-and-limits).
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

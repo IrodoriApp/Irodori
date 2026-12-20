@@ -21,7 +21,7 @@ import {
 } from './desktop-update-brew-installer'
 import { brewApp, brewAppDirectory, brewTap, brewToken } from './desktop-update-brew-proof'
 import { brewArchiveName } from './desktop-update-download'
-import { restartLifetime } from './desktop-update-install'
+import { restartLifetime, type Discovery } from './desktop-update-install'
 import { DesktopUpdateStore } from './desktop-update-store'
 import { settingsFiles } from './resource-settings'
 
@@ -33,11 +33,23 @@ export interface BrewSupervisor {
   readonly prefix: string
   readonly key: string
   readonly pid: number
-  /** Run only the supplied fixed cask operation, offline, without elevation. */
-  brew(args: readonly string[], cache: string, signal?: AbortSignal): Promise<void>
+  /** Resolve the pinned runtime before the final authorization check.
+   * Capture only this one operation, never argv from a client. */
+  prepare(
+    action: 'fetch' | 'upgrade',
+    cache: string,
+    signal: AbortSignal,
+  ): Promise<() => Promise<void>>
+  /** Verify the platform-specific installed bundle, not just the ZIP. */
+  verifyBundle(bundle: string): Promise<void>
   /** Resolve only after subscribing to this process, before any save.
    * Reject on timeout, lost identity, EOF or cancellation. */
-  observeExit(pid: number, signal: AbortSignal): Promise<{ exited: Promise<void> }>
+  observeExit(
+    candidate: BrewPackage,
+    attempt: string,
+    deadline: number,
+    signal: AbortSignal,
+  ): Promise<{ drained(): Promise<void>; exited: Promise<void> }>
   retain(candidate: BrewPackage): Promise<void>
   /** Hand off to recovery/health tracking; command success is not a healthy launch. */
   installed(candidate: BrewPackage): Promise<void>
@@ -46,8 +58,26 @@ export interface BrewSupervisor {
 
 const item = `${brewTap}/${brewToken}`
 
+export function brewCommand(action: 'fetch' | 'upgrade', appDirectory: string) {
+  return action === 'fetch'
+    ? ['fetch', '--cask', item]
+    : ['upgrade', '--cask', '--yes', '--no-quit', '--require-sha', `--appdir=${appDirectory}`, item]
+}
+
 function requireMatch(value: unknown): asserts value {
   if (!value) throw new Error('Homebrew installation evidence changed.')
+}
+
+export async function checkBrewRevision(profile: string, discovery: Discovery) {
+  const state = new DesktopUpdateStore(profile)
+  await state.open()
+  const { trusted, lastLaunch } = state.current
+  requireMatch(
+    lastLaunch === discovery.installed &&
+      trusted?.revision === discovery.revision &&
+      trusted.digest === discovery.digest &&
+      trusted.expiresAt === discovery.expiresAt,
+  )
 }
 
 /** A watcher receives only an attempt-specific drain receipt, never a command.
@@ -76,15 +106,7 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
     )
     await privateDirectory(cache)
     await privateDirectory(join(cache, 'downloads'))
-    const state = new DesktopUpdateStore(candidate.profile)
-    await state.open()
-    const { trusted, lastLaunch } = state.current
-    requireMatch(
-      lastLaunch === candidate.source &&
-        trusted?.revision === discovery.revision &&
-        trusted.digest === discovery.digest &&
-        trusted.expiresAt === discovery.expiresAt,
-    )
+    await checkBrewRevision(candidate.profile, discovery)
     const enrollment = new BrewEnrollment({
       home,
       prefix,
@@ -123,9 +145,11 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
   async fetch(candidate: BrewPackage, signal: AbortSignal) {
     await this.check(candidate, false, signal)
     const cache = brewCache(candidate.profile)
+    const fetch = await this.supervisor.prepare('fetch', cache, signal)
+    await this.check(candidate, false, signal)
     await brewShortcut(cache, candidate.version)
     signal.throwIfAborted()
-    await this.supervisor.brew(['fetch', '--cask', item], cache, signal)
+    await fetch()
     requireMatch(await brewShortcut(cache, candidate.version, candidate.archive))
     await brewQuarantine(candidate.archive)
   }
@@ -161,8 +185,14 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
     }
     let exited = false
     let exit: Promise<boolean>
+    let acknowledge: () => Promise<void>
     try {
-      const observation = await this.supervisor.observeExit(candidate.pid, signal)
+      // Restoring a staged download can skip fetch entirely. Do not ask
+      // the editor to drain if the local toolchain is no longer usable.
+      await this.supervisor.prepare('upgrade', brewCache(candidate.profile), signal)
+      signal.throwIfAborted()
+      const observation = await this.supervisor.observeExit(candidate, attempt, deadline, signal)
+      acknowledge = observation.drained
       exit = observation.exited.then(
         () => {
           exited = true
@@ -192,6 +222,13 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
         throw new Error('Invalid Homebrew shutdown receipt.')
       }
       active = false
+      try {
+        await acknowledge()
+      } catch (error) {
+        stop.abort()
+        await unlock()
+        throw error
+      }
       this.pending = (async () => {
         try {
           requireMatch(await exit)
@@ -200,29 +237,18 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
           await this.check(candidate, true, signal)
           requireMatch((await brewQuarantine(candidate.archive)) === mark)
           await this.supervisor.retain(candidate)
+          const cache = brewCache(candidate.profile)
+          const upgrade = await this.supervisor.prepare('upgrade', cache, signal)
           await owned()
           await this.check(candidate, true, signal)
-          requireMatch(
-            await brewShortcut(brewCache(candidate.profile), candidate.version, candidate.archive),
-          )
+          requireMatch(await brewShortcut(cache, candidate.version, candidate.archive))
           requireMatch((await brewQuarantine(candidate.archive)) === mark)
           signal.throwIfAborted()
           const now = Date.now()
           requireMatch(
             now >= deadline - restartLifetime && now < Math.min(deadline, candidate.expiresAt),
           )
-          await this.supervisor.brew(
-            [
-              'upgrade',
-              '--cask',
-              '--yes',
-              '--no-quit',
-              '--require-sha',
-              `--appdir=${candidate.appDirectory}`,
-              item,
-            ],
-            brewCache(candidate.profile),
-          )
+          await upgrade()
           const { home, prefix, key } = this.supervisor
           const installed = await inspectInstalledBrewCopy({
             home,
@@ -234,7 +260,7 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
             installed.release.cdhash === candidate.cdhash &&
               installed.release.cask === candidate.cask,
           )
-          await brewQuarantine(join(candidate.appDirectory, brewApp))
+          await this.supervisor.verifyBundle(join(candidate.appDirectory, brewApp))
           await owned()
           await this.supervisor.installed(candidate)
           await unlock()
