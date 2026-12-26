@@ -8,10 +8,11 @@ copy, install Homebrew, claim a user's downloads or require administrator access
 installation decision. Windows is not a supported download.
 
 The [published 0.3.11 builds](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.11)
-predate discovery. [Mac 0.3.13](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.13)
-adds system HEIC and offline notes, not online checks or enrollment. All
-require manual upgrades. No live feed, production key, public cask or
-in-app installation is enabled by this work.
+predate discovery. Mac [0.3.13](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.13)
+and [0.3.14](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.14)
+include offline notes but not online checks or enrollment. All require
+manual upgrades. No live feed, production key, public cask or in-app
+installation is enabled by this work.
 
 ## What is maintained
 
@@ -241,6 +242,15 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   The final closed-store report matched the original edits, Redo position,
   checkpoint, workspace, SDR preference and photo hashes. This was not
   a live tap, public release, migration or failure-recovery trial.
+- **GitHub download, December 26:** the [fetch-only probe](testing.md#homebrew-download-only)
+  verified the [0.3.14 Mac ZIP](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.14/Irodori-0.3.14-macos-arm64.zip)
+  (821,347,205 bytes) against the [release checksum](https://github.com/VaclavKlima/Irodori/issues/254)
+  in 22.954 s. Homebrew 7.0.18 reused the same quarantined cache file in
+  2.199 s. The probe used a disposable signed manual inventory with history
+  from the release tag `efd79c9`. It did not extract, install or launch the
+  editor. The public feed returned HTTP 404. Neither tagged editor includes
+  the managed handoff, so 0.3.13 → 0.3.14 is **not** an in-app upgrade path.
+  The local restart and public download checks are separate results.
 
 [Cleanup #240](https://github.com/VaclavKlima/Irodori/issues/240) retired the
 direct adapter and account-specific handoff tools. The pre-cleanup worktree
