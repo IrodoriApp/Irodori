@@ -1,5 +1,5 @@
 import { packager } from '@electron/packager'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile, access } from 'node:fs/promises'
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile, access } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -7,6 +7,8 @@ import { installLauncher } from './desktop-launcher.mjs'
 import { stageRawSources } from './desktop-raw-sources.mjs'
 import { hostRuntimeFile, stageRuntimeNotices } from './desktop-runtime.mjs'
 import { highlightsFile } from '../src/main/desktop-releases.ts'
+import { trialId, trialVersions } from '../src/main/desktop-update-brew-layout.ts'
+import { DESKTOP_ID } from '../src/shared/desktop-identity.ts'
 import { stageDesktopHighlights } from './release/desktop-highlights.ts'
 
 const root = resolve('.'),
@@ -31,6 +33,17 @@ if (linuxCandidate && (process.platform !== 'linux' || process.arch !== 'x64'))
 if (option === '--install-launcher' && process.platform !== 'linux')
   throw new Error('Launcher installation requires Linux.')
 await access(join(root, 'out/main/index.js'))
+const trialVersion = process.env.IRODORI_PRIVATE_BREW_TRIAL_VERSION
+const marker = 'out/main/homebrew-admission.json'
+const admission = await lstat(marker).catch((error) => {
+  if (error.code !== 'ENOENT') throw error
+})
+if (admission && !admission.isFile()) throw Error('Invalid supervisor admission marker.')
+const trial = admission && JSON.parse(await readFile(marker, 'utf8')).trial === true
+if (trial ? !macCandidate || !trialVersions.includes(trialVersion) : trialVersion !== undefined)
+  throw Error(
+    'A private trial requires the matching trial build and a new Mac candidate directory.',
+  )
 const stageRoot = join(root, 'artifacts/packaging')
 await mkdir(stageRoot, { recursive: true })
 let output = join(root, 'dist')
@@ -49,7 +62,7 @@ try {
       {
         name: pkg.name,
         productName: pkg.productName,
-        version: pkg.version,
+        version: trialVersion ?? pkg.version,
         description: pkg.description,
         type: 'module',
         main: pkg.main,
@@ -70,7 +83,12 @@ try {
   await cp('out', join(stage, 'out'), { recursive: true })
   await cp('LICENSE', join(stage, 'LICENSE'))
   await cp('NOTICE', join(stage, 'NOTICE'))
-  const highlights = await stageDesktopHighlights(root, stage, pkg.version)
+  const highlights = await stageDesktopHighlights(
+    root,
+    stage,
+    trialVersion ?? pkg.version,
+    !!trialVersion,
+  )
   await stageRawSources(root, stage)
   await stageRuntimeNotices(root, stage, lock)
   if (linuxCandidate) {
@@ -135,7 +153,7 @@ try {
     out: output,
     name: 'Irodori',
     executableName: process.platform === 'darwin' ? 'Irodori' : 'irodori',
-    appBundleId: 'io.github.vaclavklima.Irodori',
+    appBundleId: trialVersion ? trialId : DESKTOP_ID,
     appCategoryType: 'public.app-category.photography',
     platform: process.platform,
     arch: process.arch,

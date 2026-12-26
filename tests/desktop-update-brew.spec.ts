@@ -11,8 +11,13 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { stageBrewDownload, verifyBrewBuild } from '../scripts/release/mac-brew-download'
+import { verifyBrewBuild } from '../scripts/release/mac-brew-download'
+import { desktopHistory, trialHistory } from '../scripts/release/desktop-highlights'
 import { desktopAsset } from '../src/main/desktop-releases'
+import { brewTrial, trialVersions } from '../src/main/desktop-update-brew-layout'
+import { trialRequest } from '../src/main/desktop-update-brew-trial'
+import { stageBrewDownload } from '../src/main/desktop-update-download'
+import { fetchDesktopFeed } from '../src/main/desktop-update-source'
 import { build, config, feed, signed } from './desktop-updates.helpers'
 
 const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
@@ -39,6 +44,46 @@ function downloadFolder() {
   return realpathSync(downloads)
 }
 
+test('trial notes and local transfers are limited to the exact next private editor', async () => {
+  expect(brewTrial).toBe(false)
+  const changelog = readFileSync('CHANGELOG.md', 'utf8')
+  const [first, second, last] = trialVersions
+  expect(() => desktopHistory(changelog, second)).toThrow(/Missing desktop changelog/)
+  expect(() => trialRequest('.', '0.3.13')).toThrow(/Unknown trial/)
+  const history = trialHistory(changelog, second)
+  expect(history.at(-3)?.version).toBe('0.3.13')
+  expect(history.slice(-2).map((entry) => entry.version)).toEqual([first, second])
+  const downloads = downloadFolder()
+  const home = join(downloads, '..')
+  const inputs = join(home, 'inputs')
+  mkdirSync(inputs, { mode: 0o700 })
+  const target = {
+    ...release,
+    version: second,
+    upgradeFrom: first,
+    ...desktopAsset(second, 'darwin'),
+  }
+  const bytes = signed({ ...inventory, history, builds: [target] })
+  const put = (name: string, value: string | Buffer) =>
+    writeFileSync(join(inputs, name), value, { mode: 0o600 })
+  put(`${second}.signed`, bytes)
+  const request = trialRequest(home, first)
+  const signal = AbortSignal.timeout(10_000)
+  const listing = await fetchDesktopFeed(signal, request)
+  expect(verifyBrewBuild(listing, config, second)).toEqual(target)
+  for (const url of [desktopAsset(last, 'darwin').url, `${target.url}?next`, 'file:///etc/hosts'])
+    await expect(request(url)).rejects.toThrow(/Unexpected trial/)
+  await expect(trialRequest(home, last)(target.url)).rejects.toThrow(/Unexpected trial/)
+  const zip = `Irodori-${second}-macos-arm64.zip`
+  const transfer = () => stageBrewDownload(target, downloads, signal, () => {}, request)
+  await expect(transfer()).rejects.toThrow(/Could not fetch/)
+  put(zip, 'test ZAP')
+  await expect(transfer()).rejects.toThrow(/digest mismatch/)
+  expect(readdirSync(downloads)).toEqual([])
+  put(zip, releaseBytes)
+  expect(readFileSync((await transfer()).path, 'utf8')).toBe(releaseBytes)
+})
+
 test('only an exact signed sample with the reviewed Mac floor qualifies for transfer', () => {
   const { version } = release
   expect(verifyBrewBuild(sample, config, version)).toEqual(release)
@@ -57,7 +102,7 @@ test('one anonymous asset redirect stages only verified bytes keyed by the origi
   const downloads = downloadFolder()
   const requests: string[] = []
   const progress: number[] = []
-  const file = await stageBrewDownload(
+  const { path: file } = await stageBrewDownload(
     verifyBrewBuild(sample, config, release.version),
     downloads,
     new AbortController().signal,

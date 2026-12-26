@@ -4,6 +4,7 @@
 mod control;
 mod fixture;
 mod journal;
+mod lifecycle;
 mod package;
 mod protocol;
 mod transaction;

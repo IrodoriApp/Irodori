@@ -81,7 +81,11 @@ change the automatic preference. A new check retires the previous offer; expiry,
 resume and link use recheck freshness. Only a trusted button click can ask main
 to open a verified release or archive in the external browser. **Public
 packages** have no in-app transfer, replacement, restart or service after
-quit. Only the isolated, unpackaged test launcher supplies an inert installer.
+quit. The [private Homebrew handoff](desktop-update-research.md#private-homebrew-handoff)
+requires a [separately pinned supervisor](desktop-update-research.md#private-homebrew-supervisor)
+that the public entry does not supply. Only a private managed build waits
+for startup admission before opening resource settings and the photo library.
+The isolated, unpackaged editor tests use an inert installer.
 See the [managed update decision](desktop-update-research.md) and
 [verification runbook](testing.md#desktop-updates).
 

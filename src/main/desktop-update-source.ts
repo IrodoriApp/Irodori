@@ -1,13 +1,29 @@
 import { createPublicKey } from 'node:crypto'
 import { maxDesktopFeedBytes } from './desktop-releases.ts'
 
-const endpoint = 'https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed'
+export const desktopFeedEndpoint = 'https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed'
 
 /** Reviewed, public build input. No URL or trust configuration is read from the profile. */
 export interface DesktopUpdateConfig {
   minimumRevision: number
   publicKeys: string[]
   installation: 'manual'
+}
+
+export function desktopPublicKey(encoded: string) {
+  if (typeof encoded !== 'string' || encoded.length !== 60)
+    throw new Error('Expected a base64 Ed25519 SPKI public key.')
+  const key = createPublicKey({
+    format: 'der',
+    type: 'spki',
+    key: Buffer.from(encoded, 'base64'),
+  })
+  if (
+    key.asymmetricKeyType !== 'ed25519' ||
+    key.export({ type: 'spki', format: 'der' }).toString('base64') !== encoded
+  )
+    throw new Error('Invalid desktop release verification key.')
+  return key
 }
 
 export function desktopUpdateSource(config: DesktopUpdateConfig) {
@@ -23,27 +39,13 @@ export function desktopUpdateSource(config: DesktopUpdateConfig) {
     new Set(publicKeys).size !== publicKeys.length
   )
     throw new Error('Invalid desktop release configuration.')
-  const keys = publicKeys.map((encoded) => {
-    if (typeof encoded !== 'string' || encoded.length !== 60)
-      throw new Error('Expected a base64 Ed25519 SPKI public key.')
-    const key = createPublicKey({
-      format: 'der',
-      type: 'spki',
-      key: Buffer.from(encoded, 'base64'),
-    })
-    if (
-      key.asymmetricKeyType !== 'ed25519' ||
-      key.export({ type: 'spki', format: 'der' }).toString('base64') !== encoded
-    )
-      throw new Error('Invalid desktop release verification key.')
-    return key
-  })
+  const keys = publicKeys.map(desktopPublicKey)
   return { minimumRevision, keys, installation }
 }
 
 export async function fetchDesktopFeed(signal: AbortSignal, request = fetch) {
   // Node's fetch, independent of Electron's browsing session, cookies and sign-in.
-  const response = await request(endpoint, {
+  const response = await request(desktopFeedEndpoint, {
     signal,
     redirect: 'error',
     credentials: 'omit',

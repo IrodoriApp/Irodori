@@ -2,6 +2,7 @@
 use crate::control;
 use crate::fixture::{ARCHIVE, Launch, Observation, observe, receive_archive};
 use crate::journal::{Journal, Pending, Phase, Ticket};
+use crate::lifecycle::nonce;
 use crate::package::{Installation, Offer, hash};
 use crate::protocol::{Action, Health, Hello, Operation, Shutdown, receive, send};
 use anyhow::{Result, ensure};
@@ -10,12 +11,6 @@ use serde_json::json;
 pub struct Helper {
     pub local: Installation,
     pub state: Journal,
-}
-
-fn nonce() -> Result<String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes)?;
-    Ok(hex::encode(bytes))
 }
 
 impl Helper {
@@ -262,7 +257,7 @@ impl Helper {
         self.local.target.strategy.check_active(&package.to)?;
         match observe()?.launch {
             Launch::Denied | Launch::Exited => {
-                self.state.transition(Phase::Restoring(ticket.clone()))?;
+                self.state.transition(self.state.phase()?.restoring()?)?;
                 return self.restore(package, &ticket);
             }
             Launch::Timeout => return Ok("manual-recovery"),
@@ -280,16 +275,13 @@ impl Helper {
         // Neither writable store may open before this grant. No later phase
         // can initiate a restore.
         self.state.transition(Phase::Guarded(ticket.clone()))?;
-        control::write_guard(&serde_json::to_vec(&ticket)?)?;
+        let grant = self.state.phase()?.grant()?;
         observe()?.interrupt("guarded");
-        // A receipt prepared before the grant must not retire the old build.
-        let grant = nonce()?;
         send(json!({"event": "data-allowed", "grant": grant}))?;
         let health: Health = receive()?;
         ensure!(
             health.launch.ticket == ticket
                 && health.launch.build == package.to
-                && health.grant == grant
                 && health.library_open
                 && health.workspace_restored
                 && health.helpers_ready,
@@ -298,7 +290,8 @@ impl Helper {
         self.state.unchanged()?;
         self.check_pair(package, true)?;
         observe()?.owns_launch(ticket.process, &package.to)?;
-        self.state.transition(Phase::Healthy(ticket))?;
+        self.state
+            .transition(self.state.phase()?.healthy(&grant, &health.grant)?)?;
         observe()?.interrupt("healthy");
         self.finish_cleanup(package)
     }
