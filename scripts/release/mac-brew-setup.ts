@@ -36,6 +36,7 @@ import { offlineCurl } from '../../src/main/desktop-update-brew-runtime-pins.ts'
 import { brewArchiveName } from '../../src/main/desktop-update-download.ts'
 import { existingVersion, firstInstallPreflight } from './mac-brew-first-install.ts'
 import { bytes, contents, inventory, review } from './mac-brew-review.ts'
+import { catalogLifetime } from './mac-brew-setup-proof.ts'
 
 export type SetupPlan = Awaited<ReturnType<typeof firstInstallPreflight>>
 type Layout = { home: string; prefix: string }
@@ -122,15 +123,16 @@ export async function setupCatalog(directory: string, prefix: string, os: string
     'Invalid Homebrew catalog signature.',
   )
   const { metadata } = JSON.parse(payload)
-  const age = Date.now() - metadata.generated_at * 1000
+  const generatedAt = metadata.generated_at * 1000
+  const age = Date.now() - generatedAt
   assert(
     metadata.bottle_tag === tag &&
       Number.isSafeInteger(metadata.generated_at) &&
       age >= 0 &&
-      age < 7 * 86400_000,
+      age < catalogLifetime,
     'Stale or incompatible Homebrew catalog.',
   )
-  return { name, data }
+  return { name, data, generatedAt, expiresAt: generatedAt + catalogLifetime }
 }
 
 async function inspect(media: string, version: string, layout: Layout) {
@@ -323,13 +325,21 @@ export async function installManagedCopy(
           current.ctimeNs === staged.ctimeNs,
       )
       assert(Date.now() >= release.feed.issuedAt && Date.now() < release.feed.expiresAt)
+      assert(Date.now() >= catalog.generatedAt && Date.now() < catalog.expiresAt)
     }
     await recheck()
     await create(
       join(supervisor, 'xdg/homebrew/trust.json'),
       JSON.stringify({ trustedcasks: [plan.cask] }),
     )
-    const env = await prepareBrew(home, prefix, cache, AbortSignal.timeout(60_000))
+    const { env, recheck: checkRuntime } = await prepareBrew(
+      home,
+      prefix,
+      cache,
+      AbortSignal.timeout(60_000),
+      inventory,
+    )
+    await checkRuntime()
     await recheck()
     execFileSync(
       join(prefix, 'bin/brew'),

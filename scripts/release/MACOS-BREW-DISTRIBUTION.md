@@ -20,11 +20,12 @@ release, not the tap, Pages or supervisor.
 
 ## Trust and keys
 
-Use an offline signing host, a reviewed copy of the tooling and **two
+Use an offline signing host, a reviewed copy of the tooling and **three
 independently generated Ed25519 key pairs**. The discovery signer describes
 releases. The enrollment signer identifies the cask and code, approves
-individual upgrades and signs first-install reviews. Neither key grants
-user consent. These signatures are not Apple notarization.
+individual upgrades and signs first-install reviews. The Setup signer
+authenticates the **outer installer ZIP** before any code from it runs.
+None of these keys grants user consent or Apple notarization.
 
 The owner supplies encrypted private storage outside any checkout, staging
 tree, shell history, chat or CI. For example, on an offline host with
@@ -39,7 +40,7 @@ independently reviewed public inputs. Use a shell with `pipefail`, no tracing.
 set -eu -o pipefail
 umask 077
 mkdir "$SECURE" "$TRUST"
-for role in desktop enrollment; do
+for role in desktop enrollment setup; do
   openssl genpkey -algorithm ED25519 -aes-256-cbc -out "$SECURE/$role.pem"
   openssl pkey -in "$SECURE/$role.pem" -pubout -outform DER -out "$TRUST/$role.der"
   shasum -a 256 "$TRUST/$role.der"
@@ -47,7 +48,7 @@ done
 ```
 
 Keep the original fingerprints and highest signed revision/digest off the
-distribution hosts. Compare both fingerprints over a second trusted channel
+distribution hosts. Compare all three fingerprints over a second trusted channel
 before building or verifying. Never bootstrap trust from a tap, feed, ZIP,
 or downloaded kit. Only the signing commands below consume unencrypted
 PKCS#8, via stdin. Never use a rehearsal key for production.
@@ -56,8 +57,10 @@ For planned [discovery rotation](README.md#sign-verify-then-publish) use a
 bridge build. Enrollment and supervisor pins are single-policy: do not
 silently replace them or rotate them via the feed. Stop managed offers and
 require an independently authenticated setup change for a different kit or
-enrollment key. On compromise stop signing and distribution, retain evidence
-and require trusted out-of-band replacement. Do not lower revision floors.
+enrollment key. Distribute a new Setup pin independently of the downloads,
+not through a signed update. On compromise stop signing and distribution,
+retain evidence and require trusted out-of-band replacement. Do not lower
+revision floors.
 
 ## Prepare one shared candidate
 
@@ -179,7 +182,7 @@ node "$tool" preflight "$TRUST" "$INPUT" "$VERSION" "$OUT" "$CURRENT"
 ```
 
 This repeats `verify`, then checks the console user, product OS version,
-space, Gatekeeper, fixed prefix, Homebrew revision, wrapper and Ruby pins,
+space, Gatekeeper, fixed prefix, [Homebrew runtime](#runtime-inventory),
 destinations, profile locks and recorded version/revision. It prints a plan,
 not consent. A newer manual app may never have opened the profile; both must
 qualify and the plan includes changes since the last successful launch when
@@ -187,6 +190,43 @@ known. Review every intervening migration warning and the exact
 destination. A refusal leaves the ZIP copy, settings and Homebrew untouched.
 Never use a blind `brew tap`, `brew install`, `curl | sh` or a tap-wide trust
 decision to bootstrap an installation.
+
+### Runtime inventory
+
+The [reviewed pins](../../src/main/desktop-update-brew-runtime-pins.ts)
+are part of the signed first-install record. The editor and supervisor
+reject a refresh with different pins. Rebuild and re-review the owner and
+Setup when changing them. Do not learn new pins from the recipient’s machine.
+
+To reproduce the inventory, export `bin/brew` and `Library/Homebrew` from
+the exact pinned 7.0.18 commit into a fresh private `PREFIX`. Verify the
+arm64 bottle SHA-256 against both `rubyDigest` and that commit’s
+`Library/Homebrew/vendor/portable-ruby-arm64-darwin` before unpacking it in
+`$PREFIX/Library/Homebrew/vendor`. Create `portable-ruby/current` there as
+a relative link to `4.0.10`. With an absolute, canonical prefix, run:
+
+```sh
+/usr/bin/python3 -IB scripts/release/mac-brew-inventory.py "$PREFIX" --runtime 4.0.10
+```
+
+Compare the count and hash with `brewRuntimePins.inventory`. The check
+reads the wrapper, Homebrew sources, vendored code and selected Ruby tree,
+including Git-ignored files. It hashes paths, entry types, owner permission
+bits, literal link targets and file contents. Group/world writes, special
+files and hard-linked files are refused. The standard admin-writable `bin`
+container is allowed, not an admin-writable wrapper. Inactive versioned
+Ruby directories and unrelated packages are not inputs.
+
+Setup checks before and after consent. Setup and the worker check before
+probing Homebrew and again before install, fetch or upgrade. They use a
+system-only PATH and decline a Homebrew-provided Git or curl that the pinned
+version would probe separately. A mismatch stops the operation; **do not**
+uninstall tools or reset the user's prefix. Use the manual path if no
+transaction has started. Otherwise preserve the lock and follow the
+[recovery rules](../../docs/desktop-update-research.md#private-homebrew-supervisor).
+This is a point-in-time comparison, not a lock on a mutable prefix, an
+audit of other taps, Git configuration, caches or system tools, or permission
+to redistribute the runtime.
 
 ## Private Setup app
 
@@ -215,8 +255,47 @@ The [installer](mac-brew-setup.ts) verifies the Homebrew JWS against the
 pinned `homebrew-1` key, OS tag and a seven-day age limit. The earlier of
 catalog or feed expiry limits setup. A refresh of either requires rebuilding
 and rechecking the installer. This is **not Apple notarization**. Never
-distribute the build tree. The verifier and final installer ZIP digest need
-independent trust, not a checksum from the same untrusted download.
+distribute the build tree.
+
+### Authenticate Setup before opening
+
+The shared packager writes `Irodori-Setup-VERSION-private.zip.review`
+after rechecking the extracted seal, distribution and signed catalog.
+Review the **outer** ZIP and this record independently: exact SHA-256,
+byte count, version, macOS major, first-install `REVIEW_SHA256`, discovery
+revision and the overlap of feed and catalog validity. Neither the trial
+channel nor the manual ZIP is eligible. The [signing tool](mac-brew-setup-signature.ts)
+checks the approved record and archive bytes, not the contents of the
+installer. Do not automatically pipe the packager's digest to it.
+
+On the matching OS and architecture, set `SETUP_REVIEW_SHA256` from that
+separate approval. Use an independently verified checkout and Node 24+:
+
+```sh
+tool=scripts/release/mac-brew-setup-signature.ts
+openssl pkey -in "$SECURE/setup.pem" | node "$tool" sign \
+  "$TRUST" "$WORK/setup" "$VERSION" "$REVIEW_SHA256" "$SETUP_REVIEW_SHA256"
+```
+
+Only the exact ZIP and adjacent `.zip.signed` file travel to a private
+`DOWNLOAD` directory. The latter is a 64-byte signature followed by the
+canonical `irodori-setup-macos-arm64-v1` record. **Before extracting
+or opening anything**, the operator must separately obtain the verifier,
+approved version, first-install review digest and public `TRUST` directory
+(`desktop.json`, `enrollment.der`, `setup.der`). Never take these from the
+download or the embedded media. Disable automatic extraction in the browser.
+
+```sh
+node scripts/release/mac-brew-setup-signature.ts verify \
+  "$TRUST" "$DOWNLOAD" "$VERSION" "$REVIEW_SHA256"
+```
+
+The verifier checks the separate Setup signature before decoding, rejects
+an expired record or a revision below the trusted floor, and checks the
+exact file without extracting or launching it. Stop on any error or if
+the archive changes afterwards. Never clear quarantine. This is a private
+operator check, not an automatic Finder check or an established public
+channel for delivering the verifier or publisher identity.
 
 ### Recipient workflow for an approved private trial
 
@@ -227,8 +306,9 @@ Do not grant access to another user's Homebrew installation.
 1. Use only a designated Apple Silicon test account with local APFS, the
    reviewed `/opt/homebrew` 7.0.18 checkout, portable Ruby 4.0.10, Apple
    command-line tools (including `/usr/bin/python3`), Gatekeeper and enough
-   space for setup, the ZIP and a 6 GiB reserve. No external Node or
-   Terminal commands are needed by the recipient. Setup will **not**
+   space for setup, the ZIP and a 6 GiB reserve. After the operator's
+   [independent verification](#authenticate-setup-before-opening), the
+   Setup app itself needs no external Node or Terminal. Setup will **not**
    install Homebrew or request administrator access. Don't use a normal
    account for synthetic releases.
 2. Verify the installer independently, back up shared folders and quit
@@ -283,9 +363,9 @@ inventory before relaunch and admission. No pending download implies restart.
 still requires the following before a public rollout:
 
 1. Establish publisher identity and independent distribution of trust and the
-   verifier. Review supervisor redistribution, the complete Homebrew/Ruby
-   runtime and private API catalog. A commit and two executable hashes alone
-   do not authenticate the entire execution environment.
+   verifier. Review supervisor redistribution, external tool and cache
+   inputs, the private API catalog and concurrent changes to the runtime.
+   A signed ZIP and a matching runtime inventory do not establish these.
 2. Qualify the actual downloaded Setup app, native confirmation, cancellation,
    OS approval and [registration](../../docs/desktop-update-research.md#homebrew-enrollment)
    with a designated operator. Verify the published digest, permissions,
@@ -362,3 +442,32 @@ rehearsal copy with a 0755 kit was rejected; restoring 0700 passed review.
   refusal preserved an isolated 0.3.14 manual copy and opt-out.
   No foreground Setup UI, LaunchServices, real account or HTTPS upgrade
   was exercised. The private releases are not for use or publication.
+
+### Setup signature and runtime rehearsal
+
+[Local verification #260](https://github.com/VaclavKlima/Irodori/issues/260),
+M4 Pro, macOS 27.2.1 (26B131), APFS, Gatekeeper enabled:
+
+- The tagged 7.0.18 sources and verified 4.0.10 arm64 bottle produced
+  5,751 entries (53,834,091 file bytes). The inventory matched an independent
+  reconstruction from the Git objects and bottle, the disposable checkout
+  and a read-only scan of the active host runtime. Only the disposable
+  prefix ran Homebrew. It rejected a changed script, extra Ruby library
+  and new `brew.env`. Changing the runtime during Setup confirmation
+  stopped the install before any profile, tap or receipt was created.
+- A real Swift Setup bundle carried an **inert** 1.2.4 editor and owner,
+  disposable keys and the signed macOS 27 catalog. A separate verifier
+  checked the 45,587,208-byte ZIP with just its signature and independent
+  trust inputs before extraction. The seal, first-install digest, revision
+  6 and validity interval matched. With harness confirmation, the real
+  cask installation took 5.531 s including review. The 13-entry fixture,
+  quarantine, receipt, admission, cache cleanup and runtime recheck passed.
+  No launch or registration. The real detached owner was built and its
+  pins and embedded inventory checked separately.
+- `npm run verify` with `desktop-update-distribution`, `desktop-update-handoff`,
+  `desktop-update-supervisor`, `desktop-update-enrollment`, `desktop-update-brew`,
+  `desktop-releases` and `desktop-updates` passed all four stages in 87.77 s:
+  1,263 passed, 0 failed, 36 [Linux-only RAW skips](https://github.com/VaclavKlima/Irodori/issues/223)
+  (exit 2). The supervisor refusal after backup preserved the old receipt
+  without starting a writer. These checks do not qualify a downloaded
+  installer, a production signer or two live HTTPS upgrades.

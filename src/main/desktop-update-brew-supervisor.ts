@@ -35,7 +35,10 @@ import { settingsFiles } from './resource-settings'
 type Runtime = Pick<BrewSupervisor, 'home' | 'prefix' | 'key' | 'pid' | 'verifyBundle'> & {
   // Return true/false only for a known exit. Throw on uncertain termination:
   // a cask process can outlive its owner, so recovery must retain the veto.
-  prepare(...args: Parameters<BrewSupervisor['prepare']>): Promise<() => Promise<boolean>>
+  prepare(...args: Parameters<BrewSupervisor['prepare']>): Promise<{
+    recheck(): Promise<void>
+    execute(): Promise<boolean>
+  }>
 }
 type Peer = ReturnType<typeof channel>
 type LaunchPlan = BrewSlot &
@@ -144,9 +147,13 @@ export async function superviseBrew(runtime: Runtime, operation: 'editor' | 'rec
     const owner = new OfflineBrewOwner({
       ...runtime,
       async prepare(action, cache, signal) {
-        const execute = await runtime.prepare(action, cache, signal)
-        if (action === 'fetch') return async () => check(await execute())
+        const { recheck, execute } = await runtime.prepare(action, cache, signal)
         return async () => {
+          // Finish the potentially slow inventory before the native deadline
+          // check. A refusal here did not start a writer.
+          await recheck()
+          signal.throwIfAborted()
+          if (action === 'fetch') return check(await execute())
           check(peer && typeof attempt === 'string')
           const writer = join(root, 'cask.running')
           await settingsFiles.writeExclusive(writer, attempt)

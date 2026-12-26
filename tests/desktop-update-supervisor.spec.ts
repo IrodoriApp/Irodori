@@ -70,7 +70,7 @@ type Scenario = {
     | 'cleanup'
     | 'wrong-peer'
     | 'early-exit'
-  fault?: 'before' | 'mixed' | 'after' | 'lost-owner'
+  fault?: 'before' | 'mixed' | 'after' | 'lost-owner' | 'runtime'
 }
 
 async function prepare(root: string, f: BrewFixture, scenario: Scenario) {
@@ -326,19 +326,24 @@ test.describe('independent APFS installation and recovery', () => {
     })
   })
 
-  test('native loss after retention cannot authorize a cask command', async () => {
-    await fixture({ fault: 'lost-owner' }, async (f, t) => {
-      await t.download()
-      await t.restart()
-      await t.completed()
-      expect(t.events()).toContain('interrupted')
-      expect(t.events()).not.toContain('upgrade')
-      expect(t.phase()).toHaveProperty('Switching')
-      expect(readFileSync(f.receipt)).toEqual(t.sourceReceipt)
-      expect(await t.recover()).toBe(0)
-      t.clean(version)
+  for (const fault of ['lost-owner', 'runtime'] as const) {
+    test(`${fault} failure after retention cannot authorize a cask command`, async () => {
+      await fixture({ fault }, async (f, t) => {
+        await t.download()
+        await t.restart()
+        await t.completed()
+        expect(t.events()).toContain(
+          fault === 'runtime' ? 'stopped: runtime changed' : 'interrupted',
+        )
+        expect(t.events()).not.toContain('upgrade')
+        expect(existsSync(join(t.kit, 'cask.running'))).toBe(false)
+        expect(t.phase()).toHaveProperty('Switching')
+        expect(readFileSync(f.receipt)).toEqual(t.sourceReceipt)
+        expect(await t.recover()).toBe(0)
+        t.clean(version)
+      })
     })
-  })
+  }
 
   for (const fault of ['before', 'after', 'mixed'] as const) {
     test(`${fault} switch interruption reconciles disk without replaying Homebrew`, async () => {

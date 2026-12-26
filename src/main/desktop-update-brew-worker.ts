@@ -45,6 +45,14 @@ async function main() {
   )
     throw Error('Unsupported Homebrew supervisor environment.')
   process.umask(0o077)
+  const inventory = async (args: string[], signal?: AbortSignal) => {
+    const { stdout } = await promisify(execFile)(
+      '/usr/bin/python3',
+      ['-IB', '-c', __IRODORI_INVENTORY__, ...args],
+      { cwd: root, env: supervisorEnvironment, timeout: 60_000, maxBuffer: 16_384, signal },
+    )
+    return stdout.trim()
+  }
   await superviseBrew(
     {
       home,
@@ -52,9 +60,11 @@ async function main() {
       key: __IRODORI_HOMEBREW_PUBLIC_KEY__,
       pid: process.ppid,
       async prepare(action, cache, signal) {
-        const env = await prepareBrew(home, prefix, cache, signal)
+        const { env, recheck } = await prepareBrew(home, prefix, cache, signal, (...args) =>
+          inventory(args, signal),
+        )
         const expected = brewCommand(action, join(home, 'Applications', brewAppDirectory))
-        return async () => {
+        const execute = async () => {
           // Expiring consent must not interrupt an upgrade already writing the cask.
           const command = promisify(execFile)(join(prefix, 'bin/brew'), expected, {
             cwd: root,
@@ -72,6 +82,7 @@ async function main() {
             return false
           }
         }
+        return { recheck, execute }
       },
       async verifyBundle(path, build, discovery) {
         await brewQuarantine(path)
@@ -99,18 +110,9 @@ async function main() {
           key,
           admission.hashes,
         )
-        const { stdout } = await promisify(execFile)(
-          '/usr/bin/python3',
-          ['-IB', '-c', __IRODORI_INVENTORY__, path, '--installed'],
-          {
-            cwd: root,
-            env: supervisorEnvironment,
-            timeout: 60_000,
-            maxBuffer: 16_384,
-          },
-        )
+        const installed = await inventory([path, '--installed'])
         if (
-          stdout.trim() !== expected.inventory ||
+          installed !== expected.inventory ||
           !isDeepStrictEqual(admission.discovery, expected.config)
         )
           throw Error('Unexpected installed Homebrew inventory.')

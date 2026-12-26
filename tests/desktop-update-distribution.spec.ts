@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { createHash, generateKeyPairSync, type KeyObject } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
 import {
   chmodSync,
   copyFileSync,
   existsSync,
+  linkSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -19,9 +20,15 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { desktopHistory } from '../scripts/release/desktop-highlights'
 import { existingVersion, inspectFirstInstall } from '../scripts/release/mac-brew-first-install'
+import { inventory } from '../scripts/release/mac-brew-review'
 import { requestSetupApproval, setupCatalog } from '../scripts/release/mac-brew-setup'
+import {
+  catalogLifetime,
+  setupArchiveName,
+  setupPayload,
+} from '../scripts/release/mac-brew-setup-proof'
 import { manualBrewCandidate } from '../src/main/desktop-update-brew'
-import { verifyBrewRefresh } from '../src/main/desktop-update-brew-feed'
+import { brewFeed, verifyBrewRefresh } from '../src/main/desktop-update-brew-feed'
 import { trialVersions } from '../src/main/desktop-update-brew-layout'
 import {
   brewIdentity,
@@ -29,6 +36,8 @@ import {
   supervisorFiles,
   tapDirectory,
 } from '../src/main/desktop-update-brew-proof'
+import { verifyBrewRuntime } from '../src/main/desktop-update-brew-runtime'
+import { brewRuntimePins, rubyVersion } from '../src/main/desktop-update-brew-runtime-pins'
 import { DesktopUpdateStore } from '../src/main/desktop-update-store'
 import { der, dir, key, privateKey, seal, signedBundle } from './desktop-update-brew.helpers'
 import { build, config, feed, signed } from './desktop-updates.helpers'
@@ -204,6 +213,58 @@ test('first-install planning is read-only and respects version, OS, migration, c
 test.describe('offline Apple Silicon distribution', () => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64', 'Apple Silicon only.')
 
+  test('runtime inventory covers ignored libraries, link targets and modes without executing brew', async () => {
+    const prefix = join(root, 'prefix')
+    const library = join(prefix, 'Library/Homebrew')
+    const vendor = join(library, 'vendor/portable-ruby')
+    const ruby = join(vendor, rubyVersion)
+    const wrapper = join(prefix, 'bin/brew')
+    const script = join(library, 'brew.sh')
+    const gem = join(ruby, 'lib/gem.rb')
+    const current = join(vendor, 'current')
+    for (const path of [dirname(wrapper), dirname(gem), join(ruby, 'bin')]) dir(path)
+    writeFileSync(wrapper, '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+    writeFileSync(script, 'original')
+    writeFileSync(gem, 'original')
+    writeFileSync(join(ruby, 'bin/ruby'), 'inert', { mode: 0o700 })
+    symlinkSync(rubyVersion, current)
+    const measure = () => inventory(prefix, '--runtime', rubyVersion)
+    const original = measure()
+    // Older unselected bottles and unrelated packages are not runtime inputs.
+    dir(join(vendor, '3.4.5'))
+    writeFileSync(join(prefix, 'bin/unrelated'), 'untouched')
+    expect(measure()).toBe(original)
+    for (const file of [script, gem]) {
+      writeFileSync(file, 'modified')
+      expect(measure()).not.toBe(original)
+      writeFileSync(file, 'original')
+    }
+    chmodSync(script, 0o700)
+    expect(measure()).not.toBe(original)
+    chmodSync(script, 0o600)
+    const extra = join(ruby, 'lib/extra.rb')
+    writeFileSync(extra, '')
+    expect(measure()).not.toBe(original)
+    unlinkSync(extra)
+    linkSync(gem, extra)
+    expect(measure).toThrow(/Unsupported Homebrew runtime entry/)
+    unlinkSync(extra)
+    chmodSync(gem, 0o666)
+    expect(measure).toThrow(/Unsafe Homebrew runtime/)
+    chmodSync(gem, 0o600)
+    unlinkSync(current)
+    symlinkSync('3.4.5', current)
+    expect(measure).toThrow(/Unexpected portable Ruby selection/)
+    unlinkSync(current)
+    symlinkSync(rubyVersion, current)
+    expect(measure()).toBe(original)
+    await expect(verifyBrewRuntime(prefix, inventory)).rejects.toThrow(/Unrecognized Homebrew/)
+    const tool = join(prefix, 'opt/git/bin/git')
+    dir(dirname(tool))
+    writeFileSync(tool, 'unreviewed')
+    await expect(verifyBrewRuntime(prefix, inventory)).rejects.toThrow(/Unsupported Homebrew/)
+  })
+
   function prepare() {
     const trust = join(root, 'trusted')
     const input = join(root, 'private')
@@ -310,6 +371,8 @@ test.describe('offline Apple Silicon distribution', () => {
     f.stage()
     expect(() => f.stage()).toThrow(/EEXIST/)
     expect(f.verify()).toContain(`Verified ${version}`)
+    const proof = readFileSync(join(f.staged, 'first-install/first-install.signed'))
+    expect(JSON.parse(proof.subarray(64).toString()).runtime).toEqual(brewRuntimePins)
     expect(readFileSync(join(f.staged, 'pages/updates/desktop-v1.signed'))).toEqual(
       readFileSync(f.feedPath),
     )
@@ -344,6 +407,77 @@ test.describe('offline Apple Silicon distribution', () => {
     }
     writeFileSync(join(f.staged, 'homebrew-irodori/other.rb'), 'unexpected')
     expect(f.verify).toThrow(/Unexpected staging contents/)
+  })
+
+  test('Setup signature binds the final archive to an independent, current release review', () => {
+    const f = prepare()
+    const review = f.review()
+    const setup = generateKeyPairSync('ed25519')
+    const pin = join(f.trust, 'setup.der')
+    const publicKey = setup.publicKey.export({ type: 'spki', format: 'der' })
+    const directory = join(root, 'download')
+    dir(directory)
+    const archive = join(directory, setupArchiveName(version))
+    const proof = archive + '.signed'
+    const macOS = execFileSync('/usr/bin/sw_vers', ['-productVersion'], { encoding: 'utf8' }).split(
+      '.',
+    )[0]
+    // The verifier treats the bytes as opaque; it must not unpack or run them.
+    const data = Buffer.from('inert setup archive')
+    writeFileSync(archive, data)
+    const record = {
+      version,
+      macOS,
+      review,
+      revision: f.listing.revision,
+      issuedAt: f.listing.issuedAt,
+      expiresAt: f.listing.issuedAt + catalogLifetime,
+      size: data.length,
+      sha256: sha(data),
+    }
+    const payload = setupPayload(record)
+    writeFileSync(archive + '.review', payload)
+    const args = [f.trust, directory, version, review]
+    const issue = (approval = sha(payload), signer = setup.privateKey) =>
+      f.cli('mac-brew-setup-signature', ['sign', ...args, approval], signer)
+    const verify = (params = args) => f.cli('mac-brew-setup-signature', ['verify', ...params])
+    for (const reused of [der, Buffer.from(config.publicKeys[0], 'base64')]) {
+      writeFileSync(pin, reused)
+      expect(() => issue()).toThrow(/separate Setup key/)
+    }
+    writeFileSync(pin, publicKey)
+    expect(() => issue('ab'.repeat(32))).toThrow(/Setup review changed/)
+    expect(() => issue(sha(payload), privateKey)).toThrow(/Wrong Setup signer/)
+    expect(existsSync(proof)).toBe(false)
+    expect(issue()).toContain('Signed Setup')
+    expect(() => issue()).toThrow(/EEXIST/)
+    unlinkSync(archive + '.review')
+    expect(verify()).toContain(`Verified Setup ${version}`)
+    expect(() => verify([directory, directory, version, review])).toThrow(/separate trust/)
+    expect(() => verify([f.trust, directory, trialVersions[0], review])).toThrow(/managed release/)
+    expect(() => verify([f.trust, directory, version, 'cd'.repeat(32)])).toThrow(/first-install/)
+    writeFileSync(archive, Buffer.alloc(data.length))
+    expect(() => verify()).toThrow(/digest mismatch/)
+    writeFileSync(archive, data)
+    const original = readFileSync(proof)
+    writeFileSync(proof, seal(payload))
+    expect(() => verify()).toThrow(/Invalid Setup signature/)
+    for (const patch of [
+      { schema: 'irodori-brew-first-install-v1' },
+      { extra: 'unexpected' },
+      { revision: config.minimumRevision - 1 },
+      { expiresAt: Date.now() - 1 },
+      { expiresAt: record.expiresAt + 1 },
+      { version: prior },
+      { macOS: macOS === '27' ? '26' : '27' },
+    ]) {
+      const bad = Buffer.from(JSON.stringify({ ...JSON.parse(payload.toString()), ...patch }))
+      writeFileSync(proof, Buffer.concat([sign(null, bad, setup.privateKey), bad]))
+      expect(() => verify()).toThrow()
+    }
+    writeFileSync(proof, original)
+    expect(verify()).toContain('Verified Setup')
+    expect(readdirSync(directory).sort()).toEqual([basename(archive), basename(proof)])
   })
 
   test('only reviewed transitions survive and a refresh invalidates the old signature', () => {
@@ -385,6 +519,15 @@ test.describe('offline Apple Silicon distribution', () => {
     const verify = (data = wire, pins = hashes, patch = {}) =>
       verifyBrewRefresh(data, f.listing.builds[0], { ...discovery, ...patch }, from, key, pins)
     expect(verify().target.cask).toBe(readFileSync(f.cask, 'utf8'))
+    // Even a correctly signed refresh cannot change the approved runtime.
+    const proof = readFileSync(join(f.staged, 'first-install/first-install.signed'))
+    const record = JSON.parse(proof.subarray(64).toString())
+    record.runtime.inventory = `5751:${'ff'.repeat(32)}`
+    const files = new Map(
+      Object.keys(record.files).map((name) => [name, readFileSync(join(f.tap, name))]),
+    )
+    const changed = brewFeed(seal(Buffer.from(JSON.stringify(record))), version, files)
+    expect(() => verify(changed)).toThrow(/Invalid Homebrew refresh/)
     expect(() => verify(wire, { ...hashes, node: 'ff'.repeat(32) })).toThrow()
     expect(() => verify(wire, hashes, { revision: revision + 1 })).toThrow()
     expect(() => verify(wire, hashes, { digest: 'ff'.repeat(32) })).toThrow()

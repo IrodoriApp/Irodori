@@ -77,6 +77,7 @@ export async function contents(root: string, expected: readonly string[]) {
 const run = (tool: string, ...args: string[]) =>
   execFileSync(tool, args, {
     encoding: 'utf8',
+    stdio: 'pipe',
     env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' },
     timeout: 120_000,
     maxBuffer: 16384,

@@ -8,12 +8,15 @@ import { chmod, copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { DESKTOP_ID } from '../../src/shared/desktop-identity.ts'
+import { brewFile } from '../../src/main/desktop-update-brew-files.ts'
 import { brewTrial } from '../../src/main/desktop-update-brew-layout.ts'
 import { supervisorFiles } from '../../src/main/desktop-update-brew-proof.ts'
+import { maxBrewArchiveBytes } from '../../src/main/desktop-update-download.ts'
 import { brewFeedName } from '../../src/main/desktop-update-source.ts'
 import { pageFiles } from './desktop-pages.ts'
 import { proofName, review } from './mac-brew-review.ts'
 import { setupCatalog } from './mac-brew-setup.ts'
+import { setupArchiveName, setupPayload } from './mac-brew-setup-proof.ts'
 
 const [policy, source, version, stage, expected, output] = process.argv.slice(2)
 assert(
@@ -115,7 +118,7 @@ run(
 )
 run('/usr/bin/codesign', '--verify', '--strict', join(resources, 'node'))
 run('/usr/bin/codesign', '--force', '--sign', '-', '--timestamp=none', app)
-const archive = join(root, `Irodori-Setup-${version}-private.zip`)
+const archive = join(root, setupArchiveName(version))
 run(
   '/usr/bin/ditto',
   '--norsrc',
@@ -127,6 +130,7 @@ run(
   app,
   archive,
 )
+const before = await brewFile(archive, maxBrewArchiveBytes)
 const unpacked = join(root, 'unpacked')
 run('/usr/bin/ditto', '-x', '-k', archive, unpacked)
 const extracted = join(unpacked, basename(app))
@@ -139,8 +143,26 @@ const final = await review(
   join(recipient, 'distribution'),
 )
 assert(final.payload.equals(release.payload), 'Re-extracted setup media changed.')
+const extractedCatalog = await setupCatalog(recipient, '/opt/homebrew', os)
+assert(extractedCatalog.data.equals(catalog.data), 'Re-extracted setup catalog changed.')
 const hash = createHash('sha256')
-for await (const chunk of createReadStream(archive)) hash.update(chunk)
-console.log(
-  `Private setup only. Do not publish or launch. SHA-256: ${hash.digest('hex')}  ${archive}`,
-)
+for await (const chunk of createReadStream(archive, { end: Number(before.size) }))
+  hash.update(chunk)
+const after = await brewFile(archive, maxBrewArchiveBytes)
+assert(before.dev === after.dev && before.ino === after.ino && before.ctimeNs === after.ctimeNs)
+const sha256 = hash.digest('hex')
+console.log(`Private setup only. Do not publish or launch. SHA-256: ${sha256}  ${archive}`)
+if (!brewTrial) {
+  const payload = setupPayload({
+    version,
+    macOS: os.split('.')[0],
+    review: expected,
+    revision: final.feed.revision,
+    issuedAt: Math.max(final.feed.issuedAt, catalog.generatedAt),
+    expiresAt: Math.min(final.feed.expiresAt, catalog.expiresAt),
+    size: Number(after.size),
+    sha256,
+  })
+  await writeFile(`${archive}.review`, payload, { flag: 'wx' })
+  console.log(`Setup review SHA-256: ${createHash('sha256').update(payload).digest('hex')}`)
+}

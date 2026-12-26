@@ -286,9 +286,9 @@ The private entry requires the exact managed paths, a separately provisioned
 `homebrew-supervisor` directory (0700) in the profile, the pinned kit, and an
 explicitly trusted single cask in the kit's `xdg/homebrew/trust.json`. No
 automatic provisioning or trust changes in the editor. The [separate installer](MACOS-BREW-DISTRIBUTION.md#private-setup-app)
-provisions the shared candidate only on confirmation. The worker checks the tagged 7.0.18
-checkout, wrapper and portable Ruby 4.0.10 executable, environment files,
-Gatekeeper status and fixed paths. Prepopulate the private Homebrew API cache
+provisions the shared candidate only on confirmation. The worker checks the
+[pinned Homebrew and Ruby trees](MACOS-BREW-DISTRIBUTION.md#runtime-inventory),
+environment files, Gatekeeper status and fixed paths. Prepopulate the private Homebrew API cache
 for the OS. Git transports and curl protocols are disabled for the cask;
 Homebrew retains its extraction sandbox. This is not system-wide network
 isolation or a full audit of Homebrew and its dependencies.

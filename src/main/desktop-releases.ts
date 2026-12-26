@@ -247,10 +247,10 @@ export function verifyDesktopFeed(
   return feed
 }
 
-/** The file path is local; the expected identity must come from the verified feed. */
+/** The expected identity must come from a trusted review or a verified signature. */
 export async function verifyDesktopArchive(
   path: string,
-  expected: DesktopBuild,
+  expected: Pick<DesktopBuild, 'size' | 'sha256'>,
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted()

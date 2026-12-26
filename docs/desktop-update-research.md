@@ -22,7 +22,9 @@ installation is enabled by this work.
   V1 describes the exact manual packages. It cannot authorize installation.
   The separate [Mac staging workflow](../scripts/release/MACOS-BREW-DISTRIBUTION.md)
   binds a reviewed shared ZIP, installed inventory, supervisor, tap and
-  discovery revision to a signed first-install record. It does not deploy them.
+  discovery revision to a signed first-install record. The [outer Setup
+  signature](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-setup-before-opening)
+  uses a third key and an independently trusted verifier. Neither step deploys anything.
 - **Electron main** owns [discovery](desktop-integration.md#optional-update-discovery),
   freshness, trusted keys, device preferences and the highest compatible
   stable build. Checks never download packages. Only a trusted action can
@@ -126,7 +128,8 @@ owner is the only caller of Homebrew; the companion never runs Homebrew. No
 service is installed.
 
 1. Before shutdown, verify the private kit, signed offer, enrollment, cached
-   ZIP and runtime. Acquire the profile lock and native lease. Subscribe to
+   ZIP and [runtime trees](../scripts/release/MACOS-BREW-DISTRIBUTION.md#runtime-inventory).
+   Acquire the profile lock and native lease. Subscribe to
    the original executable’s process lifetime **before** asking for saves.
    The saved-and-drained receipt must match the live attempt. The supervisor
    then needs an actual macOS exit event, not a closed pipe or missing PID.

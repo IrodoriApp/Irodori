@@ -107,7 +107,7 @@ async function run() {
             await once(stop, 'close')
             record('interrupted')
           }
-          return async () => {
+          const execute = async () => {
             if (action === 'fetch') {
               record('fetch')
               const downloads = join(cache, 'downloads')
@@ -138,6 +138,11 @@ async function run() {
             writeFileSync(receipt, JSON.stringify(tab))
             return plan.fault !== 'after'
           }
+          const recheck = async () => {
+            assert(!existsSync('cask.running'))
+            if (action === 'upgrade' && plan.fault === 'runtime') throw Error('runtime changed')
+          }
+          return { recheck, execute }
         },
       },
       process.argv[2] === '--recover'

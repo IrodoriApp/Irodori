@@ -2,7 +2,6 @@
 // never by the feed, a renderer, shell configuration or a path argument.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { lstat, realpath, statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { APP_NAME } from '../../src/shared/app-identity.ts'
@@ -12,7 +11,6 @@ import {
   type DesktopBuild,
   type DesktopFeed,
 } from '../../src/main/desktop-releases.ts'
-import { readBrewFile } from '../../src/main/desktop-update-brew-files.ts'
 import { checkPrefix } from '../../src/main/desktop-update-brew.ts'
 import { brewLayout } from '../../src/main/desktop-update-brew-layout.ts'
 import {
@@ -22,14 +20,10 @@ import {
   brewToken,
   tapDirectory,
 } from '../../src/main/desktop-update-brew-proof.ts'
-import {
-  brewCommit,
-  brewWrapperHash,
-  rubyExecutableHash,
-  rubyVersion,
-} from '../../src/main/desktop-update-brew-runtime-pins.ts'
+import { verifyBrewRuntime } from '../../src/main/desktop-update-brew-runtime.ts'
 import { selectDesktopUpdate, supportsMacOS } from '../../src/main/desktop-update-runtime.ts'
 import { DesktopUpdateStore } from '../../src/main/desktop-update-store.ts'
+import { inventory } from './mac-brew-review.ts'
 
 async function exists(path: string) {
   return lstat(path).then(
@@ -45,13 +39,7 @@ const system = (tool: string, ...args: string[]) =>
   execFileSync(tool, args, {
     encoding: 'utf8',
     timeout: 5000,
-    env: {
-      PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_NO_REPLACE_OBJECTS: '1',
-      GIT_ALLOW_PROTOCOL: '',
-    },
+    env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
   }).trim()
 
 // Separate from host probes so refusal paths can be exercised on disposable
@@ -207,19 +195,7 @@ export async function firstInstallPreflight(
     digest,
     current,
   )
-  const ruby = join(prefix, 'Library/Homebrew/vendor/portable-ruby')
-  assert.equal(await realpath(join(ruby, 'current')), join(ruby, rubyVersion))
-  for (const [file, hash] of [
-    [join(prefix, 'bin/brew'), brewWrapperHash],
-    [join(ruby, rubyVersion, 'bin/ruby'), rubyExecutableHash],
-  ]) {
-    const { bytes } = await readBrewFile(file, 16 * 1024 ** 2)
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), hash)
-  }
-  assert.equal(
-    system('/usr/bin/git', '--no-optional-locks', '-C', prefix, 'rev-parse', 'HEAD'),
-    brewCommit,
-  )
+  await verifyBrewRuntime(prefix, inventory)
   return plan
 }
 

@@ -118,7 +118,10 @@ with disposable keys, an ad-hoc signed non-GUI test bundle, a real `ditto`
 ZIP and an inert supervisor. It checks a first release and a signed forward
 transition, stale and altered inputs, key separation, output isolation,
 manual admission, first-install planning, collisions, migration warnings
-and rejection of incomplete or replayed setup confirmations. The handoff
+and rejection of incomplete or replayed setup confirmations. It tests
+the outer Setup signature with inert bytes and the runtime inventory
+on a small disposable tree. `desktop-update-supervisor` also checks that
+a failed runtime recheck after backup cannot start a cask writer. The handoff
 target also checks metadata-only discovery, consented tap refresh, receipt
 and registration continuity, stale trust, changed locks and ZIP refusal.
 See the [separate disk rehearsal](../scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-and-refresh-rehearsal).
