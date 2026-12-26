@@ -211,6 +211,8 @@ the app remains offline. Never distribute a build made with a rehearsal key.
 The [offline manual bridge](MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge)
 uses its own private packaging command, **not** this online configuration.
 It checks later Setup downloads inside Irodori without enabling enrollment.
+The [first-download checker](MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download)
+must come from an independently trusted source, not the ZIP, tap or Pages.
 For the [private shared ZIP, tap, Setup app and authenticated refresh](MACOS-BREW-DISTRIBUTION.md),
 use the separate preparation workflow. Neither the public wrapper nor the
 discovery feed can authorize a Homebrew installation.

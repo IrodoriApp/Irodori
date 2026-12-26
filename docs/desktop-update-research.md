@@ -27,7 +27,10 @@ installation is enabled by this work.
   uses a third key and an independently trusted verifier. The selected
   [manual bridge](../scripts/release/MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge)
   supplies that verifier and all three public pins in a one-time manual
-  editor download. It cannot authenticate itself. Nothing is deployed.
+  editor download. It cannot authenticate itself. An [independent browser
+  check](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download)
+  can verify the initial ZIP locally, but its source must be authenticated
+  separately from GitHub. Nothing is deployed.
 - **Electron main** owns [discovery](desktop-integration.md#optional-update-discovery),
   freshness, trusted keys, device preferences and the highest compatible
   stable build. Checks never download packages. Only a trusted action can

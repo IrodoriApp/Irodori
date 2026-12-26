@@ -141,6 +141,18 @@ is absent without provisioning. Separately test a packaged bridge on an
 approved account: cancel, verify, **Done**, **Show in Finder**, stale files
 and macOS approval. Never run these private builds against a personal profile.
 
+### First Mac download
+
+`npm run verify -- --target desktop-update-bridge --target desktop-update-distribution --target desktop-releases --target verification`
+exercises the [offline trust tools](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download).
+Use Node 24+, an active Apple Silicon Mac with command-line tools and
+Playwright's matching headless Chromium installed. Disposable public pins,
+an inert ad-hoc sealed bundle and a two-block ZIP exercise role and floor
+checks, separate review and signing, replacement, expiry, cancellation and
+an offline file picker. It does not use a real profile, launch Irodori,
+contact production services or qualify Safari, the publisher's identity,
+offline backup custody or Gatekeeper. Never use production keys for tests.
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

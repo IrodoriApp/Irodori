@@ -47,11 +47,50 @@ for role in desktop enrollment setup; do
 done
 ```
 
-Keep the original fingerprints and highest signed revision/digest off the
+Create `desktop.json` once from the agreed positive `FLOOR` on that host.
+The [first-download tool](mac-bridge-trust.ts) requires **one** discovery
+pin for this first transition. Do not mix in a rotation set. Check the
+three named fingerprints against the three DER hashes above and confirm
+the floor. The policy digest binds the roles and floor together; changing
+even one role or the floor requires another review.
+
+```sh
+node scripts/release/desktop-feed.ts config "$FLOOR" "$TRUST/desktop.der" "$TRUST/desktop.json"
+tool=scripts/release/mac-bridge-trust.ts
+node "$tool" pins "$TRUST"
+```
+
+Keep the original fingerprints, **Policy SHA-256** and highest signed revision/digest off the
 distribution hosts. Compare all three fingerprints over a second trusted channel
 before building or verifying. Never bootstrap trust from a tap, feed, ZIP,
 or downloaded kit. Only the signing commands below consume unencrypted
 PKCS#8, via stdin. Never use a rehearsal key for production.
+
+### Prove recovery before signing
+
+The owner, not a build agent, must do this on the offline machine. Keep
+the three encrypted files and the passphrases separately, with a second
+encrypted backup on independently secured media. Restore the backup to
+a new private directory `RESTORED` on encrypted storage. Set `POLICY_SHA256`
+from the **independent record**, not by running `pins` again. For each
+restored key, check internal consistency and export **only** the public
+component for comparison. Supply passphrases only at OpenSSL's local
+prompts. No private bytes go to `check-key`. Keep `pipefail` enabled.
+
+```sh
+for role in desktop enrollment setup; do
+  openssl pkey -in "$RESTORED/$role.pem" -check -noout
+  openssl pkey -in "$RESTORED/$role.pem" -pubout -outform DER |
+    node "$tool" check-key "$TRUST" "$POLICY_SHA256" "$role"
+done
+```
+
+Record the date, operator, confirmed roles, public policy digest and
+restoration result, not private file contents or passphrases. Stop on any
+failure or uncertainty about who controlled the host or backup. Do not
+silently regenerate missing keys and reuse a previous policy or version.
+Transfer only reviewed public files to the build machine. Keep private
+storage disconnected from build and distribution hosts.
 
 For planned [discovery rotation](README.md#sign-verify-then-publish) use a
 bridge build. Enrollment and supervisor pins are single-policy: do not
@@ -72,8 +111,9 @@ history and qualify the forward path from the bridge. Do not replace the
 published 0.3.14 ZIP. The steps below are for local rehearsal only.
 
 Use the [Mac build prerequisites](README.md#apple-silicon-download) and
-the [independently reviewed public inputs](#trust-and-keys). Prepare
-`desktop.json` with the [config command](README.md#provision-a-release-build).
+the [independently reviewed public inputs](#trust-and-keys), including
+the original `desktop.json`. Compare the policy digest on the build host
+with the offline record; never copy private keys to that host.
 Use the **same** policy and key set for the subsequent signed Setup.
 Leave all other update variables unset. Use a verified source cache and
 new build and output directories:
@@ -93,12 +133,98 @@ is a packaging cross-check, not a runtime configuration file. The
 the standard sealing and extraction checks. The public wrapper rejects
 this channel. Rebuild normally before reusing `out/`.
 
-**First trust decision:** independently authenticate the exact bridge ZIP
-and its issuer **before opening it**. A checksum on the same release page,
-the app's own claim or an ad-hoc code seal cannot establish that identity.
-Stop if there is no independently authenticated reference. Confirm browser
-quarantine, first-launch approval and a usable independent check with an
-operator before public rollout. Never disable Gatekeeper or clear quarantine.
+**First trust decision:** use the [independently supplied first-download
+checker](#authenticate-the-first-manual-download) **before opening this
+ZIP**. A checksum on the same release page, the app's own claim or an
+ad-hoc code seal cannot establish publisher identity. Never disable
+Gatekeeper or clear quarantine.
+
+### Authenticate the first manual download
+
+**Local preparation, not release authorization.** The owner must designate
+a distribution channel independent of the GitHub release credentials,
+repository, Pages and build pipeline. For a private trial, hand the
+checker to an identified operator in person on trusted media. For wider
+use, prefer an established, independently administered HTTPS site whose
+address users already know. No such site or identity is configured here.
+A link from GitHub alone is not independent. If the checker itself can
+be replaced, so can its public key, instructions and success message.
+Do not use a checker obtained from the ZIP or alongside it on GitHub.
+
+1. **Review the final ZIP.** Use the sealed bridge wrapper output above,
+   an assigned stable `VERSION` newer than 0.3.14 (not a trial version),
+   the original `POLICY_SHA256` and the `ZIP_SHA256` from independent
+   package qualification. This command checks the exact bytes, strict
+   arm64 code seal, version, extraction inventory, compiled public keys
+   and manual-only marker. It does not launch the app. It writes one new
+   `.bridge.review` beside the ZIP.
+
+   ```sh
+   tool=scripts/release/mac-bridge-trust.ts
+   name="Irodori-$VERSION-macos-arm64.zip"
+   node "$tool" review "$TRUST" "$POLICY_SHA256" "$WORK/bridge" "$VERSION" "$ZIP_SHA256"
+   ```
+
+2. **Approve and sign offline.** Examine the exact review independently:
+   version and GitHub asset URL, policy, ZIP digest and size, CDHash,
+   inventory and UTC validity (at most 30 days). The timestamps are Unix
+   milliseconds. Record its approved
+   `REVIEW_SHA256` separately. Never pipe a printed digest straight into
+   signing. Transfer only `$name.bridge.review` into a fresh `RECORDS`
+   directory on the offline signing host. Use an independently verified
+   copy of this tool, the offline public policy and the **desktop** key.
+   The signed record uses `irodori-manual-bridge-macos-arm64-v1`, not a
+   discovery feed, managed-install proof or Setup signature. No new key
+   role or automatic installation permission is introduced.
+
+   ```sh
+   openssl pkey -in "$SECURE/desktop.pem" |
+     node "$tool" sign "$TRUST" "$POLICY_SHA256" "$RECORDS" "$VERSION" "$REVIEW_SHA256"
+   ```
+
+3. **Stage separately.** Return only `$name.bridge.signed` to the review
+   machine. Place it beside the exact ZIP in `DOWNLOAD`. Stage in a new
+   file outside both `DOWNLOAD` and `TRUST`. Compare the resulting checker
+   digest with an independent staging run using the reviewed source and
+   approved inputs. Keep the approved checker and expiry in the release
+   record. Never distribute the unprovisioned HTML template or private
+   rehearsal checker.
+
+   ```sh
+   node "$tool" stage "$TRUST" "$POLICY_SHA256" "$DOWNLOAD" "$VERSION" \
+     "$REVIEW_SHA256" "$WORK/check-irodori.html"
+   ```
+
+   Staging verifies the signature, canonical review, whole ZIP and
+   ordered 8 MiB block hashes. The self-contained HTML embeds the public
+   discovery key and signed record. The browser checks the signature and
+   exact approval before enabling the picker. It checks every block with
+   Web Crypto without loading the entire ZIP into memory. The page has no
+   external dependencies, form submission, upload or automatic download.
+   Its content policy limits execution to the generated script; that policy
+   **does not authenticate the page**. For HTTPS use a dedicated origin
+   without third-party scripts or service workers, `Cache-Control: no-store`
+   and a `frame-ancestors 'none'` response policy. Check the served bytes
+   from a second device. Do not use the GitHub Pages update host for this.
+
+4. **Recipient, no Terminal:** obtain the checker through the trusted
+   channel **first**. Confirm the current version and checker source.
+   Turn off automatic ZIP expansion. In a current browser with Ed25519
+   Web Crypto, open the independent checker and choose the named,
+   unexpanded ZIP. Stop if the checker is disabled or expired, the ZIP
+   does not match, the browser already extracted it or the file changes
+   afterwards. A successful result applies only
+   to those bytes, not a similarly named copy or an already expanded app.
+   It does not detect your Mac model or authenticate Apple approval. Only
+   after separate approval and backups, use the normal manual installation
+   and [later Setup verification](#verify-a-later-setup-download).
+
+On expiry, re-review and sign a fresh record on the offline host and
+replace the independently delivered checker. Never change the bytes
+behind a published tag. A disconnected checker cannot learn of revocation
+or a superseding release: withdraw compromised copies immediately, notify
+users independently and restart trust provisioning. Do not treat GitHub
+release immutability or an adjacent checksum as publisher authentication.
 
 ### Verify a later Setup download
 
@@ -147,7 +273,7 @@ the new signing revision, strictly above the last signed one and at least
 
 ```sh
 mkdir "$WORK"
-node scripts/release/desktop-feed.ts config "$FLOOR" "$TRUST/desktop.der" "$TRUST/desktop.json"
+node scripts/release/mac-bridge-trust.ts pins "$TRUST"
 node scripts/release/mac-brew-supervisor.ts "$TRUST/desktop.json" "$TRUST/enrollment.der" "$WORK/kit"
 shasum -a 256 "$WORK/kit/node" "$WORK/kit/owner.mjs" "$WORK/kit/irodori-brew"
 ```
@@ -435,7 +561,8 @@ inventory before relaunch and admission. No pending download implies restart.
 still requires the following before a public rollout:
 
 1. Establish publisher identity and independent authentication of the first
-   [manual bridge](#offline-manual-setup-bridge). Review supervisor
+   [manual bridge](#offline-manual-setup-bridge). Qualify the independent
+   checker channel and key recovery with the owner. Review supervisor
    redistribution, external tool and cache inputs, the private API catalog
    and concurrent changes to the runtime.
    A signed ZIP and a matching runtime inventory do not establish these.
@@ -570,3 +697,27 @@ ZIP, installed app or Homebrew change.
   checks, all six stages passed in 122.24 s, 1,278 passed, zero failures.
   Exit 2 for 36 [Linux-only RAW skips](https://github.com/VaclavKlima/Irodori/issues/223).
   The [first download and attended checks](#public-release-gates) are still open.
+
+### First-download rehearsal
+
+[Local preparation #262](https://github.com/VaclavKlima/Irodori/issues/262),
+Apple M4 Pro, macOS 27.2.1 (26B131), Gatekeeper enabled:
+
+- OpenSSL 4.1.0 restored three disposable encrypted PKCS#8 keys in memory.
+  The consistency and public-role comparisons matched the independent
+  policy. No real signing keys or private key files were created.
+- A disposable source copy built **synthetic** 0.262.1 with separate
+  test pins and floor 12. The initial copy lacked the native mask reference;
+  restoring that tracked input fixed the build. The private wrapper checked
+  26 arm64 binaries and 14,039 regular files. The 16,625-entry inventory
+  matched. The signed review covered the 821,354,430-byte ZIP in 98 blocks.
+  Re-staging produced an identical checker.
+- Offline headless Chromium 159 accepted the full ZIP without external
+  requests. A changed signature disabled the picker even with a recomputed
+  script policy. Inspected initial, success and narrow error states. The
+  [four-target background check](../../docs/testing.md#first-mac-download)
+  passed 51/51 requested cases. All four stages passed in 66.13 s with
+  1,219 passes, 0 failures and 36 Linux-only RAW skips (exit 2).
+- No independent public site, physical backup, production identity,
+  Safari or first-launch acceptance. Neither app was launched. Do not
+  distribute this rehearsal or use its credentials.
