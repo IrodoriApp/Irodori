@@ -12,7 +12,7 @@ import {
   type SupervisorPins,
 } from './desktop-update-brew-channel'
 import { BrewInstaller } from './desktop-update-brew-installer'
-import { brewLayout, brewTrial } from './desktop-update-brew-layout'
+import { brewLayout, brewRefresh, brewTrial } from './desktop-update-brew-layout'
 import { brewApp, brewAppDirectory } from './desktop-update-brew-proof'
 import { trialRequest } from './desktop-update-brew-trial'
 import type { DesktopUpdateConfig } from './desktop-update-source'
@@ -135,7 +135,7 @@ export async function admitManagedUpdate() {
     new DetachedBrewOwner(root, verify),
     localRequest(),
     healthy,
-    __IRODORI_PRIVATE_BREW_SHARED__ ? pins : undefined,
+    brewRefresh ? pins : undefined,
   )
 }
 

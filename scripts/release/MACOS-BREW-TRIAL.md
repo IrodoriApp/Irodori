@@ -1,7 +1,7 @@
 # Private Homebrew editor trial
 
-**Preparation is not permission to launch.** This is an offline handoff for
-[Mac qualification](https://github.com/VaclavKlima/Irodori/issues/251), not
+**Preparation is not permission to launch.** This is the offline handoff for
+[native Setup and automatic refresh](https://github.com/VaclavKlima/Irodori/issues/259), not
 an installer for users. Never publish the handoff, tap, ZIPs, feeds or keys.
 Use a fresh disposable **Standard** account on an Apple Silicon Mac with
 macOS 27, local APFS, normal Gatekeeper and the Xcode command line tools.
@@ -21,8 +21,9 @@ node scripts/release/mac-brew-trial.ts
 
 Leave all update build variables unset. Do not run another build or verification
 at the same time. Record the printed `artifacts/brew-trial-*/IrodoriTrial.tar`
-path, SHA-256 and **earliest** expiration. Both transitions must finish within
-seven days. Rebuild with new keys if expired. Rebuild normally before using
+path, SHA-256 and **earliest** expiration (including the Homebrew catalog).
+Finish the session before that deadline. Rebuild with new keys if expired.
+Rebuild normally before using
 `out/` again; a trial build is not a development or public package.
 
 - The [builder](mac-brew-trial.ts) reads the pinned Homebrew Git objects
@@ -40,11 +41,19 @@ seven days. Rebuild with new keys if expired. Rebuild normally before using
   audits; the public wrapper rejects the private identity.
 - The editor expects the account's exact `~/IrodoriTrial` tree. It redirects
   the profile **before** the single-instance lock, rejects profile switches
-  and runs no public update transport. Only the exact next signed announcement
-  and ZIP are available; the last version sees the same final announcement
-  and no forward build. Registration and restart still require explicit user
-  actions. The [operator](mac-brew-trial-operator.ts) does not launch an editor,
-  enroll it, approve a prompt or issue upgrades.
+  and runs no public update transport. Only the exact next signed announcement,
+  [refresh evidence](MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
+  and ZIP are available. The final editor sees only its current announcement.
+- The [native Setup app](MACOS-BREW-DISTRIBUTION.md#private-setup-app)
+  uses the same verifier, confirmation, install and receipt checks as the
+  private shared candidate, compiled for the trial identity and paths.
+  The ordinary publisher rejects these builds. Neither setup nor the editor
+  accepts a runtime switch to select the trial. The trial does not use a
+  public feed or the normal `/opt/homebrew` installation.
+- The [operator](mac-brew-trial-operator.ts) verifies the media, unpacks only
+  the isolated Homebrew prerequisite on request and records the closed-store
+  baseline. It cannot install a cask, stage a recipe, enroll or launch an
+  editor. Do **not** mix this kit with the earlier command-line trial.
 
 ## Operator handoff — only after separate approval
 
@@ -52,31 +61,41 @@ seven days. Rebuild with new keys if expired. Rebuild normally before using
    extraction require `~/IrodoriTrial` to be absent, even as a dangling link.
    Allow at least 13 GiB free with the tar already on disk. Set `archive` to
    its absolute path and `expected` to the independently recorded digest.
-   Run as the active Standard user. Stop at any error.
+   Run as the active Standard user. Stop at any error. If continuing with an
+   agent in this account, let it do the extraction and checks; don't run
+   the commands twice.
 
    ```sh
    set -eu
    umask 077
    cd "$HOME"
+   test "$(/usr/bin/stat -f %u /dev/console)" = "$(/usr/bin/id -u)"
+   case " $(/usr/bin/id -G) " in *" 80 "*) exit 1 ;; esac
    test ! -e IrodoriTrial && test ! -L IrodoriTrial || exit 1
    printf '%s  %s\n' "$expected" "$archive" | /usr/bin/shasum -a 256 -c -
    /usr/bin/tar -xf "$archive" -C "$HOME"
    cd "$HOME/IrodoriTrial"
    trial() {
      /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME" \
-       "./Library/Application Support/Irodori/homebrew-supervisor/node" operator.mjs "$1"
+       "./Irodori Setup.app/Contents/Resources/node" operator.mjs "$1"
    }
    trial check
    ```
 
-2. Review the identities and `inputs/0.251.*/Casks/irodori.rb` recipes. Only
-   if you approve the isolated `vaclavklima/irodori/irodori` cask, run
-   `trial setup-trusted-cask` once. It creates a new local prefix and private
-   trust file, installs the first cached ZIP, checks the receipt, strict seal,
-   supervisor, inventory and quarantine and stages the second recipe. Keep
-   the initial `setup-cache` separate from managed downloads. **Stop before
-   opening** unless the attended session is approved and the checks pass.
-3. Open only `~/IrodoriTrial/Applications/Irodori (Homebrew)/Irodori.app`
+2. Review the identities and `inputs/0.251.*/Casks/irodori.rb` recipes.
+   Run `trial prepare-runtime` **once**. This creates `~/IrodoriTrial/prefix`
+   and checks the signed first install and OS catalog. It must leave the
+   app, profile, trust, tap and receipt absent. Stop before opening anything
+   unless that check and the independent archive check passed.
+3. Open `~/IrodoriTrial/Irodori Setup.app` in Finder. Record initial macOS
+   prompts separately. Confirm it shows a new installation of **0.251.1**
+   in `~/IrodoriTrial/Applications/Irodori (Homebrew)` with the single cask
+   `vaclavklima/irodori/irodori`. Choose **Cancel**. After Setup quits,
+   `trial before-install` must still pass. Reopen that exact Setup app;
+   only if you approve this plan, choose **Install**. Keep the editor closed.
+   After Setup reports success and quits, run `trial installed`. Require a
+   verified install, no registration or launch marker and no staged upgrade.
+4. Open only `~/IrodoriTrial/Applications/Irodori (Homebrew)/Irodori.app`
    by its exact path. Record initial OS prompts separately; any initial
    decision belongs to the operator. Check the version and choose **Irodori
    → Homebrew registration… → Register this copy**. Open only the supplied
@@ -85,16 +104,17 @@ seven days. Rebuild with new keys if expired. Rebuild normally before using
    one named checkpoint, undo the contrast change and verify Redo is available.
    Let saves finish. Quit normally, run `trial baseline` and reopen that same
    path. This setup quit must not install anything.
-4. If needed, use **About Irodori → Check for updates** to refresh the offer
+5. If needed, use **About Irodori → Check for updates** to refresh the offer
    after registration. Click **Update & restart** once. Leave the app in front
    and idle. Record click-to-ready time, any prompts, executable path, version,
    automatic reopening, restored RAW selection, SDR, edits, checkpoint and
    Undo/Redo availability. Confirm **What’s new** opens once and stays open
    across an app switch. Dismiss it deliberately. Do not change edits.
-5. After the first successful relaunch, while 0.251.2 is still open, run
-   `trial next` in Terminal. It checks the completed transaction and stages
-   the last local recipe. This simulates a tap refresh, **not** a restart or
-   a second consent. Manually check for updates, repeat step 4, then check
+6. After the first successful relaunch, while 0.251.2 is still open, run
+   `trial next`. This **read-only** check verifies health, registration,
+   receipt, the installed inventory, the automatically published refresh
+   bytes and cleanup. No `brew update` or manual recipe change. Manually
+   check for updates if the daily check is not due, repeat step 5, then check
    that 0.251.3 offers no newer version. Quit normally and run `trial report`.
    It compares the closed catalog, workspace, history, cursors, checkpoint
    and preference evidence to the baseline and checks the originals. Record
@@ -115,7 +135,31 @@ are present, record retained sizes and free space, and remove the disposable
 account's trial tree and the exact transferred and build archives. Never
 delete a user profile, normal prefix, manual copy or unrelated shared file.
 
+## Native Setup preparation — December 26, 2026
+
+On Apple Silicon macOS 27.2.1 (26B131), Gatekeeper enabled, the private
+builder produced a fresh, ad-hoc signed `io.github.vaclavklima.Irodori.TrialSetup`
+and three isolated editors. The normal wrapper rejected each editor and
+the normal distribution verifier rejected the trial version. After a fresh
+extraction the Setup seal, all three 16,625-entry ZIP inventories, both
+signed refresh responses and both local archive streams verified. The last
+editor's transport refused further refreshes and downloads. The Setup worker
+and runtime preparation refused the build account without creating a prefix
+or profile. The default editor build contained no trial root, registration,
+supervisor or Homebrew metadata endpoint.
+
+The [16-target background selection](../../docs/testing.md#homebrew-supervisor)
+passed all ten stages in 165.74 s, with 1,311 tests passed, zero failures
+and 36 Linux-only `native-raw-executable` skips (exit 2). The hidden editor
+restarts use a simulated installer. This preparation does **not** establish
+native Setup behavior, OS prompts, receipt, enrollment, or actual relaunch
+for this kit. Those need the [attended steps](#operator-handoff--only-after-separate-approval).
+
 ## Disk rehearsal — December 20, 2026
+
+The following two reports describe the earlier [#251](https://github.com/VaclavKlima/Irodori/issues/251)
+kit with command-line installation and manually staged recipes. They are
+not evidence of attended native Setup or automatic refresh.
 
 Apple M4 Pro, macOS 27.2.1 (26B131), APFS, Gatekeeper enabled. A disposable
 disk harness used the extracted kit's tagged Homebrew 7.0.18, portable

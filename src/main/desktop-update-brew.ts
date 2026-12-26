@@ -22,7 +22,7 @@ import {
   readBrewFile,
 } from './desktop-update-brew-files.ts'
 import { verifyBrewRefresh } from './desktop-update-brew-feed.ts'
-import { brewLayout, sharedBrewCandidate } from './desktop-update-brew-layout.ts'
+import { brewLayout, brewRefresh } from './desktop-update-brew-layout.ts'
 import {
   compareStableVersions,
   desktopAsset,
@@ -326,7 +326,7 @@ async function checkTransition(
   const upgrades = join(tap, 'Upgrades')
   await directory(upgrades)
   const refresh = join(upgrades, `${discovery.digest}.json`)
-  if (sharedBrewCandidate || !(await absent(refresh))) {
+  if (brewRefresh || !(await absent(refresh))) {
     const { bytes } = await readBrewFile(refresh, maxDesktopFeedBytes, true)
     const checked = verifyBrewRefresh(bytes, build, discovery, release, key)
     requireMatch(payload.equals(checked.payload))

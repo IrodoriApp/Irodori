@@ -23,7 +23,7 @@ import { prepareBrew } from './desktop-update-brew-runtime'
 import { superviseBrew } from './desktop-update-brew-supervisor'
 
 declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string
-declare const __IRODORI_INVENTORY__: string | null
+declare const __IRODORI_INVENTORY__: string
 
 async function main() {
   const { home, prefix } = brewLayout()
@@ -77,8 +77,7 @@ async function main() {
         await brewQuarantine(path)
         const key = __IRODORI_HOMEBREW_PUBLIC_KEY__
         const admission = await verifyAdmissionProtocol(root, path, key)
-        if (!__IRODORI_INVENTORY__) return
-        if (!admission.discovery) throw Error('Missing shared editor admission policy.')
+        if (!admission.discovery) throw Error('Missing managed editor admission policy.')
         if (!eligibleBrewVersion(discovery.installed) || !/^[a-f0-9]{64}$/.test(discovery.digest))
           throw Error('Invalid signed inventory request.')
         const tap = join(prefix, tapDirectory)

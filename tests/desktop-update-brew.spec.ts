@@ -17,7 +17,12 @@ import { desktopAsset } from '../src/main/desktop-releases'
 import { brewTrial, trialVersions } from '../src/main/desktop-update-brew-layout'
 import { trialRequest } from '../src/main/desktop-update-brew-trial'
 import { stageBrewDownload } from '../src/main/desktop-update-download'
-import { fetchDesktopFeed } from '../src/main/desktop-update-source'
+import {
+  brewFeedName,
+  desktopFeedEndpoint,
+  fetchBrewFeed,
+  fetchDesktopFeed,
+} from '../src/main/desktop-update-source'
 import { build, config, feed, signed } from './desktop-updates.helpers'
 
 const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
@@ -71,6 +76,16 @@ test('trial notes and local transfers are limited to the exact next private edit
   const signal = AbortSignal.timeout(10_000)
   const listing = await fetchDesktopFeed(signal, request)
   expect(verifyBrewBuild(listing, config, second)).toEqual(target)
+  const refresh = new URL(brewFeedName, desktopFeedEndpoint).href
+  await expect(fetchBrewFeed(signal, request)).rejects.toThrow()
+  put(`${second}.json`, 'first transition')
+  put(`${last}.json`, 'second transition')
+  expect((await fetchBrewFeed(signal, request)).toString()).toBe('first transition')
+  expect((await fetchBrewFeed(signal, trialRequest(home, second))).toString()).toBe(
+    'second transition',
+  )
+  await expect(request(`${refresh}?other`)).rejects.toThrow(/Unexpected trial/)
+  await expect(trialRequest(home, last)(refresh)).rejects.toThrow(/Unexpected trial/)
   for (const url of [desktopAsset(last, 'darwin').url, `${target.url}?next`, 'file:///etc/hosts'])
     await expect(request(url)).rejects.toThrow(/Unexpected trial/)
   await expect(trialRequest(home, last)(target.url)).rejects.toThrow(/Unexpected trial/)

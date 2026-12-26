@@ -3,6 +3,7 @@
 import { createHash, verify } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { maxDesktopFeedBytes, type DesktopBuild } from './desktop-releases.ts'
+import { brewTrial } from './desktop-update-brew-layout.ts'
 import {
   brewTap,
   brewToken,
@@ -102,6 +103,7 @@ export function verifyBrewRefresh(
       record.cdhash === target.cdhash &&
       isDeepStrictEqual(record.discovery, { digest: feedDigest, revision, issuedAt, expiresAt }) &&
       record.supervisor.key === key &&
+      record.supervisor.trial === (brewTrial ? true : undefined) &&
       (!hashes || isDeepStrictEqual(record.supervisor.hashes, hashes)) &&
       isDeepStrictEqual(record.runtime, brewRuntimePins) &&
       record.files[`Identities/${target.version}.signed`] === digest(identity) &&

@@ -8,7 +8,7 @@ import { desktopAsset, maxDesktopFeedBytes } from './desktop-releases'
 import { brewFile, brewFileIdentity } from './desktop-update-brew'
 import { trialVersions } from './desktop-update-brew-layout'
 import { maxBrewArchiveBytes } from './desktop-update-download'
-import { desktopFeedEndpoint } from './desktop-update-source'
+import { brewFeedName, desktopFeedEndpoint } from './desktop-update-source'
 
 export function trialRequest(home: string, version: string): typeof fetch {
   const index = trialVersions.indexOf(version)
@@ -16,13 +16,19 @@ export function trialRequest(home: string, version: string): typeof fetch {
   const next = trialVersions[index + 1]
   const target = next ?? version
   const url = desktopAsset(target, 'darwin').url
+  const refresh = new URL(brewFeedName, desktopFeedEndpoint).href
   return async (input, options) => {
-    const feed = input === desktopFeedEndpoint
-    if (!feed && (!next || input !== url)) throw Error('Unexpected trial transfer.')
+    const metadata =
+      input === desktopFeedEndpoint
+        ? `${target}.signed`
+        : next && input === refresh
+          ? `${next}.json`
+          : null
+    if (!metadata && (!next || input !== url)) throw Error('Unexpected trial transfer.')
     const signal = options?.signal ?? undefined
     signal?.throwIfAborted()
-    const path = join(home, 'inputs', feed ? `${target}.signed` : basename(url))
-    const before = await brewFile(path, feed ? maxDesktopFeedBytes : maxBrewArchiveBytes, true)
+    const path = join(home, 'inputs', metadata ?? basename(url))
+    const before = await brewFile(path, metadata ? maxDesktopFeedBytes : maxBrewArchiveBytes, true)
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
       const info = await file.stat({ bigint: true })

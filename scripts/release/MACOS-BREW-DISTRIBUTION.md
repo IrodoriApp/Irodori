@@ -220,6 +220,10 @@ independent trust, not a checksum from the same untrusted download.
 
 ### Recipient workflow for an approved private trial
 
+This section describes the **shared** candidate. For a separate Standard
+account without its own `/opt/homebrew`, use only the [offline Setup trial](MACOS-BREW-TRIAL.md).
+Do not grant access to another user's Homebrew installation.
+
 1. Use only a designated Apple Silicon test account with local APFS, the
    reviewed `/opt/homebrew` 7.0.18 checkout, portable Ruby 4.0.10, Apple
    command-line tools (including `/usr/bin/python3`), Gatekeeper and enough

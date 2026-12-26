@@ -8,6 +8,7 @@ import { chmod, copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { DESKTOP_ID } from '../../src/shared/desktop-identity.ts'
+import { brewTrial } from '../../src/main/desktop-update-brew-layout.ts'
 import { supervisorFiles } from '../../src/main/desktop-update-brew-proof.ts'
 import { brewFeedName } from '../../src/main/desktop-update-source.ts'
 import { pageFiles } from './desktop-pages.ts'
@@ -59,7 +60,7 @@ for (const name of [
 const checked = await review(join(media, 'trust'), media, version, distribution)
 assert(checked.payload.equals(release.payload), 'Setup media changed.')
 
-const tools = import.meta.dirname
+const tools = resolve('scripts/release')
 for (const name of ['LICENSE', 'NOTICE']) await copy(name, join(resources, name))
 await copy('assets/app/icons/generated/irodori.icns', join(resources, 'irodori.icns'))
 await copy('assets/app/icons/manifest.json', join(resources, 'Little-Jizo-provenance.json'))
@@ -75,7 +76,7 @@ await build({
   format: 'esm',
   target: 'node24',
   define: {
-    __IRODORI_BREW_TRIAL__: 'false',
+    __IRODORI_BREW_TRIAL__: JSON.stringify(brewTrial),
     __IRODORI_SETUP_VERSION__: JSON.stringify(version),
     __IRODORI_SETUP_DIGEST__: JSON.stringify(expected),
   },
@@ -86,7 +87,7 @@ const info = join(contents, 'Info.plist')
 await writeFile(
   info,
   JSON.stringify({
-    CFBundleIdentifier: `${DESKTOP_ID}.PrivateSetup`,
+    CFBundleIdentifier: `${DESKTOP_ID}.${brewTrial ? 'TrialSetup' : 'PrivateSetup'}`,
     CFBundleName: 'Irodori Setup',
     CFBundleExecutable: 'Irodori Setup',
     CFBundlePackageType: 'APPL',

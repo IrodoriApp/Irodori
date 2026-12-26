@@ -6,6 +6,7 @@ import {
   chmodSync,
   closeSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -28,7 +29,7 @@ import {
   type DesktopFeed,
 } from '../../src/main/desktop-releases.ts'
 import { trialBaseVersion, trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
-import { desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
+import { brewFeedName, desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
 import { trialHistory } from './desktop-highlights.ts'
 import { brewCommit, catalog, hashedInputs, rubyDigest } from './mac-brew-trial-inputs.ts'
@@ -99,12 +100,14 @@ function runtime(inputs: string) {
 
 async function prepare(work: string, home: string) {
   const inputs = join(home, 'inputs')
-  const supervisor = join(home, 'Library/Application Support/Irodori/homebrew-supervisor')
+  const supervisor = join(work, 'supervisor')
+  const trust = join(work, 'trust')
   mkdirSync(home, { mode: 0o700 })
   for (const dir of [
     inputs,
+    trust,
     join(home, 'Photos'),
-    join(home, 'Library/Application Support/Irodori'),
+    join(home, 'Library/Application Support'),
   ])
     mkdirSync(dir, { recursive: true, mode: 0o700 })
   for (const file of ['photos/alpine-lake.jpg', 'sony-zv1.ARW', 'photos/CREDITS.md', 'README.md']) {
@@ -113,7 +116,24 @@ async function prepare(work: string, home: string) {
     copyFileSync(source, join(home, file.endsWith('.md') ? 'inputs' : 'Photos', basename(file)))
   }
   runtime(inputs)
-  copyFileSync(`${tools}/mac-brew-inventory.py`, join(inputs, 'inventory.py'))
+  const inventory = join(home, 'mac-brew-inventory.py')
+  copyFileSync(`${tools}/mac-brew-inventory.py`, inventory)
+  // Compile the actual publisher and Setup packager for the isolated identity.
+  // The unbundled release tools must continue to reject all trial versions.
+  const publisher = join(work, 'mac-brew-distribution.mjs')
+  const packager = join(work, 'mac-brew-setup-package.mjs')
+  copyFileSync(`${tools}/mac-brew-inventory.py`, join(work, 'mac-brew-inventory.py'))
+  await build({
+    entryPoints: [`${tools}/mac-brew-distribution.ts`, `${tools}/mac-brew-setup-package.ts`],
+    outdir: work,
+    outExtension: { '.js': '.mjs' },
+    define: { __IRODORI_BREW_TRIAL__: 'true' },
+    external: ['esbuild'],
+    platform: 'node',
+    bundle: true,
+    format: 'esm',
+    target: 'node24',
+  })
   const hashes: Record<string, string> = {}
   for (const name of hashedInputs)
     hashes[name] = createHash('sha256')
@@ -121,8 +141,8 @@ async function prepare(work: string, home: string) {
       .digest('hex')
   const discovery = key()
   const enrollment = key()
-  const config = join(inputs, 'desktop.json')
-  const pin = join(inputs, 'enrollment.der')
+  const config = join(trust, 'desktop.json')
+  const pin = join(trust, 'enrollment.der')
   const pins = join(supervisor, 'pins.json')
   const publicConfig = {
     minimumRevision: 1,
@@ -135,6 +155,7 @@ async function prepare(work: string, home: string) {
   run(process.execPath, [`${tools}/mac-brew-supervisor.ts`, config, pin, supervisor, '--trial'])
   const policy = JSON.parse(readFileSync(pins, 'utf8'))
   assert.equal(policy.trial, true)
+  copyFileSync(pins, join(trust, 'pins.json'))
   const changelog = readFileSync('CHANGELOG.md', 'utf8')
   const env = {
     ...process.env,
@@ -171,6 +192,7 @@ async function prepare(work: string, home: string) {
       wrapped,
       version,
       pins,
+      config,
     ])
     const app = join(wrapped, 'unpacked/Irodori.app')
     const module = join(app, 'Contents/Resources/app')
@@ -183,6 +205,7 @@ async function prepare(work: string, home: string) {
     const main = readFileSync(join(module, 'out/main/index.js'), 'utf8')
     for (const value of [
       'IrodoriTrial',
+      brewFeedName,
       policy.key,
       ...Object.values(policy.hashes),
       ...publicConfig.publicKeys,
@@ -203,11 +226,10 @@ async function prepare(work: string, home: string) {
     assert.equal(display.status, 0)
     const cdhash = /^CDHash=([a-f0-9]{40})$/m.exec(display.stderr)?.[1]
     assert(cdhash)
-    hashes[version] = run('/usr/bin/python3', ['-IB', join(inputs, 'inventory.py'), app])
+    hashes[version] = run('/usr/bin/python3', ['-IB', inventory, app])
     const asset = desktopAsset(version, 'darwin')
     const name = basename(asset.url)
-    const archive = join(inputs, name)
-    renameSync(join(wrapped, name), archive)
+    const archive = join(wrapped, name)
     chmodSync(archive, 0o600)
     const sha256 = readFileSync(join(wrapped, `${name}.sha256`), 'utf8').slice(0, 64)
     const source = trialVersions[index - 1]
@@ -228,22 +250,22 @@ async function prepare(work: string, home: string) {
       [`${tools}/mac-brew-enrollment.ts`, config, pin, version, sha256, cdhash, tap],
       pem(enrollment.privateKey),
     )
+    const issuedAt = Date.now()
+    const feed: DesktopFeed = {
+      schema: 'irodori-desktop-v1',
+      revision: index + 1,
+      issuedAt,
+      expiresAt: issuedAt + 7 * 86400_000,
+      notice: skyModelNotice,
+      history,
+      builds: [release],
+    }
+    const payload = Buffer.from(JSON.stringify(feed))
+    const bytes = Buffer.concat([sign(null, payload, discovery.privateKey), payload])
+    verifyDesktopFeed(bytes, keys, feed.revision)
+    const path = join(wrapped, 'desktop-v1.signed')
+    writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 })
     if (source) {
-      const issuedAt = Date.now()
-      const feed: DesktopFeed = {
-        schema: 'irodori-desktop-v1',
-        revision: index,
-        issuedAt,
-        expiresAt: issuedAt + 7 * 86400_000,
-        notice: skyModelNotice,
-        history,
-        builds: [release],
-      }
-      const payload = Buffer.from(JSON.stringify(feed))
-      const bytes = Buffer.concat([sign(null, payload, discovery.privateKey), payload])
-      verifyDesktopFeed(bytes, keys, index)
-      const path = join(inputs, `${version}.signed`)
-      writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 })
       const prior = `Identities/${source}.signed`
       copyFileSync(join(inputs, source, prior), join(tap, prior))
       mkdirSync(join(tap, 'Upgrades'))
@@ -255,16 +277,55 @@ async function prepare(work: string, home: string) {
           pin,
           path,
           tap,
-          inputs,
+          wrapped,
           source,
           version,
           join(tap, 'Upgrades', `${source}-${version}.sig`),
         ],
         pem(enrollment.privateKey),
       )
-      console.log(`Revision ${index} expires ${new Date(feed.expiresAt).toISOString()}`)
     }
+    cpSync(tap, join(wrapped, 'tap'), { recursive: true })
+    cpSync(supervisor, join(wrapped, 'kit'), { recursive: true })
+    chmodSync(join(wrapped, 'kit'), 0o700)
+    const stage = join(work, `stage-${version}`)
+    const publish = (action: string, args: string[], input?: string | Buffer) =>
+      run(process.execPath, [publisher, action, trust, wrapped, version, ...args], input)
+    const report = publish('review', [])
+    const hash = /^Review SHA-256: ([a-f0-9]{64})$/m.exec(report)?.[1]
+    assert(hash)
+    const record = JSON.parse(report.split('\nReview SHA-256:')[0])
+    assert.equal(record.version, version)
+    assert.equal(record.sha256, sha256)
+    assert.equal(record.cdhash, cdhash)
+    assert.equal(record.inventory, hashes[version])
+    assert.deepEqual(record.supervisor, policy)
+    assert.deepEqual(record.config, publicConfig)
+    assert.equal(record.discovery.digest, createHash('sha256').update(bytes).digest('hex'))
+    publish('sign', [hash], pem(enrollment.privateKey))
+    publish('stage', [stage])
+    console.log(publish('verify', [stage]))
+    if (!source) {
+      copyFileSync(join(inputs, catalog), join(wrapped, catalog))
+      const { metadata } = JSON.parse(
+        JSON.parse(readFileSync(join(inputs, catalog), 'utf8')).payload,
+      )
+      console.log(
+        `Setup catalog expires ${new Date(metadata.generated_at * 1000 + 7 * 86400_000).toISOString()}`,
+      )
+      const setup = join(work, 'setup')
+      console.log(run(process.execPath, [packager, trust, wrapped, version, stage, hash, setup]))
+      renameSync(join(setup, 'unpacked/Irodori Setup.app'), join(home, 'Irodori Setup.app'))
+      rmSync(setup, { recursive: true })
+    } else {
+      const pages = join(stage, 'pages/updates')
+      copyFileSync(join(pages, 'desktop-v1.signed'), join(inputs, `${version}.signed`))
+      copyFileSync(join(pages, brewFeedName), join(inputs, `${version}.json`))
+      renameSync(archive, join(inputs, name))
+    }
+    console.log(`Revision ${feed.revision} expires ${new Date(feed.expiresAt).toISOString()}`)
     console.log(JSON.stringify({ version, size: release.size, sha256, cdhash }))
+    rmSync(stage, { recursive: true })
     rmSync(buildRoot, { recursive: true })
     rmSync(wrapped, { recursive: true })
   }
@@ -282,7 +343,10 @@ async function prepare(work: string, home: string) {
     format: 'esm',
     target: 'node24',
   })
-  console.log(run(join(supervisor, 'node'), [join(home, 'operator.mjs'), 'check']))
+  const node = join(home, 'Irodori Setup.app/Contents/Resources/node')
+  console.log(run(node, [join(home, 'operator.mjs'), 'check']))
+  for (const file of [publisher, packager, join(work, 'mac-brew-inventory.py')]) rmSync(file)
+  for (const dir of [supervisor, trust]) rmSync(dir, { recursive: true })
 }
 
 assert(process.platform === 'darwin' && process.arch === 'arm64' && process.getuid!() > 0)

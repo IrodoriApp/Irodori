@@ -6,7 +6,7 @@ export const catalog = 'packages.arm64_golden_gate.jws.json'
 export const hashedInputs = [
   'inputs/brew.pack',
   `inputs/${catalog}`,
-  'inputs/inventory.py',
+  'mac-brew-inventory.py',
   'Photos/sony-zv1.ARW',
   'Photos/alpine-lake.jpg',
 ]

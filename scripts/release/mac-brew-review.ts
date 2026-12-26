@@ -18,7 +18,7 @@ import {
   readBrewFile,
   verifySupervisor,
 } from '../../src/main/desktop-update-brew-files.ts'
-import { trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
+import { brewTrial, trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
 import {
   brewApp,
   brewTap,
@@ -38,7 +38,7 @@ import {
   desktopUpdateSource,
   type DesktopUpdateConfig,
 } from '../../src/main/desktop-update-source.ts'
-import { desktopHistory } from './desktop-highlights.ts'
+import { desktopHistory, trialHistory } from './desktop-highlights.ts'
 import { pageFiles } from './desktop-pages.ts'
 
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
@@ -101,7 +101,11 @@ export async function review(trust: string, input: string, version: string, stag
   const key = (await bytes(join(trust, 'enrollment.der'), 44)).toString('base64')
   const signer = enrollmentKey(key, config)
   const pins = await json(join(trust, 'pins.json'))
-  assert.deepEqual(Object.keys(pins).sort(), ['hashes', 'key'], 'Expected non-trial pins.')
+  assert.deepEqual(
+    Object.keys(pins).sort(),
+    brewTrial ? ['hashes', 'key', 'trial'] : ['hashes', 'key'],
+  )
+  assert.equal(pins.trial, brewTrial ? true : undefined, 'Wrong supervisor channel.')
   assert.equal(pins.key, key)
   checkSupervisorPins(pins.hashes)
   const wire = await bytes(
@@ -110,10 +114,13 @@ export async function review(trust: string, input: string, version: string, stag
   )
   const feed = verifyDesktopFeed(wire, keys, minimumRevision)
   const { revision, issuedAt, expiresAt, history, builds } = feed
-  assert(
-    !history.some((entry) => trialVersions.includes(entry.version)),
-    'Trial history is not a release.',
+  const synthetic = history.filter((entry) => trialVersions.includes(entry.version))
+  assert.deepEqual(
+    synthetic.map((entry) => entry.version),
+    brewTrial ? trialVersions.slice(0, trialVersions.indexOf(version) + 1) : [],
+    'Wrong trial history for this channel.',
   )
+  if (brewTrial) assert.equal(history.at(-1)?.version, version)
   const build = builds.find((b) => b.platform === 'darwin' && b.version === version)
   assert(build, 'Missing Apple Silicon ZIP.')
   checkBrewArchive(build)
@@ -218,11 +225,12 @@ export async function review(trust: string, input: string, version: string, stag
       'Wrong supervisor or discovery policy.',
     )
     const changelog = await readFile('CHANGELOG.md', 'utf8')
-    assert.deepEqual(history, desktopHistory(changelog, history.at(-1)!.version))
+    const highlights = brewTrial ? trialHistory : desktopHistory
+    assert.deepEqual(history, highlights(changelog, history.at(-1)!.version))
     assert.deepEqual(await json(join(module, highlightsFile), maxDesktopFeedBytes), {
       schema: 1,
       notice: feed.notice,
-      history: desktopHistory(changelog, version),
+      history: highlights(changelog, version),
     })
     for (const other of builds)
       if (other !== build) await verifyDesktopArchive(join(input, basename(other.url)), other)

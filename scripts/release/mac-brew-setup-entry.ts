@@ -2,7 +2,7 @@
 // prefix, verifier, media directory, public policy, or release selection.
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { brewLayout } from '../../src/main/desktop-update-brew-layout'
+import { brewLayout, brewTrial } from '../../src/main/desktop-update-brew-layout'
 import { installManagedCopy, requestSetupApproval } from './mac-brew-setup'
 
 declare const __IRODORI_SETUP_VERSION__: string
@@ -16,10 +16,12 @@ async function main() {
     process.execPath === join(resources, 'node') &&
       process.argv[1] === join(resources, 'setup.mjs'),
   )
+  const layout = brewLayout()
+  if (brewTrial) assert.equal(resources, join(layout.home, 'Irodori Setup.app/Contents/Resources'))
   const installed = await installManagedCopy(
     join(resources, 'media'),
     __IRODORI_SETUP_VERSION__,
-    brewLayout(),
+    layout,
     (plan) => requestSetupApproval(plan, process.stdin, process.stdout),
     __IRODORI_SETUP_DIGEST__,
   )

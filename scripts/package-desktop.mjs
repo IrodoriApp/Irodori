@@ -41,8 +41,9 @@ const admission = await lstat(marker).catch((error) => {
 if (admission && !admission.isFile()) throw Error('Invalid supervisor admission marker.')
 const protocol = admission && JSON.parse(await readFile(marker, 'utf8'))
 const trial = protocol?.trial === true
-if (protocol?.discovery && (!macCandidate || trial))
-  throw Error('A shared ZIP is a private Mac candidate only.')
+if (protocol?.discovery && !macCandidate)
+  throw Error('A managed ZIP is a private Mac candidate only.')
+if (trial && !protocol.discovery) throw Error('Missing private trial discovery policy.')
 if (trial ? !macCandidate || !trialVersions.includes(trialVersion) : trialVersion !== undefined)
   throw Error(
     'A private trial requires the matching trial build and a new Mac candidate directory.',

@@ -79,7 +79,7 @@ await build({
     __IRODORI_PRIVATE_BREW_SHARED__: JSON.stringify(!trial),
     // Part of the separately pinned owner; never run code from the new ZIP.
     __IRODORI_INVENTORY__: JSON.stringify(
-      trial ? null : await readFile('scripts/release/mac-brew-inventory.py', 'utf8'),
+      await readFile('scripts/release/mac-brew-inventory.py', 'utf8'),
     ),
   },
 })

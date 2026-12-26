@@ -100,9 +100,10 @@ No installed app, host cask, real photo library, external download or
 LaunchServices call is part of this target. See the [limits and separate
 disk trial](desktop-update-research.md#evidence-and-limits).
 
-For the [HEIC-enabled private kit](../scripts/release/MACOS-BREW-TRIAL.md)
-add `--target heic --target native-hdr-mask-capability --target export-encoder-selection`
-to the command above. The transfer target covers the two allowed local paths,
+For the [HEIC-enabled native Setup trial](../scripts/release/MACOS-BREW-TRIAL.md)
+add `--target desktop-update-distribution --target heic --target native-hdr-mask-capability --target export-encoder-selection`
+to the command above. The transfer target covers the exact local discovery,
+signed refresh metadata and archive paths,
 the final version, wrong URLs, missing and corrupt archives and separation
 from the real changelog. The editor fixture edits the Sony RAW and checks
 the 0.3.13 and 0.3.14 notes, saved history, checkpoint and Redo on restart.

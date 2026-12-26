@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 
-def package(dist, cache, destination, version, pins):
+def package(dist, cache, destination, version, pins, config):
     tools = Path(__file__).resolve().parent
     wrapper = runpy.run_path(str(tools / "package-macos.py"))
     bundle = dist / "Irodori.app"
@@ -20,7 +20,8 @@ def package(dist, cache, destination, version, pins):
             info["CFBundleExecutable"] != "Irodori" or info["CFBundleVersion"] != version or
             info["CFBundleShortVersionString"] != version or metadata["version"] != version or
             metadata["main"] != "out/main/index.js" or (dist / "version").read_text().strip() != "44.12.1" or
-            admission != {"protocol": 1, **json.loads(pins.read_bytes())} or admission["trial"] is not True):
+            admission != {"protocol": 1, **json.loads(pins.read_bytes()),
+                          "discovery": json.loads(config.read_bytes())} or admission["trial"] is not True):
         raise ValueError("Not the expected private trial editor.")
     notice = destination.with_name(destination.name + ".md")
     original = (tools / "MACOS-README.md").read_text()
@@ -39,5 +40,5 @@ def package(dist, cache, destination, version, pins):
 
 
 if __name__ == "__main__":
-    _, source, inputs, output, number, policy = sys.argv
-    package(Path(source), Path(inputs), Path(output), number, Path(policy))
+    _, source, inputs, output, number, policy, config = sys.argv
+    package(Path(source), Path(inputs), Path(output), number, Path(policy), Path(config))

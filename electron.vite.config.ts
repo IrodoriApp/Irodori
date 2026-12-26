@@ -58,7 +58,7 @@ export default defineConfig(({ command }) => {
                 JSON.stringify({
                   protocol: 1,
                   ...pins,
-                  ...(shared && { discovery: updateConfig }),
+                  ...((shared || trial) && { discovery: updateConfig }),
                 }),
                 { flag: 'wx' },
               )
