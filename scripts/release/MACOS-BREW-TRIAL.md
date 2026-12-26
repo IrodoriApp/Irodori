@@ -140,3 +140,41 @@ tested the hidden editor and the detached transaction separately (1,258
 passed, 0 failed, 36 Linux-only RAW skips in 181.79 s). The final build
 also remaps Rust paths and bounds the trial ZIP stream; the transfer test
 and package checks passed after those changes.
+
+## Attended trial — December 26, 2026
+
+**Both supervised upgrades reopened the editor.** The operator confirmed
+no additional macOS security prompts after the initial Gatekeeper warning
+and approval of 0.251.1. Gatekeeper stayed enabled. This was a fresh kit
+from `9ba6a20` built in the Standard account on the same M4 Pro, macOS
+27.2.1 (26B131), APFS, with private Homebrew 7.0.18. It did not reuse the
+December 20 archives or keys.
+
+- `trial check` and `trial setup-trusted-cask` passed. The first registration
+  attempt left no marker. Repeating registration and keeping the editor in
+  front succeeded; the reason for the first result is unknown. Ordinary
+  quit left 0.251.1 installed. `trial baseline` passed before reopening.
+- 0.251.1 → 0.251.2 and, after `trial next`, 0.251.2 → 0.251.3 used signed
+  local ZIPs. Each new process ran at the exact trial path with the expected
+  arm64 code hash. The installed seal, 16,624-entry inventory, quarantine
+  on non-links, cask receipt and tap commit matched. Registration and the
+  successful launch marker advanced after health. Neither attempt left a
+  pending ZIP, shortcut, backup, guard, journal or install lock. The final
+  signed revision contained only 0.251.3, so there was no newer build.
+- After normal quit, `trial report` matched the baseline. Both originals,
+  the edit history and the `Before update` checkpoint had unchanged hashes.
+  The editor retained only `sony-zv1.ARW` as the active selection, SDR,
+  Exposure +0.50 and Contrast 0. The RAW history cursor was at index 1 of
+  three snapshots, with Contrast +20 available to redo. SQLite `quick_check`
+  returned `ok` for both the catalog (34) and folder settings (22).
+- Before teardown, `du -sk` measured 5,243,312 KiB in the trial tree,
+  including 2,441,088 KiB of inputs and 802,880 KiB of initial setup cache.
+  These are not pending update downloads. The separate build tar occupied
+  2,598,332 KiB.
+
+The launch markers do not prove that What’s New appeared or remained open
+across app switching. That observation and click-to-ready times were not
+recorded. The local recipe refresh, disposable keys and unchanged storage
+formats do not qualify production HTTPS delivery, publisher trust, migration
+or rollback. [Mac release qualification](https://github.com/VaclavKlima/Irodori/issues/224)
+remains open.
