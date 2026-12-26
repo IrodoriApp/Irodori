@@ -208,7 +208,7 @@ accepted pins and revision floor. A single DER instead of JSON verifies that
 one signer with a floor of 1, not the complete release policy. Without a config
 the app remains offline. Never distribute a build made with a rehearsal key.
 
-For the [private shared ZIP, tap, first-install proof and read-only preflight](MACOS-BREW-DISTRIBUTION.md),
+For the [private shared ZIP, tap, Setup app and authenticated refresh](MACOS-BREW-DISTRIBUTION.md),
 use the separate preparation workflow. Neither the public wrapper nor the
 discovery feed can authorize a Homebrew installation.
 
@@ -285,7 +285,8 @@ rejects such a build. Never distribute it or use end-user profiles for tests.
 The private entry requires the exact managed paths, a separately provisioned
 `homebrew-supervisor` directory (0700) in the profile, the pinned kit, and an
 explicitly trusted single cask in the kit's `xdg/homebrew/trust.json`. No
-automatic provisioning or trust changes. The worker checks the tagged 7.0.18
+automatic provisioning or trust changes in the editor. The [separate installer](MACOS-BREW-DISTRIBUTION.md#private-setup-app)
+provisions the shared candidate only on confirmation. The worker checks the tagged 7.0.18
 checkout, wrapper and portable Ruby 4.0.10 executable, environment files,
 Gatekeeper status and fixed paths. Prepopulate the private Homebrew API cache
 for the OS. Git transports and curl protocols are disabled for the cask;

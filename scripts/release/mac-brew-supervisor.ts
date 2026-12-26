@@ -76,6 +76,11 @@ await build({
   define: {
     __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(key),
     __IRODORI_BREW_TRIAL__: JSON.stringify(trial),
+    __IRODORI_PRIVATE_BREW_SHARED__: JSON.stringify(!trial),
+    // Part of the separately pinned owner; never run code from the new ZIP.
+    __IRODORI_INVENTORY__: JSON.stringify(
+      trial ? null : await readFile('scripts/release/mac-brew-inventory.py', 'utf8'),
+    ),
   },
 })
 const hashes: Record<string, string> = {}

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 export const pageFiles = {
   '.nojekyll': '',
-  '.gitattributes': 'updates/desktop-v1.signed binary\n',
+  '.gitattributes': 'updates/desktop-v1.signed binary\nupdates/homebrew-v1.json binary\n',
   'index.html':
     '<!doctype html><html lang="en"><meta charset="utf-8"><title>Irodori updates</title>' +
     '<a href="https://github.com/VaclavKlima/Irodori#install-irodori">Download and install Irodori</a></html>\n',

@@ -1,16 +1,38 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID, verify } from 'node:crypto'
-import { lstat, opendir, readlink, realpath } from 'node:fs/promises'
+import {
+  link,
+  lstat,
+  opendir,
+  readlink,
+  realpath,
+  rename,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { App } from 'electron'
-import { APP_NAME } from '../shared/app-identity'
-import { brewFile, brewFileIdentity, readBrewFile } from './desktop-update-brew-files'
-import { brewLayout } from './desktop-update-brew-layout'
-import { compareStableVersions, desktopAsset, type DesktopBuild } from './desktop-releases'
-import type { Discovery } from './desktop-update-install'
-import { desktopPublicKey } from './desktop-update-source'
-import { supportsMacOS } from './desktop-update-runtime'
+import { APP_NAME } from '../shared/app-identity.ts'
+import {
+  brewFile,
+  brewFileIdentity,
+  brewLock,
+  privateDirectory,
+  readBrewFile,
+} from './desktop-update-brew-files.ts'
+import { verifyBrewRefresh } from './desktop-update-brew-feed.ts'
+import { brewLayout, sharedBrewCandidate } from './desktop-update-brew-layout.ts'
+import {
+  compareStableVersions,
+  desktopAsset,
+  maxDesktopFeedBytes,
+  type DesktopBuild,
+} from './desktop-releases.ts'
+import type { Discovery } from './desktop-update-install.ts'
+import { desktopPublicKey, fetchBrewFeed } from './desktop-update-source.ts'
+import { checkBrewRevision } from './desktop-update-store.ts'
+import { supportsMacOS } from './desktop-update-runtime.ts'
 import {
   brewApp,
   brewAppDirectory,
@@ -19,10 +41,11 @@ import {
   brewUpgradePayload,
   codeRequirement,
   eligibleBrewVersion,
+  type SupervisorPins,
   tapDirectory,
   verifyBrewIdentity,
-} from './desktop-update-brew-proof'
-import { settingsFiles } from './resource-settings'
+} from './desktop-update-brew-proof.ts'
+import { settingsFiles } from './resource-settings.ts'
 
 // Only the packaged main process constructs this context. Never locate a prefix via
 // PATH, run brew, load Ruby, or accept a path, PID or trust decision from a renderer.
@@ -172,10 +195,10 @@ async function inspectTap(copy: InstalledCopy) {
   requireMatch(tip && eligibleBrewVersion(tip) && compareStableVersions(tip, version) >= 0)
   const current = tip === version ? installed : await signed(tip)
   requireMatch(recipe.bytes.equals(Buffer.from(current.cask)))
-  return { tapId, tap, cask, release: installed, target: current }
+  return { tapId, tap, cask, recipeId: recipe.id, release: installed, target: current }
 }
 
-async function checkPrefix(prefix: string) {
+export async function checkPrefix(prefix: string) {
   await directory(prefix)
   await directory(join(prefix, 'bin'), true)
   const brew = await brewFile(join(prefix, 'bin/brew'), 1024 * 1024)
@@ -196,7 +219,7 @@ async function receipt(copy: InstalledCopy) {
   const metadata = join(room, '.metadata')
   const slot = join(room, version)
   await checkPrefix(prefix)
-  const { tapId, tap, cask, release, target } = await inspectTap(copy)
+  const { tapId, tap, cask, recipeId, release, target } = await inspectTap(copy)
   const roomId = await directory(room)
   await contents(room, ['.metadata', version])
   await directory(slot)
@@ -255,6 +278,7 @@ async function receipt(copy: InstalledCopy) {
   ])
   return {
     tap,
+    recipeId,
     release,
     target,
     binding: JSON.stringify([
@@ -301,6 +325,14 @@ async function checkTransition(
   const payload = brewUpgradePayload(discovery, build, release, target, Date.now())
   const upgrades = join(tap, 'Upgrades')
   await directory(upgrades)
+  const refresh = join(upgrades, `${discovery.digest}.json`)
+  if (sharedBrewCandidate || !(await absent(refresh))) {
+    const { bytes } = await readBrewFile(refresh, maxDesktopFeedBytes, true)
+    const checked = verifyBrewRefresh(bytes, build, discovery, release, key)
+    requireMatch(payload.equals(checked.payload))
+    return payload
+  }
+  // Only pre-provisioned offline qualification kits use detached signatures.
   const proof = await readBrewFile(join(upgrades, `${release.version}-${target.version}.sig`), 64)
   requireMatch(verify(null, payload, desktopPublicKey(key), proof.bytes))
   return payload
@@ -308,6 +340,21 @@ async function checkTransition(
 
 function transitionId(installation: string, marker: string, payload: Buffer) {
   return createHash('sha256').update(installation).update(marker).update(payload).digest('hex')
+}
+
+// Never replace an unrelated file. A retry can reuse only byte-identical
+// evidence. Temporary names are not Ruby definitions.
+async function publishProof(path: string, bytes: Buffer) {
+  if (await absent(path)) {
+    const temp = `${path}.${randomUUID()}.tmp`
+    await writeFile(temp, bytes, { flag: 'wx', mode: 0o600, flush: true })
+    try {
+      await link(temp, path)
+    } finally {
+      await unlink(temp)
+    }
+  }
+  requireMatch((await readBrewFile(path, bytes.length, true)).bytes.equals(bytes))
 }
 
 // After the switch the old app and receipt no longer occupy their enrolled
@@ -452,6 +499,118 @@ export class BrewEnrollment {
     return (await this.inspect()).marker !== null
   }
 
+  // The check is read-only. Reconstruct the recipe from signed data; never
+  // pull a Git remote or evaluate downloaded Ruby. Keep the tap inode stable
+  // and publish the recipe last, only after a consented, verified transfer.
+  async prepareRefresh(
+    build: DesktopBuild,
+    discovery: Discovery,
+    pins: SupervisorPins,
+    signal: AbortSignal,
+    request: typeof fetch,
+  ) {
+    const { profile, key } = this.copy
+    requireMatch(!(await absent(this.marker)) && (await absent(brewLock(profile))))
+    const { installation, marker, installed } = await this.inspect()
+    const { release, tap } = installed
+    requireMatch(marker && compareStableVersions(installed.target.version, build.version) <= 0)
+    await checkBrewRevision(profile, discovery)
+    const wire = await fetchBrewFeed(signal, request)
+    const { target, identity, payload } = verifyBrewRefresh(
+      wire,
+      build,
+      discovery,
+      release,
+      key,
+      pins,
+    )
+    const copy = this.authorization(installation, marker, release, target, discovery, payload)
+    const identities = join(tap, 'Identities')
+    const upgrades = join(tap, 'Upgrades')
+    const casks = join(tap, 'Casks')
+    const directories = [tap, identities, upgrades, casks]
+    const ids = await Promise.all(directories.map(privateDirectory))
+
+    const check = async (cancel: AbortSignal) => {
+      cancel.throwIfAborted()
+      const current = await this.inspect()
+      requireMatch(
+        current.installation === installation &&
+          current.marker === marker &&
+          ((current.installed.recipeId === installed.recipeId &&
+            current.installed.target.payload.equals(installed.target.payload)) ||
+            current.installed.target.payload.equals(target.payload)),
+      )
+      await checkBrewRevision(profile, discovery)
+      for (const [i, dir] of directories.entries())
+        requireMatch((await privateDirectory(dir)) === ids[i])
+      requireMatch(
+        (await absent(brewLock(profile))) &&
+          Date.now() >= discovery.issuedAt &&
+          Date.now() < discovery.expiresAt,
+      )
+      cancel.throwIfAborted()
+      return current.installed
+    }
+    await check(signal)
+
+    const publish = async (cancel: AbortSignal) => {
+      const current = await check(cancel)
+      const recipe = join(casks, `${brewToken}.rb`)
+      const lock = brewLock(profile)
+      const nonce = randomUUID()
+      await settingsFiles.writeExclusive(lock, nonce)
+      const lockId = (await readBrewFile(lock, 128, true)).id
+      const owned = async () => {
+        const current = await readBrewFile(lock, 128, true)
+        requireMatch(current.id === lockId && current.bytes.toString() === nonce)
+      }
+      try {
+        await owned()
+        cancel.throwIfAborted()
+        await publishProof(join(identities, `${target.version}.signed`), identity)
+        await publishProof(join(upgrades, `${discovery.digest}.json`), wire)
+        if (!current.target.payload.equals(target.payload)) {
+          const temp = join(tap, `.recipe-${nonce}`)
+          await settingsFiles.writeExclusive(temp, target.cask)
+          const tempId = (await readBrewFile(temp, 4096, true)).id
+          try {
+            const latest = await this.inspect()
+            requireMatch(
+              latest.installation === installation &&
+                latest.marker === marker &&
+                latest.installed.recipeId === current.recipeId &&
+                latest.installed.target.payload.equals(current.target.payload),
+            )
+            await checkBrewRevision(profile, discovery)
+            await owned()
+            const staged = await readBrewFile(temp, 4096, true)
+            const previous = await readBrewFile(recipe, 4096)
+            requireMatch(
+              staged.id === tempId &&
+                staged.bytes.equals(Buffer.from(target.cask)) &&
+                previous.id === current.recipeId &&
+                previous.bytes.equals(Buffer.from(current.target.cask)) &&
+                (await privateDirectory(casks)) === ids[3] &&
+                Date.now() >= discovery.issuedAt &&
+                Date.now() < discovery.expiresAt,
+            )
+            cancel.throwIfAborted()
+            await rename(temp, recipe)
+          } finally {
+            if (!(await absent(temp)) && (await readBrewFile(temp, 4096, true)).id === tempId)
+              await unlink(temp)
+          }
+        }
+        requireMatch((await this.authorize(build, discovery)).id === copy.id)
+      } finally {
+        await owned()
+        await unlink(lock)
+      }
+    }
+    return { copy, check, publish }
+  }
+
   /** Reconstruct the signed transition from trusted inputs at each boundary.
    * Never derive an instruction or destination from the receipt or the ZIP. */
   async authorize(build: DesktopBuild, discovery: Discovery) {
@@ -466,12 +625,23 @@ export class BrewEnrollment {
   }
 
   private async transition(build: DesktopBuild, discovery: Discovery, afterExit: boolean) {
-    const { profile, prefix, home, pid, key } = this.copy
     requireMatch(!(await absent(this.marker)))
     const { installation, marker, installed } = await this.inspect(afterExit)
     requireMatch(marker)
     const { release, target } = installed
-    const payload = await checkTransition(installed, build, discovery, key)
+    const payload = await checkTransition(installed, build, discovery, this.copy.key)
+    return this.authorization(installation, marker, release, target, discovery, payload)
+  }
+
+  private authorization(
+    installation: string,
+    marker: string,
+    release: ReturnType<typeof verifyBrewIdentity>,
+    target: ReturnType<typeof verifyBrewIdentity>,
+    discovery: Discovery,
+    payload: Buffer,
+  ) {
+    const { profile, prefix, home, pid } = this.copy
     const id = transitionId(installation, marker, payload)
     return {
       id,
@@ -489,11 +659,13 @@ export class BrewEnrollment {
 
   async review(confirm: (registered: boolean) => Promise<boolean>, current: () => boolean) {
     if (!current()) return
+    requireMatch(await absent(brewLock(this.copy.profile)))
     const before = await this.inspect()
     if (!current() || !(await confirm(before.marker !== null)) || !current()) return
     const after = await this.inspect()
     requireMatch(
-      current() &&
+      (await absent(brewLock(this.copy.profile))) &&
+        current() &&
         before.record === after.record &&
         before.installed.target.payload.equals(after.installed.target.payload) &&
         before.marker === after.marker,

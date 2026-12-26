@@ -9,6 +9,20 @@ import {
   type DesktopRelease,
 } from './desktop-releases.ts'
 import { settingsFiles } from './resource-settings.ts'
+import type { Discovery } from './desktop-update-install.ts'
+
+export async function checkBrewRevision(profile: string, discovery: Discovery) {
+  const state = new DesktopUpdateStore(profile)
+  await state.open()
+  const { trusted, lastLaunch } = state.current
+  if (
+    lastLaunch !== discovery.installed ||
+    trusted?.revision !== discovery.revision ||
+    trusted.digest !== discovery.digest ||
+    trusted.expiresAt !== discovery.expiresAt
+  )
+    throw Error('Homebrew installation evidence changed.')
+}
 
 interface UpdateState {
   schema: 1

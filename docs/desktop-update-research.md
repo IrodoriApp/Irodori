@@ -52,7 +52,8 @@ tap is not live. No current public package can enroll.
    saving and quit the ZIP copy on all devices. Never start an older editor
    on migrated settings. Wait if the new version is older than the installed
    version, lacks compatible sources, or the destination or cask is occupied.
-2. The future setup must use a reviewed Homebrew installation and the exact
+2. The [private Setup app](../scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-app)
+   requires a reviewed Homebrew installation and the exact
    `vaclavklima/irodori/irodori` cask with an explicit per-user app directory,
    `~/Applications/Irodori (Homebrew)`. Do not adopt, move, overwrite or delete
    a manual copy. The cask and download must be authenticated **before**
@@ -93,8 +94,11 @@ The public entry does not provide one. Even a provisioned build with a registere
 copy and two signed identities needs a [separately approved transition](../scripts/release/README.md#homebrew-upgrade-authorization)
 for the exact discovery revision and starting version.
 
-- [The editor](../src/main/desktop-update-brew-installer.ts) checks without
-  transferring anything. An explicit action stages one ZIP under the profile’s
+- [The editor](../src/main/desktop-update-brew-installer.ts) checks metadata
+  without transferring an app or changing the tap. Registered shared candidates
+  [authenticate a second response](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
+  and advance only the local recipe after a consented, verified download.
+  An explicit action stages one ZIP under the profile’s
   private `homebrew-cache/downloads`. The size, SHA-256, file identity, cask
   shortcut and quarantine must agree after offline `brew fetch`. A fresh check
   can recover a verified download, never restart consent. Unknown files or a
@@ -117,8 +121,9 @@ shipping installer.** [The private build](../scripts/release/README.md#private-h
 pins one kit outside both app trees: worker Node, a self-contained
 [offline owner](../src/main/desktop-update-brew-supervisor.ts) and a
 [native companion](../native/irodori-update-helper/README.md#apple-silicon-companion).
-The editor never evaluates the cask. The detached owner is the only caller
-of Homebrew; the companion never runs Homebrew. No service is installed.
+The editor never evaluates the cask. After separate first-time setup the detached
+owner is the only caller of Homebrew; the companion never runs Homebrew. No
+service is installed.
 
 1. Before shutdown, verify the private kit, signed offer, enrollment, cached
    ZIP and runtime. Acquire the profile lock and native lease. Subscribe to
@@ -130,6 +135,8 @@ of Homebrew; the companion never runs Homebrew. No service is installed.
    and recheck authorization before the one scoped upgrade. A successful
    command is not proof of installation. Reauthenticate the installed pair,
    ZIP, consented transition, revision and compatible admission protocol.
+   For shared candidates the pinned worker also checks the signed installed
+   inventory and quarantine on all non-links before launch and data admission.
 3. Record `Launching` before requesting the exact URL through `NSWorkspace`,
    with running-app substitution disabled. The new editor blocks before
    settings and library open. Check the launched process and the native
@@ -260,6 +267,10 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   record, then installed the staged cask in a private prefix from the verified
   local cache. The 16,625-entry signed inventory matched before and after the
   install. No packaged editor launch, real profile, live tap or HTTPS upgrade.
+- [Setup and refresh #258](../scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-and-refresh-rehearsal)
+  exercised first install and a local cask upgrade with two full-size ZIPs.
+  A separate registered fixture exercised signed discovery through automatic
+  tap publication. The Setup confirmation and editor launch remain unattended.
 
 [Cleanup #240](https://github.com/VaclavKlima/Irodori/issues/240) retired the
 direct adapter and account-specific handoff tools. The pre-cleanup worktree
@@ -268,10 +279,9 @@ is preserved in the original local clone on `archive/desktop-update-research-240
 do not merge it into the release branch or publish its trial builds.
 
 **Next gate:** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224#issuecomment-7875873859)
-needs a reviewed installer and supervisor provisioning, independent publisher
-and Homebrew runtime trust, a safe way to refresh the authenticated tap,
-protected extraction and installed inventory checks in the actual transaction,
-verified enrollment with a real cask, newer authenticated releases and two
+needs independent publisher and Homebrew runtime trust, attended installer
+and supervisor provisioning, verified enrollment and refresh with a real cask,
+newer authenticated releases and two
 attended HTTPS upgrades. Verify OS prompts, quarantine, concurrent launches,
 post-migration safety, recovery and retained bytes on real packages. Existing
 ZIPs alone do not establish any of these.

@@ -130,7 +130,13 @@ export async function admitManagedUpdate() {
   const verify = () => verifySupervisor(root, pins)
   await verify()
   const healthy = await admitBrewEditor(root, app.getVersion())
-  return new BrewInstaller(enrollment, new DetachedBrewOwner(root, verify), localRequest(), healthy)
+  return new BrewInstaller(
+    enrollment,
+    new DetachedBrewOwner(root, verify),
+    localRequest(),
+    healthy,
+    __IRODORI_PRIVATE_BREW_SHARED__ ? pins : undefined,
+  )
 }
 
 export function appUpdates(changed: (view: UpdateView) => void, installer?: BrewInstaller) {

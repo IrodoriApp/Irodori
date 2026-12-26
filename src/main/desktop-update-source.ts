@@ -2,6 +2,7 @@ import { createPublicKey } from 'node:crypto'
 import { maxDesktopFeedBytes } from './desktop-releases.ts'
 
 export const desktopFeedEndpoint = 'https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed'
+export const brewFeedName = 'homebrew-v1.json'
 
 /** Reviewed, public build input. No URL or trust configuration is read from the profile. */
 export interface DesktopUpdateConfig {
@@ -43,9 +44,20 @@ export function desktopUpdateSource(config: DesktopUpdateConfig) {
   return { minimumRevision, keys, installation }
 }
 
-export async function fetchDesktopFeed(signal: AbortSignal, request = fetch) {
+export function fetchDesktopFeed(signal: AbortSignal, request = fetch) {
+  return fetchMetadata(desktopFeedEndpoint, signal, request)
+}
+
+// One common response for all registered Macs. Never send the installed
+// version, identifiers, or profile contents to the service.
+export function fetchBrewFeed(signal: AbortSignal, request = fetch) {
+  return fetchMetadata(new URL(brewFeedName, desktopFeedEndpoint).href, signal, request)
+}
+
+async function fetchMetadata(endpoint: string, signal: AbortSignal, request: typeof fetch) {
+  signal.throwIfAborted()
   // Node's fetch, independent of Electron's browsing session, cookies and sign-in.
-  const response = await request(desktopFeedEndpoint, {
+  const response = await request(endpoint, {
     signal,
     redirect: 'error',
     credentials: 'omit',
@@ -61,6 +73,7 @@ export async function fetchDesktopFeed(signal: AbortSignal, request = fetch) {
       !reader ||
       response.status !== 200 ||
       response.redirected ||
+      response.headers.has('content-range') ||
       (encoding && encoding !== 'identity') ||
       (length !== null && (!/^\d+$/.test(length) || Number(length) > maxDesktopFeedBytes))
     )
@@ -68,6 +81,7 @@ export async function fetchDesktopFeed(signal: AbortSignal, request = fetch) {
     const bytes = Buffer.alloc(maxDesktopFeedBytes)
     let offset = 0
     for (;;) {
+      signal.throwIfAborted()
       const { done, value } = await reader.read()
       if (done) break
       if (offset + value.length > bytes.length)

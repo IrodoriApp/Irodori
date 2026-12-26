@@ -66,9 +66,12 @@ requires readable `/proc/self/maps`, providers under `/usr/lib64` or `/lib64` an
 a kernel number or tested distro version never supplies an ABI floor. Measure
 the actual package requirements separately as described in the release contract.
 
-Checks fetch only `https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed`
+Manual-install checks fetch only `https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed`
 without redirects, cookies or personalization (ordinary network addressing still
-applies). The total timeout is 15 seconds and the body cap is 256 KiB. Verification
+applies). Only a registered private shared Mac candidate with an eligible offer
+also checks [signed Homebrew evidence](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
+at `updates/homebrew-v1.json` on the same origin. The total check timeout is
+15 seconds and the body cap is 256 KiB per response. Feed signature verification
 precedes parsing. `desktop-updates.json` in Electron user data is a bounded local
 record of preference, skip, last check attempt, highest authenticated revision,
 SHA-256 and expiry, plus successful launch and notes range. Unreadable state

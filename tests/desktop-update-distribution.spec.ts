@@ -16,9 +16,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { desktopHistory } from '../scripts/release/desktop-highlights'
-import { inspectFirstInstall } from '../scripts/release/mac-brew-first-install'
+import { existingVersion, inspectFirstInstall } from '../scripts/release/mac-brew-first-install'
+import { requestSetupApproval, setupCatalog } from '../scripts/release/mac-brew-setup'
 import { manualBrewCandidate } from '../src/main/desktop-update-brew'
+import { verifyBrewRefresh } from '../src/main/desktop-update-brew-feed'
 import { trialVersions } from '../src/main/desktop-update-brew-layout'
 import {
   brewIdentity,
@@ -46,6 +49,58 @@ test('real enrollment excludes the manual releases and the offline trial channel
   for (const v of ['0.3.11', '0.3.13', '0.3.14', ...trialVersions])
     expect(eligibleBrewVersion(v)).toBe(false)
   expect(eligibleBrewVersion(version)).toBe(true)
+})
+
+test('setup requires a complete response for the current review, with every warning visible', async () => {
+  const home = join(root, 'home')
+  const prefix = join(root, 'prefix')
+  for (const dirName of ['Library/Taps', 'Caskroom']) dir(join(prefix, dirName))
+  dir(join(home, 'Library/Application Support'))
+  const listing = { ...feed(), builds: [target], history }
+  const plan = await inspectFirstInstall(
+    home,
+    prefix,
+    '27.0',
+    listing,
+    target,
+    sha(signed(listing)),
+    '0.3.8',
+  )
+  const request = () => {
+    const input = new PassThrough()
+    const output = new PassThrough()
+    const approved = requestSetupApproval(plan, input, output)
+    const prompt = JSON.parse(output.read().toString())
+    expect(prompt).toMatchObject({
+      version,
+      current: '0.3.8',
+      cask: plan.cask,
+      destination: plan.destination,
+      notice: listing.notice,
+      warnings: plan.changes.flatMap((note) =>
+        note.migrationWarning ? [note.migrationWarning] : [],
+      ),
+    })
+    expect(prompt.warnings).toHaveLength(1)
+    return { input, approved, answer: `install ${prompt.challenge}` }
+  }
+  const first = request()
+  first.input.end()
+  expect(await first.approved).toBe(false)
+  for (const value of ['install\n', 'cancel\n', first.answer + '\n']) {
+    const { input, approved } = request()
+    input.end(value)
+    expect(await approved).toBe(false)
+  }
+  const partial = request()
+  partial.input.end(partial.answer)
+  expect(await partial.approved).toBe(false)
+  const current = request()
+  current.input.write(current.answer)
+  current.input.end('\n')
+  expect(await current.approved).toBe(true)
+  expect(readdirSync(join(home, 'Library/Application Support'))).toEqual([])
+  await expect(setupCatalog(root, prefix, '28.0')).rejects.toThrow(/no reviewed/)
 })
 
 test('the manual path cannot bypass a supervisor or an interrupted transaction', async () => {
@@ -88,6 +143,7 @@ test('first-install planning is read-only and respects version, OS, migration, c
   const digest = sha(signed(listing))
   const inspect = (current = '0.3.14', os = '26.0') =>
     inspectFirstInstall(home, prefix, os, listing, target, digest, current)
+  expect(await existingVersion(home)).toBe('new')
   const plan = await inspect('new')
   expect(plan.cask).toBe('vaclavklima/irodori/irodori')
   expect(plan.tap).toBe(join(prefix, tapDirectory))
@@ -99,6 +155,7 @@ test('first-install planning is read-only and respects version, OS, migration, c
   await expect(inspect('0.2.0')).rejects.toThrow(/forward/)
   expect(existsSync(profile)).toBe(false)
   dir(profile)
+  await expect(existingVersion(home)).rejects.toThrow(/Cannot identify/)
   await expect(inspect('new')).rejects.toThrow(/existing installation/)
   for (const path of [
     plan.tap,
@@ -115,6 +172,7 @@ test('first-install planning is read-only and respects version, OS, migration, c
   }
   const store = new DesktopUpdateStore(profile)
   await store.save({ lastLaunch: '0.3.8' })
+  expect(await existingVersion(home)).toBe('0.3.8')
   expect((await inspect('0.3.14')).changes[0].migrationWarning).toContain('Before upgrading')
   const narrow = { ...target, upgradeFrom: '0.3.14' }
   await expect(
@@ -272,6 +330,7 @@ test.describe('offline Apple Silicon distribution', () => {
       'first-install/first-install.signed',
       'pages/index.html',
       'pages/updates/desktop-v1.signed',
+      'pages/updates/homebrew-v1.json',
       'first-install/supervisor/owner.mjs',
       'first-install/supervisor/offline.curlrc',
     ]) {
@@ -313,6 +372,27 @@ test.describe('offline Apple Silicon distribution', () => {
     expect(readFileSync(join(f.staged, 'homebrew-irodori', pair))).toEqual(
       readFileSync(join(f.tap, pair)),
     )
+    const { revision, issuedAt, expiresAt } = f.listing
+    const discovery = {
+      installed: prior,
+      revision,
+      issuedAt,
+      expiresAt,
+      digest: sha(readFileSync(f.feedPath)),
+    }
+    const wire = readFileSync(join(f.staged, 'pages/updates/homebrew-v1.json'))
+    const { hashes } = JSON.parse(readFileSync(join(f.trust, 'pins.json'), 'utf8'))
+    const verify = (data = wire, pins = hashes, patch = {}) =>
+      verifyBrewRefresh(data, f.listing.builds[0], { ...discovery, ...patch }, from, key, pins)
+    expect(verify().target.cask).toBe(readFileSync(f.cask, 'utf8'))
+    expect(() => verify(wire, { ...hashes, node: 'ff'.repeat(32) })).toThrow()
+    expect(() => verify(wire, hashes, { revision: revision + 1 })).toThrow()
+    expect(() => verify(wire, hashes, { digest: 'ff'.repeat(32) })).toThrow()
+    for (const field of ['proof', 'identity', 'upgrades', 'extra']) {
+      const changed = JSON.parse(wire.toString())
+      changed[field] = field === 'upgrades' ? {} : Buffer.alloc(80).toString('base64')
+      expect(() => verify(Buffer.from(JSON.stringify(changed)))).toThrow()
+    }
     writeFileSync(f.feedPath, signed({ ...f.listing, revision: f.listing.revision + 1 }))
     expect(f.review).toThrow(/stale upgrade authorization/)
   })

@@ -22,7 +22,7 @@ import {
 import { brewApp, brewAppDirectory, brewTap, brewToken } from './desktop-update-brew-proof'
 import { brewArchiveName } from './desktop-update-download'
 import { restartLifetime, type Discovery } from './desktop-update-install'
-import { DesktopUpdateStore } from './desktop-update-store'
+import { checkBrewRevision } from './desktop-update-store'
 import { settingsFiles } from './resource-settings'
 
 // The supervising process, not the editor, owns exit observation, its verified
@@ -41,7 +41,7 @@ export interface BrewSupervisor {
     signal: AbortSignal,
   ): Promise<() => Promise<void>>
   /** Verify the platform-specific installed bundle, not just the ZIP. */
-  verifyBundle(bundle: string): Promise<void>
+  verifyBundle(bundle: string, build: BrewPackage['build'], discovery: Discovery): Promise<void>
   /** Resolve only after subscribing to this process, before any save.
    * Reject on timeout, lost identity, EOF or cancellation. */
   observeExit(
@@ -68,17 +68,7 @@ function requireMatch(value: unknown): asserts value {
   if (!value) throw new Error('Homebrew installation evidence changed.')
 }
 
-export async function checkBrewRevision(profile: string, discovery: Discovery) {
-  const state = new DesktopUpdateStore(profile)
-  await state.open()
-  const { trusted, lastLaunch } = state.current
-  requireMatch(
-    lastLaunch === discovery.installed &&
-      trusted?.revision === discovery.revision &&
-      trusted.digest === discovery.digest &&
-      trusted.expiresAt === discovery.expiresAt,
-  )
-}
+export { checkBrewRevision }
 
 /** A watcher receives only an attempt-specific drain receipt, never a command.
  * The owner must outlive the editor; do not await editor exit inside drained(). */
@@ -260,7 +250,11 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
             installed.release.cdhash === candidate.cdhash &&
               installed.release.cask === candidate.cask,
           )
-          await this.supervisor.verifyBundle(join(candidate.appDirectory, brewApp))
+          await this.supervisor.verifyBundle(
+            join(candidate.appDirectory, brewApp),
+            candidate.build,
+            candidate.discovery,
+          )
           await owned()
           await this.supervisor.installed(candidate)
           await unlock()

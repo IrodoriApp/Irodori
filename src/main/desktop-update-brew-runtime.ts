@@ -5,11 +5,15 @@ import { lstat, mkdir, realpath } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { APP_NAME } from '../shared/app-identity'
-import { readBrewFile } from './desktop-update-brew'
-import { supervisorEnvironment, supervisorRoot } from './desktop-update-brew-channel'
-import { brewCache, privateDirectory } from './desktop-update-brew-installer'
-import { brewTap, brewToken } from './desktop-update-brew-proof'
+import { APP_NAME } from '../shared/app-identity.ts'
+import {
+  brewCache,
+  privateDirectory,
+  readBrewFile,
+  supervisorEnvironment,
+  supervisorRoot,
+} from './desktop-update-brew-files.ts'
+import { brewTap, brewToken } from './desktop-update-brew-proof.ts'
 import {
   brewCommit,
   brewVersion,
@@ -17,7 +21,7 @@ import {
   offlineCurl,
   rubyExecutableHash,
   rubyVersion,
-} from './desktop-update-brew-runtime-pins'
+} from './desktop-update-brew-runtime-pins.ts'
 
 const run = promisify(execFile)
 const item = `${brewTap}/${brewToken}`

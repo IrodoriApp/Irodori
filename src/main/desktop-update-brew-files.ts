@@ -18,6 +18,11 @@ export function brewFileIdentity(info: BigIntStats) {
   return `${info.dev}:${info.ino}:${info.birthtimeNs}`
 }
 
+export const brewLock = (profile: string) => join(profile, 'homebrew-install.lock')
+export const brewCache = (profile: string) => join(profile, 'homebrew-cache')
+export const supervisorRoot = (profile: string) => join(profile, 'homebrew-supervisor')
+export const supervisorEnvironment = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }
+
 export async function privateDirectory(path: string) {
   const info = await lstat(path, { bigint: true })
   requireMatch(

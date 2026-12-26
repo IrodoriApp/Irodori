@@ -1,14 +1,16 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
-import { readBrewFile, verifySupervisor } from './desktop-update-brew-files'
+import {
+  readBrewFile,
+  supervisorEnvironment,
+  supervisorRoot,
+  verifySupervisor,
+} from './desktop-update-brew-files'
 import { brewTrial } from './desktop-update-brew-layout'
 import type { BrewInstallationOwner, BrewPackage } from './desktop-update-brew-installer'
 
-export const supervisorRoot = (profile: string) => join(profile, 'homebrew-supervisor')
-export const supervisorEnvironment = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }
-
-export { verifySupervisor }
+export { supervisorRoot, supervisorEnvironment, verifySupervisor }
 export type { SupervisorPins } from './desktop-update-brew-proof'
 
 // Call only after strict verification of the signed bundle. This is a
@@ -27,6 +29,7 @@ export async function verifyAdmissionProtocol(root: string, bundle: string, key:
   )
     throw Error('The installed editor does not support this supervisor.')
   await verifySupervisor(root, admission.hashes)
+  return admission
 }
 
 // Each pipe belongs to one operation. Unknown messages, partial frames and

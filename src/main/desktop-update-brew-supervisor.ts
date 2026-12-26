@@ -77,7 +77,7 @@ export async function superviseBrew(runtime: Runtime, operation: 'editor' | 'rec
       const archive = join(brewCache(profile), 'downloads', brewArchiveName(build))
       check(brewFileIdentity(await verifyDesktopArchive(archive, build)) === plan.archiveId)
       await brewQuarantine(archive)
-      await runtime.verifyBundle(bundle)
+      await runtime.verifyBundle(bundle, build, discovery)
       native.send('verified')
       reply = await native.read()
       if (reply.event === 'hello') {
@@ -92,7 +92,7 @@ export async function superviseBrew(runtime: Runtime, operation: 'editor' | 'rec
           Number(reply.pid),
         )
         check(running.release.cdhash === cdhash)
-        await runtime.verifyBundle(bundle)
+        await runtime.verifyBundle(bundle, build, discovery)
         native.send('grant')
         reply = await native.read('finalize')
       }

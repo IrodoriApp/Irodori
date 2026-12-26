@@ -36,5 +36,5 @@ export interface VerifiedInstall {
 
 export interface UpdateInstaller {
   healthy?(): Promise<void>
-  inspect(build: DesktopBuild, discovery: Discovery): Promise<VerifiedInstall>
+  inspect(build: DesktopBuild, discovery: Discovery, signal: AbortSignal): Promise<VerifiedInstall>
 }

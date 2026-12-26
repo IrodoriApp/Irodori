@@ -13,6 +13,7 @@ import {
   type DesktopFeed,
 } from '../../src/main/desktop-releases.ts'
 import { readBrewFile } from '../../src/main/desktop-update-brew-files.ts'
+import { checkPrefix } from '../../src/main/desktop-update-brew.ts'
 import { brewLayout } from '../../src/main/desktop-update-brew-layout.ts'
 import {
   brewApp,
@@ -183,14 +184,18 @@ export async function firstInstallPreflight(
   build: DesktopBuild,
   digest: string,
   current: string,
+  { home, prefix } = brewLayout(),
 ) {
-  const { home, prefix } = brewLayout()
   assert(
-    process.getuid!() === process.geteuid!() &&
+    process.platform === 'darwin' &&
+      process.arch === 'arm64' &&
+      process.getuid!() > 0 &&
+      process.getuid!() === process.geteuid!() &&
       (await lstat('/dev/console')).uid === process.getuid!(),
   )
   assert.equal(system('/usr/sbin/spctl', '--status'), 'assessments enabled')
   assert(!(await exists('/etc/homebrew/brew.env')))
+  await checkPrefix(prefix)
   const space = await statfs(home)
   assert(space.bavail * space.bsize >= build.size + 6 * 1024 ** 3, 'Insufficient space.')
   const plan = await inspectFirstInstall(
@@ -216,4 +221,28 @@ export async function firstInstallPreflight(
     brewCommit,
   )
   return plan
+}
+
+export async function existingVersion(home: string) {
+  const manual = join(home, 'Applications', brewApp)
+  if (await exists(manual)) {
+    const info = join(manual, 'Contents/Info.plist')
+    assert.equal(await realpath(info), info)
+    return system(
+      '/usr/bin/plutil',
+      '-extract',
+      'CFBundleShortVersionString',
+      'raw',
+      '-o',
+      '-',
+      info,
+    )
+  }
+  const profile = join(home, 'Library/Application Support', APP_NAME)
+  if (!(await exists(profile))) return 'new'
+  assert.equal(await realpath(profile), profile)
+  const state = new DesktopUpdateStore(profile)
+  await state.open()
+  assert(state.current.lastLaunch, 'Cannot identify the previous version of this profile.')
+  return state.current.lastLaunch
 }

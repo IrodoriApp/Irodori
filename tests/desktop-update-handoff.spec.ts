@@ -18,6 +18,9 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { brewIdentity, brewUpgradePayload } from '../src/main/desktop-update-brew-proof'
+import { brewFeed } from '../src/main/desktop-update-brew-feed'
+import { brewRuntimePins } from '../src/main/desktop-update-brew-runtime-pins'
+import { brewFeedName, desktopFeedEndpoint } from '../src/main/desktop-update-source'
 import {
   BrewInstaller,
   brewQuarantine,
@@ -37,6 +40,7 @@ import type { UpdateAction, UpdateView } from '../src/shared/desktop-updates'
 import {
   der,
   dir,
+  key,
   privateKey,
   publicKey,
   seal,
@@ -72,6 +76,42 @@ function listing() {
   const { issuedAt, expiresAt, revision } = value
   const discovery = { installed: version, digest: sha(bytes), issuedAt, expiresAt, revision }
   return { bytes, discovery, value }
+}
+
+function refreshFixture(f: BrewFixture, discovery: ReturnType<typeof listing>['discovery']) {
+  const to = brewIdentity(next, target.sha256, 'ef'.repeat(20))
+  const data = brewUpgradePayload(discovery, target, f.source, to, Date.now())
+  const hashes = {
+    node: 'ab'.repeat(32),
+    'owner.mjs': 'cd'.repeat(32),
+    'irodori-brew': 'ef'.repeat(32),
+  }
+  const files = new Map([
+    [`Identities/${next}.signed`, seal(to.payload)],
+    ['Casks/irodori.rb', Buffer.from(to.cask)],
+    [`Upgrades/${version}-${next}.sig`, sign(null, data, privateKey)],
+  ])
+  const { revision, issuedAt, expiresAt, digest } = discovery
+  const proof = seal(
+    Buffer.from(
+      JSON.stringify({
+        schema: 'irodori-brew-first-install-v1',
+        tap: 'vaclavklima/irodori',
+        version: next,
+        discovery: { revision, issuedAt, expiresAt, digest },
+        config,
+        url: target.url,
+        sha256: target.sha256,
+        size: target.size,
+        cdhash: to.cdhash,
+        inventory: `9:${sha(zip)}`,
+        supervisor: { key, hashes },
+        runtime: brewRuntimePins,
+        files: Object.fromEntries([...files].map(([name, data]) => [name, sha(data)])),
+      }),
+    ),
+  )
+  return { to, hashes, wire: brewFeed(proof, next, files) }
 }
 
 test('the offline signer binds both identities, exact discovery bytes and the local ZIP', () => {
@@ -281,6 +321,124 @@ async function fixture(run: (f: BrewFixture, ctx: ReturnType<typeof prepare>) =>
 
 test.describe('registered Apple Silicon handoff', () => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64', 'Apple Silicon only.')
+
+  test('a registered check fetches only metadata; a consented verified ZIP advances the tap in place', async () => {
+    await fixture(async (f, t) => {
+      const { hashes, wire, to } = refreshFixture(f, t.discovery)
+      const id = lstatSync(f.tap).ino
+      // Start with just the first-install recipe, not a pre-positioned target.
+      f.publish(version)
+      unlinkSync(join(f.tap, `Identities/${next}.signed`))
+      unlinkSync(t.proof)
+      const requests: string[] = []
+      const metadata = new URL(brewFeedName, desktopFeedEndpoint).href
+      let response = wire
+      const installer = new BrewInstaller(
+        f.registration,
+        t.owner,
+        async (url, options) => {
+          requests.push(String(url))
+          expect(options?.credentials).toBe('omit')
+          if (url === metadata) {
+            expect(options?.redirect).toBe('error')
+            return new Response(response)
+          }
+          expect(url).toBe(target.url)
+          expect(readFileSync(f.recipe, 'utf8')).toBe(f.source.cask)
+          return new Response(zip, { headers: { 'Content-Length': String(zip.length) } })
+        },
+        undefined,
+        hashes,
+      )
+      const inspect = () => installer.inspect(target, t.discovery)
+      await expect(inspect()).rejects.toThrow()
+      expect(requests).toEqual([])
+      await t.enroll()
+      const registration = readFileSync(f.marker)
+      let view!: UpdateView
+      const app = new DesktopUpdates({
+        version,
+        profile: f.profile,
+        appPath: root,
+        config,
+        runtime: async () => mac,
+        installer,
+        request: async () => new Response(t.bytes),
+        changed: (next) => {
+          view = next
+        },
+        openExternal: async () => {
+          throw Error('Unexpected browser')
+        },
+      })
+      try {
+        await app.start()
+        await app.check()
+        expect(requests).toEqual([metadata])
+        expect(view.offer?.install?.phase).toBe('available')
+        expect(readFileSync(f.recipe, 'utf8')).toBe(f.source.cask)
+        expect(existsSync(t.cache)).toBe(false)
+        expect(t.events).toEqual([])
+        await app.act(view.offer!.id, 'download', {
+          idle: () => true,
+          retrySave: async () => false,
+          shutdown: async () => 'kept-open',
+        })
+        expect(requests).toEqual([metadata, target.url])
+        expect(view.offer?.install?.phase).toBe('ready')
+        expect(t.events).toEqual(['fetch'])
+        expect(lstatSync(f.tap).ino).toBe(id)
+        expect(readFileSync(f.recipe, 'utf8')).toBe(to.cask)
+        expect(readFileSync(f.marker)).toEqual(registration)
+        expect(await f.registration.registered()).toBe(true)
+        expect((await inspect()).ready).toBe(true)
+        response = Buffer.from('not a signed refresh')
+        await app.check()
+        expect(view.offer?.install).toBeUndefined()
+        expect(t.events).toEqual(['fetch'])
+      } finally {
+        await app.stop()
+      }
+    })
+  })
+
+  test('refresh cannot cross a changed marker, revision, lock, bad ZIP or replaced tap', async () => {
+    await fixture(async (f, t) => {
+      const { wire, hashes } = refreshFixture(f, t.discovery)
+      f.publish(version)
+      unlinkSync(join(f.tap, `Identities/${next}.signed`))
+      unlinkSync(t.proof)
+      await t.enroll()
+      const request: typeof fetch = async (url) =>
+        url === target.url
+          ? new Response(Buffer.alloc(zip.length), {
+              headers: { 'content-length': String(zip.length) },
+            })
+          : new Response(wire)
+      const installer = new BrewInstaller(f.registration, t.owner, request, undefined, hashes)
+      const offer = await installer.inspect(target, t.discovery)
+      const cancel = new AbortController()
+      const download = () => offer.download(cancel.signal, () => {})
+      await expect(download()).rejects.toThrow(/digest mismatch/)
+      writeFileSync(t.lock, 'different transaction')
+      await expect(download()).rejects.toThrow()
+      expect(readFileSync(t.lock, 'utf8')).toBe('different transaction')
+      unlinkSync(t.lock)
+      await t.trust({ ...t.discovery, revision: t.discovery.revision + 1 })
+      await expect(download()).rejects.toThrow()
+      await t.trust()
+      await t.enroll() // Forget, then register afresh. Consent cannot cross the new marker.
+      await t.enroll()
+      await expect(download()).rejects.toThrow()
+      expect(readFileSync(f.recipe, 'utf8')).toBe(f.source.cask)
+      expect(readdirSync(join(f.tap, 'Upgrades'))).toEqual([])
+      const fresh = await installer.inspect(target, t.discovery)
+      renameSync(f.tap, join(root, 'saved-tap'))
+      symlinkSync(join(root, 'saved-tap'), f.tap)
+      await expect(fresh.download(cancel.signal, () => {})).rejects.toThrow()
+      expect(t.events).toEqual([])
+    })
+  })
 
   test('a valid listing and even a registered recipe do not alone enable a transfer', async () => {
     await fixture(async (f, t) => {

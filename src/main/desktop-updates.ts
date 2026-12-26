@@ -330,7 +330,7 @@ export class DesktopUpdates {
         // must match these exact bytes, including skipped migration warnings.
         const { revision, issuedAt, expiresAt } = feed
         install = await this.options.installer
-          .inspect(build, { installed, digest, revision, issuedAt, expiresAt })
+          .inspect(build, { installed, digest, revision, issuedAt, expiresAt }, signal)
           .catch(() => undefined)
         signal.throwIfAborted()
         if (this.stopped) return

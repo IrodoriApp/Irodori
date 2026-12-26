@@ -1,7 +1,8 @@
 # Mac distribution preparation
 
-**Private, local review only.** [#257](https://github.com/VaclavKlima/Irodori/issues/257)
-does not enable distribution. The existing [manual ZIP](../../docs/install.md#macos-download)
+**Private, local review only.** [Staging #257](https://github.com/VaclavKlima/Irodori/issues/257)
+and [setup and refresh #258](https://github.com/VaclavKlima/Irodori/issues/258)
+do not enable distribution. The existing [manual ZIP](../../docs/install.md#macos-download)
 and Linux download are unchanged. Mac releases through 0.3.14 cannot enroll.
 Do not rebuild a public tag for deployment, publish these candidates, or add
 a live tap. The [offline trial](MACOS-BREW-TRIAL.md) is a different channel.
@@ -13,7 +14,7 @@ release, not the tap, Pages or supervisor.
 
 | Output              | Contents                                                                                                                                                                                      |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pages/`            | Exact signed manual v1 feed at `updates/desktop-v1.signed` and the [project site](README.md#github-distribution) files                                                                        |
+| `pages/`            | Signed manual v1 feed at `updates/desktop-v1.signed`, matching signed Mac evidence in `updates/homebrew-v1.json` and the [project site](README.md#github-distribution) files                  |
 | `homebrew-irodori/` | Proposed `VaclavKlima/homebrew-irodori` tree: one `Casks/irodori.rb`, retained signed identities, explicitly signed forward transitions if any, Git byte-preservation rules                   |
 | `first-install/`    | Independent `first-install.signed` and the external, pinned `supervisor/` kit. No trust file, registration, installation or activation. Keep private pending distribution and license review. |
 
@@ -94,6 +95,7 @@ INPUT="$WORK/input"
 python3.12 -B scripts/release/mac-brew-candidate.py "$WORK/build/Irodori-darwin-arm64" \
   "$WORK/cache" "$INPUT" "$TRUST/desktop.json" "$TRUST/pins.json"
 cp -R "$WORK/kit" "$INPUT/kit"
+chmod 700 "$INPUT/kit"
 ```
 
 The [private wrapper](mac-brew-candidate.py) shares the ordinary package
@@ -186,6 +188,93 @@ destination. A refusal leaves the ZIP copy, settings and Homebrew untouched.
 Never use a blind `brew tap`, `brew install`, `curl | sh` or a tap-wide trust
 decision to bootstrap an installation.
 
+## Private Setup app
+
+The [packager](mac-brew-setup-package.ts) builds a **separate, offline**
+`Irodori Setup.app`. It does not install or open it. Build on the target
+macOS major version with Swift and the pinned Homebrew installation.
+In addition to the signed stage, supply the original Homebrew **signed**
+catalog for this OS in `INPUT`, not a parsed cache or payload sidecar.
+Use `arm64_tahoe` for 26 or `arm64_golden_gate` for 27. Use an empty
+destination. For example, on macOS 27:
+
+```sh
+catalog=packages.arm64_golden_gate.jws.json
+test ! -e "$INPUT/$catalog" &&
+  curl -q --fail --proto '=https' --max-time 90 --max-filesize 40000000 --compressed \
+    "https://formulae.brew.sh/api/internal/$catalog" -o "$INPUT/$catalog"
+node scripts/release/mac-brew-setup-package.ts \
+  "$TRUST" "$INPUT" "$VERSION" "$OUT" "$REVIEW_SHA256" "$WORK/setup"
+```
+
+The builder copies only named public trust files, verified stage files,
+the exact Mac ZIP, catalog, independently built verifier and runtime, app
+icon and notices. It embeds the approved review digest, ad-hoc signs Setup,
+archives it, then verifies the extracted seal and embedded distribution.
+The [installer](mac-brew-setup.ts) verifies the Homebrew JWS against the
+pinned `homebrew-1` key, OS tag and a seven-day age limit. The earlier of
+catalog or feed expiry limits setup. A refresh of either requires rebuilding
+and rechecking the installer. This is **not Apple notarization**. Never
+distribute the build tree. The verifier and final installer ZIP digest need
+independent trust, not a checksum from the same untrusted download.
+
+### Recipient workflow for an approved private trial
+
+1. Use only a designated Apple Silicon test account with local APFS, the
+   reviewed `/opt/homebrew` 7.0.18 checkout, portable Ruby 4.0.10, Apple
+   command-line tools (including `/usr/bin/python3`), Gatekeeper and enough
+   space for setup, the ZIP and a 6 GiB reserve. No external Node or
+   Terminal commands are needed by the recipient. Setup will **not**
+   install Homebrew or request administrator access. Don't use a normal
+   account for synthetic releases.
+2. Verify the installer independently, back up shared folders and quit
+   Irodori everywhere. Open **Irodori Setup** and review the current and
+   offered versions, location, cask and warnings. Setup checks the normal
+   `~/Applications/Irodori.app` and last successful profile launch; if it
+   cannot establish a supported starting version, stop. Check any other
+   manual copies separately. **Cancel** is the default. Only **Install**
+   answers this review. A closed pipe, stale or partial response is not consent.
+3. Setup repeats verification, takes the installation lock, creates only
+   fresh managed locations and a local tap without a remote. The only trust
+   entry is `vaclavklima/irodori/irodori` in the supervisor's private XDG
+   configuration. It checks the recipe and cache before invoking Homebrew
+   with auto-update and network transports disabled, keeping Homebrew's own
+   extraction sandbox. It verifies the receipt, strict seal, supervisor
+   admission, quarantine and signed inventory before retiring the setup ZIP
+   from its private cache. It never writes the enrollment or launch marker.
+   The manual copy is not moved, adopted or replaced.
+4. On success, open **only** `~/Applications/Irodori (Homebrew)/Irodori.app`
+   and respect macOS approval. Use **Irodori → Homebrew registration… →
+   Register this copy** separately. If setup stops after acquiring the lock,
+   keep the lock, tap, profile, cache and receipt for review. Do not retry
+   blindly, remove the lock or launch a partially installed app.
+
+## Authenticated tap refresh
+
+For each new signed discovery revision stage both Pages files together.
+Only the **registered shared build**, after selecting a compatible,
+non-skipped offer, requests the second file. The endpoint is fixed and
+identical across versions. It is not a Git pull, `brew update` or a request
+for an archive. The bounded JSON is only a container: the [verifier](../../src/main/desktop-update-brew-feed.ts)
+checks the independent signed review, target identity, exact discovery
+digest and lifetime, supervisor and runtime pins, file hashes and detached
+authorization from the installed identity. No stale recipe fallback for a
+failed refresh. A valid discovery alone can still show manual instructions.
+
+Only after a user action and ZIP verification does the editor recheck
+registration, saved revision and tap identity, acquire the installation
+lock, store the immutable identity and digest-named evidence, then atomically
+rename the reconstructed cask into place. It never replaces the registered
+directory, accepts arbitrary Ruby or invokes Git. The local Git HEAD stays
+at the setup snapshot; the working recipe advances independently. Homebrew
+may warn that this local tap has no `origin`. Do not add a remote, reset
+the tap, run a separate upgrade or modify its working files. Canceling a
+download after publication can leave verified metadata, not permission to
+install. The offline owner rechecks evidence and the signed installed
+inventory before relaunch and admission. No pending download implies restart.
+
+## Public release gates
+
 **Stop here.** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224)
 still requires the following before a public rollout:
 
@@ -193,16 +282,12 @@ still requires the following before a public rollout:
    verifier. Review supervisor redistribution, the complete Homebrew/Ruby
    runtime and private API catalog. A commit and two executable hashes alone
    do not authenticate the entire execution environment.
-2. With explicit operator consent, provision only the reviewed kit and exact
-   `vaclavklima/irodori/irodori` cask in fresh locations. The installer must
-   revalidate all inputs at use, preserve quarantine, isolate Homebrew's cache
-   and trust, retain its extraction sandbox and stop on conflicts. Verify the
-   receipt, seal, supervisor admission and signed installed inventory before
-   opening the exact copy. Never adopt or overwrite a manual copy or profile.
-3. Keep macOS approval and [Register this copy](../../docs/desktop-update-research.md#homebrew-enrollment)
-   separate. Qualify an authenticated tap refresh without executing unverified
-   Ruby, replacing the registered tap directory, or relying on a user to run
-   `brew update`. The offline owner deliberately disables Homebrew auto-update.
+2. Qualify the actual downloaded Setup app, native confirmation, cancellation,
+   OS approval and [registration](../../docs/desktop-update-research.md#homebrew-enrollment)
+   with a designated operator. Verify the published digest, permissions,
+   migration warnings, conflict handling and profile preservation.
+3. Qualify the two-file HTTPS service, runtime and catalog changes, concurrent
+   Homebrew activity and recovery from an interrupted setup or tap refresh.
 4. Test two actual forward HTTPS upgrades, restart and health, What's New,
    migration, interruption, recovery and bounded cleanup. No silent install
    on quit. No release, live service or launch is authorized by staging.
@@ -243,3 +328,33 @@ trial transport or supervisor. The wrapper rejected the shared candidate.
   RAW, restored edits and both releases’ notes. After tightening profile
   migration and curl checks, all six distribution cases, typecheck, focused
   lint, formatting and verification of the full staged ZIP passed again.
+
+### Private setup and refresh rehearsal
+
+Same Mac, no public deployment. Two synthetic editor builds `0.258.1` and
+`0.258.2` used disposable in-memory keys and revisions 28 and 29. Both
+passed the private wrapper; the public wrapper refused both. A first
+rehearsal copy with a 0755 kit was rejected; restoring 0700 passed review.
+
+- The real setup operation with extracted media and a harness confirmation
+  installed the first 821,361,903-byte ZIP in a fresh private home and prefix.
+  Review took 2.501 s and the confirmed operation 22.746 s, including the
+  second review, receipt, admission, seal, quarantine and signed 16,625-entry
+  inventory. Cancel left the destinations empty; a repeated install was
+  refused. No editor launch, registration or change to the host Homebrew.
+- The signed 3,465-byte refresh authorized the 821,361,908-byte second ZIP.
+  A local disk harness supplied the response streams and wrote the verified
+  tap contents without a Git update. Real pinned Homebrew used the cache
+  (`fetch` 0.939 s, `upgrade` 16.288 s). The directory identity remained
+  stable and the new receipt, seal, quarantine, admission and 16,625-entry
+  inventory matched. These are command timings, not click-to-ready timings.
+- The [13-target background selection](../../docs/testing.md#homebrew-distribution-staging)
+  passed all seven stages, including actual automatic refresh on a signed
+  non-GUI fixture with simulated Homebrew and two hidden editor restarts
+  with simulated installation. 1,299 passed, 0 failed in 159.41 s; exit 2
+  for 36 Linux-only RAW skips. After tightening the setup reply and profile
+  recheck, all seven distribution cases passed, the 900,953,932-byte Setup
+  ZIP passed extraction and verification, and cancel and changed-profile
+  refusal preserved an isolated 0.3.14 manual copy and opt-out.
+  No foreground Setup UI, LaunchServices, real account or HTTPS upgrade
+  was exercised. The private releases are not for use or publication.
