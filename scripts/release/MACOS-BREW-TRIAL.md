@@ -109,7 +109,9 @@ Rebuild normally before using
    and idle. Record click-to-ready time, any prompts, executable path, version,
    automatic reopening, restored RAW selection, SDR, edits, checkpoint and
    Undo/Redo availability. Confirm **What’s new** opens once and stays open
-   across an app switch. Dismiss it deliberately. Do not change edits.
+   across an app switch. Dismiss it deliberately. Do not edit or invoke
+   Undo or Redo before `trial report`. Each action advances the saved
+   revision even if the pair returns to the same settings.
 6. After the first successful relaunch, while 0.251.2 is still open, run
    `trial next`. This **read-only** check verifies health, registration,
    receipt, the installed inventory, the automatically published refresh
@@ -151,9 +153,54 @@ supervisor or Homebrew metadata endpoint.
 The [16-target background selection](../../docs/testing.md#homebrew-supervisor)
 passed all ten stages in 165.74 s, with 1,311 tests passed, zero failures
 and 36 Linux-only `native-raw-executable` skips (exit 2). The hidden editor
-restarts use a simulated installer. This preparation does **not** establish
-native Setup behavior, OS prompts, receipt, enrollment, or actual relaunch
-for this kit. Those need the [attended steps](#operator-handoff--only-after-separate-approval).
+restarts use a simulated installer. The following session tested the actual
+installer and relaunches separately.
+
+## Attended native Setup and automatic refresh — December 26, 2026
+
+[Trial #259](https://github.com/VaclavKlima/Irodori/issues/259) used the
+`cb0fea1` kit in a Standard account on an Apple M4 Pro, macOS 27.2.1
+(26B131), APFS, with Gatekeeper enabled and private Homebrew 7.0.18.
+Unlike the earlier command-line trial below, Setup installed the first
+editor and the registered editor refreshed its own cask both times.
+
+**Operator observations.** The operator reviewed the destination, canceled
+Setup, reopened it and chose Install. Gatekeeper required approval on the
+first launch of 0.251.1. The operator registered that copy separately.
+Both **Update & restart** actions (0.251.1 → 0.251.2 → 0.251.3) reopened
+Irodori with the photo and edits restored, without another security prompt
+or manual launch. What’s New opened on both updates and stayed open across
+an app switch on 0.251.3. The final check offered no newer version.
+Click-to-ready times were not recorded.
+
+**Independent checks.**
+
+- `trial before-install` passed after Cancel. `trial installed` verified
+  0.251.1 before any launch or registration. An ordinary quit with an
+  update available left 0.251.1 installed. `trial baseline` then captured
+  the closed workspace with explicit SDR.
+- Both new processes ran from the expected path with the expected code
+  identity. All three seals, receipts, 16,625-entry inventories and
+  quarantine checks passed. Both refresh files matched the signed local
+  inputs. The tap stayed at its initial Git commit while the working
+  recipe advanced. Registration and launch state advanced; no pending
+  download, backup, journal or install lock remained.
+- **`trial report` failed only on `historyHash`.** The operator confirmed
+  using Undo and Redo once each after the baseline. The RAW revision went
+  from 3 to 5. A read-only comparison reproduced the exact baseline hash
+  by changing only that counter in memory. Neither the saved data nor
+  the baseline was rewritten. Both originals matched the fixtures byte
+  for byte. The `Before` checkpoint, SDR and sole selection `sony-zv1.ARW`
+  matched. The RAW cursor remained at index 1 of three snapshots (Exposure
+  +0.50, Contrast 0, Redo +20). SQLite `quick_check` returned `ok` for
+  both catalog 34 and folder settings 22.
+
+After review, the disposable tree (5,007,932 KiB) and the single handoff
+tar (2,737,224 KiB) were removed. Free space increased by 4.79 GiB and
+2.67 GiB respectively. No cask or tap was added to the host Homebrew.
+These **local** transfers used disposable keys and unchanged storage
+formats. [Public distribution, migration and recovery](MACOS-BREW-DISTRIBUTION.md#public-release-gates)
+remain unqualified.
 
 ## Disk rehearsal — December 20, 2026
 

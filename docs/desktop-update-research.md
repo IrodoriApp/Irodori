@@ -270,7 +270,15 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
 - [Setup and refresh #258](../scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-and-refresh-rehearsal)
   exercised first install and a local cask upgrade with two full-size ZIPs.
   A separate registered fixture exercised signed discovery through automatic
-  tap publication. The Setup confirmation and editor launch remain unattended.
+  tap publication. This rehearsal did not exercise the native confirmation.
+- [Attended native Setup and automatic refresh #259](../scripts/release/MACOS-BREW-TRIAL.md#attended-native-setup-and-automatic-refresh--december-26-2026)
+  verified Cancel, Install and separate registration in a Standard account.
+  After initial Gatekeeper approval, both **local** updates refreshed the cask
+  and reopened the editor without manual intervention or another prompt.
+  What’s New stayed open across an app switch on the final version. The
+  strict report flagged a history hash change: the operator used Undo and
+  Redo. Only the RAW revision counter differed; the saved edits, snapshots,
+  checkpoint, workspace, SDR and originals matched.
 
 [Cleanup #240](https://github.com/VaclavKlima/Irodori/issues/240) retired the
 direct adapter and account-specific handoff tools. The pre-cleanup worktree
@@ -278,10 +286,10 @@ is preserved in the original local clone on `archive/desktop-update-research-240
 (`da21d08`). Inspect it with `git show archive/desktop-update-research-240:docs/desktop-update-research.md`;
 do not merge it into the release branch or publish its trial builds.
 
-**Next gate:** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224#issuecomment-7875873859)
-needs independent publisher and Homebrew runtime trust, attended installer
-and supervisor provisioning, verified enrollment and refresh with a real cask,
-newer authenticated releases and two
-attended HTTPS upgrades. Verify OS prompts, quarantine, concurrent launches,
-post-migration safety, recovery and retained bytes on real packages. Existing
-ZIPs alone do not establish any of these.
+**Next gate:** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224)
+requires independent trust in the publisher, verifier, supervisor and
+Homebrew runtime. Then qualify the [downloaded Setup app and signed HTTPS service](../scripts/release/MACOS-BREW-DISTRIBUTION.md#public-release-gates)
+with two consecutive upgrades between eligible managed releases. Verify OS
+prompts, quarantine, concurrent launches, post-migration safety, recovery
+and retained bytes. The local trial and the public ZIP download are not
+an end-to-end HTTPS upgrade.
