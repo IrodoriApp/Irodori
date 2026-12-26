@@ -21,6 +21,7 @@ import {
   type DesktopRelease,
 } from './desktop-releases'
 import { desktopRuntime, selectDesktopUpdate } from './desktop-update-runtime'
+import type { verifySetupDownload } from './desktop-update-setup'
 import {
   desktopUpdateSource,
   fetchDesktopFeed,
@@ -410,6 +411,44 @@ export class DesktopUpdates {
 
   get managed() {
     return !!this.options.installer
+  }
+
+  // The offline bridge never races a live check or adopts a managed copy.
+  // Retain the same rollback barrier as discovery, not a reusable approval.
+  async acceptSetup(result: Awaited<ReturnType<typeof verifySetupDownload>>) {
+    await this.opening
+    const { installed, discovery } = result
+    const local = this.history.at(-1)
+    const { lastLaunch, trusted } = this.store.current
+    if (
+      this.stopped ||
+      this.options.config ||
+      this.managed ||
+      this.view.automatic === null ||
+      !local ||
+      installed.version !== local.version ||
+      installed.catalogVersion !== local.catalogVersion ||
+      installed.settingsVersion !== local.settingsVersion ||
+      lastLaunch !== installed.version ||
+      (trusted &&
+        (trusted.revision > discovery.revision ||
+          (trusted.revision === discovery.revision &&
+            (trusted.digest !== discovery.digest || trusted.expiresAt !== discovery.expiresAt))))
+    )
+      throw Error('Incompatible or superseded Setup download.')
+    await this.store.checkCurrent()
+    await result.check()
+    if (this.stopped) throw Error('The editor is closing.')
+    if (trusted?.revision !== discovery.revision) {
+      const { revision, digest, expiresAt } = discovery
+      await this.store.save({ trusted: { revision, digest, expiresAt } })
+    }
+    return async () => {
+      await this.store.checkCurrent()
+      await result.check()
+      if (this.stopped || this.store.current.trusted?.digest !== discovery.digest)
+        throw Error('Setup review is no longer current.')
+    }
   }
 
   interruptRestart() {

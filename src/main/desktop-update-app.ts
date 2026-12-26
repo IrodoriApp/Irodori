@@ -15,6 +15,8 @@ import { BrewInstaller } from './desktop-update-brew-installer'
 import { brewLayout, brewRefresh, brewTrial } from './desktop-update-brew-layout'
 import { brewApp, brewAppDirectory } from './desktop-update-brew-proof'
 import { trialRequest } from './desktop-update-brew-trial'
+import { verifySetupDownload } from './desktop-update-setup'
+import type { SetupTrust } from './desktop-update-setup-proof'
 import type { DesktopUpdateConfig } from './desktop-update-source'
 import { DesktopUpdates, type DesktopUpdateOptions } from './desktop-updates'
 
@@ -22,6 +24,7 @@ declare const __IRODORI_DESKTOP_UPDATE_CONFIG__: DesktopUpdateConfig | null
 declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string | null
 declare const __IRODORI_PRIVATE_BREW_SUPERVISOR__: SupervisorPins | null
 declare const __IRODORI_PRIVATE_BREW_SHARED__: boolean
+declare const __IRODORI_PRIVATE_SETUP_BRIDGE__: SetupTrust | null
 
 // Do this before configureAppIdentity creates a profile or Chromium takes
 // the single-instance lock. A misplaced trial must not open the normal app.
@@ -57,6 +60,108 @@ function appEnrollment(key: string) {
   } catch {
     return null // Unknown account, runtime or path: don't interfere with ordinary startup.
   }
+}
+
+export async function addSetupVerification(
+  menu: Menu,
+  service: DesktopUpdates,
+  available: () => BrowserWindow | null,
+  pick: (options: Electron.OpenDialogOptions) => Promise<string[]>,
+) {
+  const trust = __IRODORI_PRIVATE_SETUP_BRIDGE__
+  const submenu = menu.items[0]?.submenu
+  if (
+    !trust ||
+    !submenu ||
+    !app.isPackaged ||
+    process.platform !== 'darwin' ||
+    process.arch !== 'arm64' ||
+    process.getuid!() <= 0 ||
+    process.getuid!() !== process.geteuid!() ||
+    app.commandLine.hasSwitch('user-data-dir') ||
+    app.getPath('exe') !== process.execPath ||
+    app.getPath('userData') !== app.getPath('sessionData') ||
+    service.managed
+  )
+    return
+  const manual = async () => {
+    const { home } = brewLayout()
+    return (
+      app.getAppPath() === join(home, 'Applications', brewApp, 'Contents/Resources/app') &&
+      manualBrewCandidate(home, process.execPath, app.getPath('userData'))
+    )
+  }
+  if (!(await manual().catch(() => false))) return
+  const item = new MenuItem({
+    id: 'verify-irodori-setup',
+    label: 'Verify Irodori Setup…',
+    async click() {
+      const window = available()
+      if (!item.enabled || !window) return
+      item.enabled = false
+      const contents = window.webContents
+      const frame = contents.mainFrame
+      const cancel = new AbortController()
+      const abort = () => cancel.abort()
+      const current = () =>
+        !cancel.signal.aborted && available() === window && contents.mainFrame === frame
+      app.once('before-quit', abort)
+      contents.once('destroyed', abort)
+      try {
+        const [path] = await pick({
+          title: 'Verify Irodori Setup',
+          message: 'Choose the original Setup ZIP. Keep its .zip.signed file in the same folder.',
+          buttonLabel: 'Verify',
+          filters: [{ name: 'Irodori Setup', extensions: ['zip'] }],
+          properties: ['openFile', 'noResolveAliases'],
+        })
+        if (!path || !current()) return
+        const result = await verifySetupDownload(
+          path,
+          trust,
+          app.getVersion(),
+          process.getSystemVersion(),
+          AbortSignal.any([cancel.signal, AbortSignal.timeout(120_000)]),
+        )
+        if (!current()) return
+        if (!(await manual())) throw Error('Installation changed.')
+        const check = await service.acceptSetup(result)
+        const recheck = async () => {
+          if (!(await manual())) throw Error('Installation changed.')
+          await check()
+          return current()
+        }
+        if (!(await recheck())) return
+        const { response } = await dialog.showMessageBox(window, {
+          type: 'info',
+          message: `Irodori Setup ${result.version} verified`,
+          detail: [
+            'Nothing was installed. Back up shared photo folders and quit Irodori before opening the ZIP shown in Finder. If it changes, verify it again.',
+            ...result.changes.flatMap(({ migrationWarning }) =>
+              migrationWarning ? [migrationWarning] : [],
+            ),
+          ].join('\n\n'),
+          buttons: ['Show in Finder', 'Done'],
+          defaultId: 1,
+          cancelId: 1,
+        })
+        if (response === 0 && (await recheck())) shell.showItemInFolder(path)
+      } catch {
+        if (current())
+          await dialog.showMessageBox(window, {
+            type: 'warning',
+            message: 'Could not verify Irodori Setup.',
+            detail:
+              'Do not open this ZIP. Check that you have the latest Setup for this Mac and its matching .zip.signed file in the same folder.',
+          })
+      } finally {
+        app.removeListener('before-quit', abort)
+        contents.removeListener('destroyed', abort)
+        item.enabled = true
+      }
+    },
+  })
+  submenu.insert(1, item)
 }
 
 // Only an explicit native menu command can start registration. No renderer

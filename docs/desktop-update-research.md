@@ -24,7 +24,10 @@ installation is enabled by this work.
   binds a reviewed shared ZIP, installed inventory, supervisor, tap and
   discovery revision to a signed first-install record. The [outer Setup
   signature](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-setup-before-opening)
-  uses a third key and an independently trusted verifier. Neither step deploys anything.
+  uses a third key and an independently trusted verifier. The selected
+  [manual bridge](../scripts/release/MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge)
+  supplies that verifier and all three public pins in a one-time manual
+  editor download. It cannot authenticate itself. Nothing is deployed.
 - **Electron main** owns [discovery](desktop-integration.md#optional-update-discovery),
   freshness, trusted keys, device preferences and the highest compatible
   stable build. Checks never download packages. Only a trusted action can
@@ -290,8 +293,9 @@ is preserved in the original local clone on `archive/desktop-update-research-240
 do not merge it into the release branch or publish its trial builds.
 
 **Next gate:** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224)
-requires independent trust in the publisher, verifier, supervisor and
-Homebrew runtime. Then qualify the [downloaded Setup app and signed HTTPS service](../scripts/release/MACOS-BREW-DISTRIBUTION.md#public-release-gates)
+requires independent authentication of the initial bridge release and its
+publisher, plus review of the supervisor and Homebrew runtime. Then qualify
+the [downloaded Setup app and signed HTTPS service](../scripts/release/MACOS-BREW-DISTRIBUTION.md#public-release-gates)
 with two consecutive upgrades between eligible managed releases. Verify OS
 prompts, quarantine, concurrent launches, post-migration safety, recovery
 and retained bytes. The local trial and the public ZIP download are not

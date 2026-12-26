@@ -8,6 +8,7 @@ import { stageRawSources } from './desktop-raw-sources.mjs'
 import { hostRuntimeFile, stageRuntimeNotices } from './desktop-runtime.mjs'
 import { highlightsFile } from '../src/main/desktop-releases.ts'
 import { trialId, trialVersions } from '../src/main/desktop-update-brew-layout.ts'
+import { readSetupTrust } from '../src/main/desktop-update-setup-proof.ts'
 import { DESKTOP_ID } from '../src/shared/desktop-identity.ts'
 import { stageDesktopHighlights } from './release/desktop-highlights.ts'
 
@@ -41,6 +42,24 @@ const admission = await lstat(marker).catch((error) => {
 if (admission && !admission.isFile()) throw Error('Invalid supervisor admission marker.')
 const protocol = admission && JSON.parse(await readFile(marker, 'utf8'))
 const trial = protocol?.trial === true
+const bridge = process.env.IRODORI_PRIVATE_SETUP_BRIDGE
+const bridgeMarker = 'out/main/setup-bridge.json'
+const setup = await lstat(bridgeMarker).catch((error) => {
+  if (error.code !== 'ENOENT') throw error
+})
+if (bridge || setup) {
+  if (!macCandidate || !bridge || !setup?.isFile() || admission || trialVersion !== undefined)
+    throw Error('A Setup bridge is a separate private Mac candidate only.')
+  const trust = await readSetupTrust(resolve(bridge))
+  const main = await readFile('out/main/index.js', 'utf8')
+  if (
+    (await readFile(bridgeMarker, 'utf8')) !== JSON.stringify(trust) ||
+    !['verify-irodori-setup', trust.publisher, trust.enrollment, ...trust.config.publicKeys].every(
+      (value) => main.includes(value),
+    )
+  )
+    throw Error('Rebuild with the reviewed Setup bridge keys.')
+}
 if (protocol?.discovery && !macCandidate)
   throw Error('A managed ZIP is a private Mac candidate only.')
 if (trial && !protocol.discovery) throw Error('Missing private trial discovery policy.')

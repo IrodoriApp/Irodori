@@ -131,6 +131,16 @@ Ruby, run the kit, change a real profile or visit a release URL. The
 Gatekeeper and pinned Homebrew installation; use the isolated planning
 fixture for automated tests, not a user's profile.
 
+For the [manual Setup bridge](../scripts/release/MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge)
+run `desktop-update-distribution`, `desktop-updates` and `desktop-updates-ui`
+with `npm run verify` and one `--target` per ID. The distribution fixture
+checks the three signatures, selected build, migration warnings, rollback
+protection, changed profile, replaced ZIP, missing proof, mismatched embedded
+trust and quarantine preservation. The hidden editor checks that the command
+is absent without provisioning. Separately test a packaged bridge on an
+approved account: cancel, verify, **Done**, **Show in Finder**, stale files
+and macOS approval. Never run these private builds against a personal profile.
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

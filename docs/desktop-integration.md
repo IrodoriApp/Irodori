@@ -58,6 +58,14 @@ configuration in main. Only a packaged launch without an explicit isolated
 check. The dedicated hidden fixture injects an in-memory response, ephemeral pin
 and inert browser adapter in the unpackaged test entry only.
 
+The [private Mac bridge](../scripts/release/MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge)
+is mutually exclusive with that online configuration and with Homebrew
+enrollment. **Irodori → Verify Irodori Setup…** is a native command on the
+manual copy only. Its file picker uses the main-process picker guard. No
+IPC, environment variable at launch or downloaded file provisions trust.
+Verification can advance the existing device-local revision barrier, but
+never extracts, launches or adopts the download.
+
 Main starts after workspace restoration. It checks locally for Apple Silicon macOS
 using Electron’s product version, or Bazzite x86-64 using `ID=bazzite` and the
 version definitions of the mapped system `libc` and `libstdc++` providers. Linux

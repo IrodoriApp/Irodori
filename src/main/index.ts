@@ -34,6 +34,7 @@ import { configureAppIdentity } from './app-identity'
 import { configureDesktopIdentity, desktopIcon } from './desktop-identity'
 import {
   addBrewEnrollment,
+  addSetupVerification,
   admitManagedUpdate,
   appUpdates,
   configureBrewTrial,
@@ -568,14 +569,6 @@ app
             { role: 'windowMenu' },
           ])
         : null
-    if (menu)
-      addBrewEnrollment(menu, () =>
-        !quitPending && !picking && workspaceDocument && mainWindow?.isFocused()
-          ? mainWindow
-          : null,
-      )
-    Menu.setApplicationMenu(menu)
-
     resourceService = new ResourceService(app.getPath('userData'))
     await resourceService.open()
 
@@ -584,6 +577,13 @@ app
         mainWindow.webContents.send('updates:changed', view)
     }, managedUpdate)
     updates = service
+    if (menu) {
+      const available = () =>
+        !quitPending && !picking && workspaceDocument && mainWindow?.isFocused() ? mainWindow : null
+      addBrewEnrollment(menu, available)
+      await addSetupVerification(menu, service, available, pickPhotoPaths)
+    }
+    Menu.setApplicationMenu(menu)
     handleLibraryRequest('updates:start', (event) => {
       trusted(event)
       return service.start(async () => {

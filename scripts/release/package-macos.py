@@ -78,6 +78,10 @@ def check_candidate(dist):
 def package(dist, cache, destination):
     version, module = check_candidate(dist)
     admission = module / "out/main/homebrew-admission.json"
+    bridge = module / "out/main/setup-bridge.json"
+    if (bridge.exists() or bridge.is_symlink() or
+            any(b"verify-irodori-setup" in path.read_bytes() for path in (module / "out/main").rglob("*.js"))):
+        raise ValueError("Private Setup bridge builds must not be distributed.")
     if (admission.exists() or admission.is_symlink() or
             any(b"homebrew-supervisor" in path.read_bytes() for path in (module / "out/main").rglob("*.js"))):
         raise ValueError("Private Homebrew qualification builds must not be distributed.")

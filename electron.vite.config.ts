@@ -1,17 +1,18 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'electron-vite'
+import { defineConfig, type UserConfig } from 'electron-vite'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { cp, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { checkSupervisorPins, enrollmentKey } from './src/main/desktop-update-brew-proof'
+import { readSetupTrust } from './src/main/desktop-update-setup-proof'
 import { desktopUpdateSource } from './src/main/desktop-update-source'
 import { nativeEncoderPath } from './src/main/export/encoder'
 import { nativeCpuExecutable } from './src/main/native-cpu-executable'
 import { prepareNativeRawExecutable } from './src/main/native-raw-executable'
 
-export default defineConfig(({ command }) => {
+export default defineConfig(async ({ command }): Promise<UserConfig> => {
   const nonce = command === 'serve' ? randomBytes(18).toString('base64') : undefined
   // Release engineering supplies only a reviewed public configuration at build time.
   const input = command === 'build' && process.env.IRODORI_DESKTOP_UPDATE_CONFIG
@@ -36,10 +37,26 @@ export default defineConfig(({ command }) => {
   const shared = command === 'build' && process.env.IRODORI_PRIVATE_BREW_SHARED
   if (shared && (shared !== '1' || !pins || trial))
     throw new Error('A shared ZIP candidate requires the non-trial supervisor.')
+  // This transitional editor verifies local downloads only. Loading its
+  // discovery pin must not start online checks or enable enrollment.
+  const bridge = command === 'build' && process.env.IRODORI_PRIVATE_SETUP_BRIDGE
+  if (
+    bridge &&
+    (process.platform !== 'darwin' ||
+      process.arch !== 'arm64' ||
+      input ||
+      brewInput ||
+      supervisor ||
+      shared ||
+      process.env.IRODORI_PRIVATE_BREW_TRIAL_VERSION)
+  )
+    throw new Error('The offline Setup bridge requires a separate manual Apple Silicon build.')
+  const setupTrust = bridge ? await readSetupTrust(resolve(bridge)) : null
 
   return {
     main: {
       define: {
+        __IRODORI_PRIVATE_SETUP_BRIDGE__: JSON.stringify(setupTrust),
         __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(updateConfig),
         __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(brewKey),
         __IRODORI_PRIVATE_BREW_SUPERVISOR__: JSON.stringify(pins?.hashes ?? null),
@@ -50,6 +67,10 @@ export default defineConfig(({ command }) => {
         {
           name: 'irodori-opencv-runtime',
           async closeBundle() {
+            if (setupTrust)
+              await writeFile('out/main/setup-bridge.json', JSON.stringify(setupTrust), {
+                flag: 'wx',
+              })
             // Covered by the app's resource seal. A signed manual ZIP
             // without the matching pre-data admission gate cannot relaunch.
             if (pins)

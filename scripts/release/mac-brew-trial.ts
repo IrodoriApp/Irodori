@@ -29,10 +29,10 @@ import {
   type DesktopFeed,
 } from '../../src/main/desktop-releases.ts'
 import { trialBaseVersion, trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
+import { catalogLifetime } from '../../src/main/desktop-update-setup-proof.ts'
 import { brewFeedName, desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
 import { trialHistory } from './desktop-highlights.ts'
-import { catalogLifetime } from './mac-brew-setup-proof.ts'
 import { brewCommit, catalog, hashedInputs, rubyDigest } from './mac-brew-trial-inputs.ts'
 
 const tools = 'scripts/release'

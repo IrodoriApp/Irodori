@@ -34,9 +34,9 @@ import { brewToken, supervisorFiles } from '../../src/main/desktop-update-brew-p
 import { prepareBrew } from '../../src/main/desktop-update-brew-runtime.ts'
 import { offlineCurl } from '../../src/main/desktop-update-brew-runtime-pins.ts'
 import { brewArchiveName } from '../../src/main/desktop-update-download.ts'
+import { catalogLifetime } from '../../src/main/desktop-update-setup-proof.ts'
 import { existingVersion, firstInstallPreflight } from './mac-brew-first-install.ts'
 import { bytes, contents, inventory, review } from './mac-brew-review.ts'
-import { catalogLifetime } from './mac-brew-setup-proof.ts'
 
 export type SetupPlan = Awaited<ReturnType<typeof firstInstallPreflight>>
 type Layout = { home: string; prefix: string }

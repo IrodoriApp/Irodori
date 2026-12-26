@@ -62,6 +62,77 @@ not through a signed update. On compromise stop signing and distribution,
 retain evidence and require trusted out-of-band replacement. Do not lower
 revision floors.
 
+## Offline manual Setup bridge
+
+The [transitional build #261](https://github.com/VaclavKlima/Irodori/issues/261)
+is a **separate manual editor**, not the shared or trial build. Existing
+downloads cannot authenticate it. A future rollout needs a new, reviewed
+release **before** the first managed version. Include both in the signed
+history and qualify the forward path from the bridge. Do not replace the
+published 0.3.14 ZIP. The steps below are for local rehearsal only.
+
+Use the [Mac build prerequisites](README.md#apple-silicon-download) and
+the [independently reviewed public inputs](#trust-and-keys). Prepare
+`desktop.json` with the [config command](README.md#provision-a-release-build).
+Use the **same** policy and key set for the subsequent signed Setup.
+Leave all other update variables unset. Use a verified source cache and
+new build and output directories:
+
+```sh
+IRODORI_PRIVATE_SETUP_BRIDGE="$TRUST" \
+  npm run package:desktop -- --mac-candidate "$WORK/bridge-build"
+python3.12 -B scripts/release/mac-setup-bridge.py \
+  "$WORK/bridge-build/Irodori-darwin-arm64" "$WORK/cache" "$WORK/bridge" "$TRUST"
+```
+
+Only `desktop.json`, `enrollment.der` and `setup.der` supply trust. The
+build rejects reused keys and mixed channels. It embeds the public policy
+in main, **not** in the renderer or preload. `out/main/setup-bridge.json`
+is a packaging cross-check, not a runtime configuration file. The
+[private wrapper](mac-setup-bridge.py) checks the policy before and after
+the standard sealing and extraction checks. The public wrapper rejects
+this channel. Rebuild normally before reusing `out/`.
+
+**First trust decision:** independently authenticate the exact bridge ZIP
+and its issuer **before opening it**. A checksum on the same release page,
+the app's own claim or an ad-hoc code seal cannot establish that identity.
+Stop if there is no independently authenticated reference. Confirm browser
+quarantine, first-launch approval and a usable independent check with an
+operator before public rollout. Never disable Gatekeeper or clear quarantine.
+
+### Verify a later Setup download
+
+1. In a designated test account only, use the authenticated manual bridge
+   at `~/Applications/Irodori.app` with its standard profile. No managed
+   installation or pending transaction may already own the profile.
+2. Keep the [original Setup ZIP and signature](#authenticate-setup-before-opening)
+   together, with their original names. Disable automatic browser extraction.
+   Do not open the ZIP or any expanded app. Choose **Irodori → Verify Irodori
+   Setup…**, select the ZIP and choose **Verify**. Canceling the picker
+   does nothing. No Terminal, separate Node installation or network is needed.
+3. If verification fails, **do not open Setup**. Get a fresh matching pair
+   for this macOS major and check the clock. On success review the version
+   and migration warnings. **Done** is the default. **Show in Finder**
+   rechecks the files and profile before revealing the ZIP, not the app.
+   This is a point-in-time check: verify again if either file changes or
+   the review expires. It is not notarization or permission to install.
+4. Only for a separately approved [first installation](#recipient-workflow-for-an-approved-private-trial),
+   back up folders, quit the editor and use the exact verified ZIP. Setup
+   repeats its preflight. Installation, macOS approval and manual registration
+   of the **new** copy remain separate decisions.
+
+The [main-process verifier](../../src/main/desktop-update-setup.ts) authenticates
+the signature and streams the whole ZIP against its signed size and SHA-256
+before inspecting any member. The system ZIP reader receives a checked
+descriptor and reads six fixed, bounded metadata entries into memory. No
+entry is written to disk or run. The signed release list must select a newer
+compatible build. The independently signed first-install review, cask identity,
+discovery digest, runtime pins, validity window and embedded policy must all
+agree. Only the normal revision, digest and expiry barrier can advance, not
+the launch marker, opt-out, skip or registration. No online check starts.
+This does not test the installed Homebrew runtime or guarantee the package
+will install; those checks belong to Setup.
+
 ## Prepare one shared candidate
 
 Use the [Apple Silicon prerequisites](README.md#apple-silicon-download),
@@ -280,7 +351,8 @@ openssl pkey -in "$SECURE/setup.pem" | node "$tool" sign \
 Only the exact ZIP and adjacent `.zip.signed` file travel to a private
 `DOWNLOAD` directory. The latter is a 64-byte signature followed by the
 canonical `irodori-setup-macos-arm64-v1` record. **Before extracting
-or opening anything**, the operator must separately obtain the verifier,
+or opening anything**, use the [trusted bridge](#verify-a-later-setup-download)
+or this independent CLI check. For the CLI, separately obtain the verifier,
 approved version, first-install review digest and public `TRUST` directory
 (`desktop.json`, `enrollment.der`, `setup.der`). Never take these from the
 download or the embedded media. Disable automatic extraction in the browser.
@@ -362,9 +434,10 @@ inventory before relaunch and admission. No pending download implies restart.
 **Stop here.** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224)
 still requires the following before a public rollout:
 
-1. Establish publisher identity and independent distribution of trust and the
-   verifier. Review supervisor redistribution, external tool and cache
-   inputs, the private API catalog and concurrent changes to the runtime.
+1. Establish publisher identity and independent authentication of the first
+   [manual bridge](#offline-manual-setup-bridge). Review supervisor
+   redistribution, external tool and cache inputs, the private API catalog
+   and concurrent changes to the runtime.
    A signed ZIP and a matching runtime inventory do not establish these.
 2. Qualify the actual downloaded Setup app, native confirmation, cancellation,
    OS approval and [registration](../../docs/desktop-update-research.md#homebrew-enrollment)
@@ -471,3 +544,29 @@ M4 Pro, macOS 27.2.1 (26B131), APFS, Gatekeeper enabled:
   (exit 2). The supervisor refusal after backup preserved the old receipt
   without starting a writer. These checks do not qualify a downloaded
   installer, a production signer or two live HTTPS upgrades.
+
+### Offline bridge rehearsal
+
+[Bridge #261](https://github.com/VaclavKlima/Irodori/issues/261), same Mac,
+Gatekeeper enabled. A private derivative of the 0.3.14 tree used three
+disposable public pins and a revision floor of 5. No version, tag, public
+ZIP, installed app or Homebrew change.
+
+- The private wrapper sealed and re-extracted the 821,354,375-byte manual
+  ZIP. It checked 26 arm64 binaries (maximum minimum OS 26.0), 14,039
+  regular files, helper checksums, sources and notices. Pins matched in
+  main and were absent from preload and renderer. The ordinary wrapper
+  refused the bridge; a different trust floor failed private packaging.
+  The normal rebuild had no private menu, pins or Setup ZIP reader.
+- The standalone CLI and the bridge verifier accepted the same quarantined
+  45,587,097-byte Swift Setup ZIP for **synthetic** 1.2.4, revision 8,
+  with an inert editor and owner and the signed macOS 27 catalog. The menu
+  harness used test doubles for Electron and Finder. Cancel, Done, one
+  reveal on concurrent clicks and refusal after a file swap passed.
+  No visible launch, actual Finder selection, installation or registration.
+- `npm run verify` with the seven [#260 targets](#setup-signature-and-runtime-rehearsal)
+  plus `desktop-updates-ui`, `app-identity`, `desktop-integration` and
+  `sunflower-fidelity`: 110/110 requested cases passed. Including routine
+  checks, all six stages passed in 122.24 s, 1,278 passed, zero failures.
+  Exit 2 for 36 [Linux-only RAW skips](https://github.com/VaclavKlima/Irodori/issues/223).
+  The [first download and attended checks](#public-release-gates) are still open.

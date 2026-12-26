@@ -12,11 +12,11 @@ import { brewFile } from '../../src/main/desktop-update-brew-files.ts'
 import { brewTrial } from '../../src/main/desktop-update-brew-layout.ts'
 import { supervisorFiles } from '../../src/main/desktop-update-brew-proof.ts'
 import { maxBrewArchiveBytes } from '../../src/main/desktop-update-download.ts'
+import { setupArchiveName, setupPayload } from '../../src/main/desktop-update-setup-proof.ts'
 import { brewFeedName } from '../../src/main/desktop-update-source.ts'
 import { pageFiles } from './desktop-pages.ts'
 import { proofName, review } from './mac-brew-review.ts'
 import { setupCatalog } from './mac-brew-setup.ts'
-import { setupArchiveName, setupPayload } from './mac-brew-setup-proof.ts'
 
 const [policy, source, version, stage, expected, output] = process.argv.slice(2)
 assert(

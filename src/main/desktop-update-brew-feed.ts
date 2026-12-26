@@ -15,6 +15,7 @@ import {
   type SupervisorPins,
 } from './desktop-update-brew-proof.ts'
 import { brewRuntimePins } from './desktop-update-brew-runtime-pins.ts'
+import { checkBrewArchive } from './desktop-update-download.ts'
 import type { Discovery } from './desktop-update-install.ts'
 import {
   desktopPublicKey,
@@ -54,14 +55,16 @@ function decode(value: unknown) {
   return bytes
 }
 
-export function verifyBrewRefresh(
+// Setup authenticates the same review as a refresh, but a manual editor
+// has no enrolled source and must never receive an upgrade authorization.
+export function verifyBrewReview(
   wire: Buffer,
   build: DesktopBuild,
-  discovery: Discovery,
-  from: ReturnType<typeof verifyBrewIdentity>,
+  discovery: Omit<Discovery, 'installed'>,
   key: string,
   hashes?: SupervisorPins,
 ) {
+  checkBrewArchive(build)
   check(wire.length <= maxDesktopFeedBytes && eligibleBrewVersion(build.version))
   const json = (bytes: Buffer) =>
     JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
@@ -77,10 +80,7 @@ export function verifyBrewRefresh(
   checkSupervisorPins(record.supervisor.hashes)
   const identity = decode(envelope.identity)
   const target = verifyBrewIdentity(identity, build.version, key)
-  const { installed, digest: feedDigest, revision, issuedAt, expiresAt } = discovery
-  const pair = `Upgrades/${installed}-${build.version}.sig`
-  const signature = decode(envelope.upgrades[pair])
-  const payload = brewUpgradePayload(discovery, build, from, target, Date.now())
+  const { digest: feedDigest, revision, issuedAt, expiresAt } = discovery
   // Persist only the publisher's exact envelope, not arbitrary fields or
   // unrelated data hidden among the authorizations for other source versions.
   const upgrades = Object.entries(record.files).filter(([name]) => name.startsWith('Upgrades/'))
@@ -100,6 +100,7 @@ export function verifyBrewRefresh(
       record.url === build.url &&
       record.size === build.size &&
       record.sha256 === target.sha256 &&
+      target.sha256 === build.sha256 &&
       record.cdhash === target.cdhash &&
       isDeepStrictEqual(record.discovery, { digest: feedDigest, revision, issuedAt, expiresAt }) &&
       record.supervisor.key === key &&
@@ -107,10 +108,37 @@ export function verifyBrewRefresh(
       (!hashes || isDeepStrictEqual(record.supervisor.hashes, hashes)) &&
       isDeepStrictEqual(record.runtime, brewRuntimePins) &&
       record.files[`Identities/${target.version}.signed`] === digest(identity) &&
-      record.files[`Casks/${brewToken}.rb`] === digest(Buffer.from(target.cask)) &&
-      record.files[pair] === digest(signature) &&
-      signature.length === 64 &&
-      verify(null, payload, signer, signature),
+      record.files[`Casks/${brewToken}.rb`] === digest(Buffer.from(target.cask)),
   )
-  return { target, identity, payload, inventory: record.inventory as string, config }
+  return {
+    target,
+    identity,
+    proof,
+    files,
+    signer,
+    inventory: record.inventory as string,
+    config,
+    hashes: record.supervisor.hashes as SupervisorPins,
+  }
+}
+
+export function verifyBrewRefresh(
+  wire: Buffer,
+  build: DesktopBuild,
+  discovery: Discovery,
+  from: ReturnType<typeof verifyBrewIdentity>,
+  key: string,
+  hashes?: SupervisorPins,
+) {
+  const { target, identity, files, signer, inventory, config } = verifyBrewReview(
+    wire,
+    build,
+    discovery,
+    key,
+    hashes,
+  )
+  const signature = files.get(`Upgrades/${discovery.installed}-${build.version}.sig`)
+  const payload = brewUpgradePayload(discovery, build, from, target, Date.now())
+  check(signature && verify(null, payload, signer, signature))
+  return { target, identity, payload, inventory, config }
 }

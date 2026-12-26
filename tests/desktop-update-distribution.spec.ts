@@ -10,6 +10,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -22,11 +23,6 @@ import { desktopHistory } from '../scripts/release/desktop-highlights'
 import { existingVersion, inspectFirstInstall } from '../scripts/release/mac-brew-first-install'
 import { inventory } from '../scripts/release/mac-brew-review'
 import { requestSetupApproval, setupCatalog } from '../scripts/release/mac-brew-setup'
-import {
-  catalogLifetime,
-  setupArchiveName,
-  setupPayload,
-} from '../scripts/release/mac-brew-setup-proof'
 import { manualBrewCandidate } from '../src/main/desktop-update-brew'
 import { brewFeed, verifyBrewRefresh } from '../src/main/desktop-update-brew-feed'
 import { trialVersions } from '../src/main/desktop-update-brew-layout'
@@ -38,7 +34,15 @@ import {
 } from '../src/main/desktop-update-brew-proof'
 import { verifyBrewRuntime } from '../src/main/desktop-update-brew-runtime'
 import { brewRuntimePins, rubyVersion } from '../src/main/desktop-update-brew-runtime-pins'
+import { verifySetupDownload } from '../src/main/desktop-update-setup'
+import {
+  catalogLifetime,
+  readSetupTrust,
+  setupArchiveName,
+  setupPayload,
+} from '../src/main/desktop-update-setup-proof'
 import { DesktopUpdateStore } from '../src/main/desktop-update-store'
+import { DesktopUpdates } from '../src/main/desktop-updates'
 import { der, dir, key, privateKey, seal, signedBundle } from './desktop-update-brew.helpers'
 import { build, config, feed, signed } from './desktop-updates.helpers'
 
@@ -478,6 +482,185 @@ test.describe('offline Apple Silicon distribution', () => {
     writeFileSync(proof, original)
     expect(verify()).toContain('Verified Setup')
     expect(readdirSync(directory).sort()).toEqual([basename(archive), basename(proof)])
+  })
+
+  function bridgeFixture() {
+    const f = prepare()
+    const review = f.review()
+    f.sign(review)
+    f.stage()
+    const setup = generateKeyPairSync('ed25519')
+    writeFileSync(
+      join(f.trust, 'setup.der'),
+      setup.publicKey.export({ type: 'spki', format: 'der' }),
+    )
+    const app = join(root, 'Irodori Setup.app')
+    const media = join(app, 'Contents/Resources/media')
+    dir(join(media, 'trust'))
+    for (const name of ['desktop.json', 'enrollment.der', 'pins.json'])
+      copyFileSync(join(f.trust, name), join(media, 'trust', name))
+    const distribution = join(media, 'distribution')
+    renameSync(f.staged, distribution)
+    const folder = join(root, 'download')
+    dir(folder)
+    const path = join(folder, setupArchiveName(version))
+    const issue = (expected = review) => {
+      if (existsSync(path)) unlinkSync(path)
+      execFileSync('/usr/bin/ditto', [
+        '--norsrc',
+        '--noextattr',
+        '--noacl',
+        '-ck',
+        '--keepParent',
+        app,
+        path,
+      ])
+      const data = readFileSync(path)
+      const payload = setupPayload({
+        version,
+        macOS: '27',
+        review: expected,
+        revision: f.listing.revision,
+        issuedAt: f.listing.issuedAt,
+        expiresAt: f.listing.issuedAt + catalogLifetime,
+        size: data.length,
+        sha256: sha(data),
+      })
+      writeFileSync(
+        `${path}.signed`,
+        Buffer.concat([sign(null, payload, setup.privateKey), payload]),
+      )
+    }
+    issue()
+    return { ...f, distribution, path, issue }
+  }
+
+  test('a manual editor verifies Setup offline, preserves opt-out and never adopts the download', async () => {
+    const f = bridgeFixture()
+    const trust = await readSetupTrust(f.trust)
+    const appPath = join(root, 'editor')
+    const profile = join(root, 'profile')
+    dir(appPath)
+    dir(profile)
+    writeFileSync(
+      join(appPath, 'release-highlights.json'),
+      JSON.stringify({ schema: 1, history: history.slice(0, -1), notice: f.listing.notice }),
+    )
+    const stored = new DesktopUpdateStore(profile)
+    await stored.save({ automatic: false, lastLaunch: prior })
+    const service = new DesktopUpdates({
+      version: prior,
+      appPath,
+      profile,
+      config: null,
+      changed: () => {},
+      openExternal: async () => {
+        throw Error('No browser expected.')
+      },
+    })
+    const mark = '0081;6b27b7d4;;12345678-9abc-4def-8123-456789abcdef'
+    execFileSync('/usr/bin/xattr', ['-w', 'com.apple.quarantine', mark, f.path])
+    const original = readFileSync(f.path)
+    const verify = () =>
+      verifySetupDownload(f.path, trust, prior, '27.2.1', AbortSignal.timeout(5000))
+    try {
+      expect((await service.start()).view.status).toBe('unavailable')
+      const result = await verify()
+      expect(result.version).toBe(version)
+      expect(result.changes).toEqual(history.slice(-1))
+      const recheck = await service.acceptSetup(result)
+      await recheck()
+      await stored.open()
+      expect(stored.current).toMatchObject({
+        automatic: false,
+        lastLaunch: prior,
+        trusted: { revision: f.listing.revision, digest: sha(readFileSync(f.feedPath)) },
+      })
+      expect(service.managed).toBe(false)
+      expect(readdirSync(profile)).toEqual(['desktop-updates.json'])
+      expect(readFileSync(f.path)).toEqual(original)
+      expect(readdirSync(dirname(f.path)).sort()).toEqual([
+        basename(f.path),
+        basename(f.path) + '.signed',
+      ])
+      expect(
+        execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', f.path], {
+          encoding: 'utf8',
+        }).trim(),
+      ).toBe(mark)
+      for (const patch of [{ revision: f.listing.revision - 1 }, { digest: 'cd'.repeat(32) }]) {
+        await expect(
+          service.acceptSetup({ ...result, discovery: { ...result.discovery, ...patch } }),
+        ).rejects.toThrow(/superseded/)
+      }
+      await stored.save({ lastLaunch: version })
+      await expect(recheck()).rejects.toThrow(/settings changed/)
+      await expect(service.acceptSetup(result)).rejects.toThrow(/settings changed/)
+      renameSync(f.path, f.path + '.held')
+      writeFileSync(f.path, original)
+      await expect(result.check()).rejects.toThrow(/changed/)
+      const replacement = await verify()
+      unlinkSync(f.path + '.signed')
+      await expect(replacement.check()).rejects.toThrow()
+      await expect(verify()).rejects.toThrow()
+    } finally {
+      await service.stop()
+    }
+  })
+
+  test('a signed outer ZIP cannot substitute release metadata, policy or first-install approval', async () => {
+    const f = bridgeFixture()
+    const trust = await readSetupTrust(f.trust)
+    const verify = (installed = prior, os = '27.2.1', signal = AbortSignal.timeout(5000)) =>
+      verifySetupDownload(f.path, trust, installed, os, signal)
+    await expect(verify(prior, '26.4')).rejects.toThrow(/different macOS/)
+    await expect(verify(version)).rejects.toThrow(/compatible forward/)
+    await expect(verify('0.2.1')).rejects.toThrow(/compatible forward/)
+    await expect(verify(prior, '27.2.1', AbortSignal.abort())).rejects.toThrow()
+    const migration = await verify('0.3.8')
+    expect(migration.changes.filter((c) => c.migrationWarning)).toHaveLength(1)
+    const first = join(f.distribution, 'first-install/first-install.signed')
+    const listing = join(f.distribution, 'pages/updates/desktop-v1.signed')
+    const evidence = join(f.distribution, 'pages/updates/homebrew-v1.json')
+    const embedded = join(dirname(f.distribution), 'trust')
+    for (const file of [
+      listing,
+      evidence,
+      first,
+      join(embedded, 'desktop.json'),
+      join(embedded, 'enrollment.der'),
+      join(embedded, 'pins.json'),
+    ]) {
+      const original = readFileSync(file)
+      writeFileSync(file, Buffer.alloc(original.length))
+      f.issue()
+      await expect(verify()).rejects.toThrow()
+      writeFileSync(file, original)
+    }
+    f.issue('ef'.repeat(32))
+    await expect(verify()).rejects.toThrow()
+    f.issue()
+    const different = generateKeyPairSync('ed25519')
+      .publicKey.export({ type: 'spki', format: 'der' })
+      .toString('base64')
+    for (const patch of [
+      { enrollment: different },
+      { publisher: different },
+      { config: { ...config, publicKeys: [different] } },
+      { config: { ...config, minimumRevision: 4 } },
+      { config: { ...config, minimumRevision: 6 } },
+    ]) {
+      await expect(
+        verifySetupDownload(
+          f.path,
+          { ...trust, ...patch },
+          prior,
+          '27.2.1',
+          AbortSignal.timeout(5000),
+        ),
+      ).rejects.toThrow()
+    }
+    expect((await verify()).version).toBe(version)
   })
 
   test('only reviewed transitions survive and a refresh invalidates the old signature', () => {
