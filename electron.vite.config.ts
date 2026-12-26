@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { cp, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { enrollmentKey } from './src/main/desktop-update-brew-proof'
+import { checkSupervisorPins, enrollmentKey } from './src/main/desktop-update-brew-proof'
 import { desktopUpdateSource } from './src/main/desktop-update-source'
 import { nativeEncoderPath } from './src/main/export/encoder'
 import { nativeCpuExecutable } from './src/main/native-cpu-executable'
@@ -28,17 +28,14 @@ export default defineConfig(({ command }) => {
   const supervisor = command === 'build' && process.env.IRODORI_PRIVATE_BREW_SUPERVISOR
   const pins = supervisor ? JSON.parse(readFileSync(supervisor, 'utf8')) : null
   const trial = pins?.trial === true
-  if (
-    supervisor &&
-    (!brewKey ||
-      pins?.key !== brewKey ||
-      Object.keys(pins).length !== (trial ? 3 : 2) ||
-      Object.keys(pins.hashes ?? {}).length !== 3 ||
-      !['node', 'owner.mjs', 'irodori-brew'].every(
-        (name) => typeof pins.hashes[name] === 'string' && /^[a-f0-9]{64}$/.test(pins.hashes[name]),
-      ))
-  )
-    throw new Error('Expected the independently reviewed private supervisor pins.')
+  if (supervisor) {
+    if (!brewKey || pins?.key !== brewKey || Object.keys(pins).length !== (trial ? 3 : 2))
+      throw new Error('Expected the independently reviewed private supervisor pins.')
+    checkSupervisorPins(pins.hashes)
+  }
+  const shared = command === 'build' && process.env.IRODORI_PRIVATE_BREW_SHARED
+  if (shared && (shared !== '1' || !pins || trial))
+    throw new Error('A shared ZIP candidate requires the non-trial supervisor.')
 
   return {
     main: {
@@ -46,6 +43,7 @@ export default defineConfig(({ command }) => {
         __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(updateConfig),
         __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(brewKey),
         __IRODORI_PRIVATE_BREW_SUPERVISOR__: JSON.stringify(pins?.hashes ?? null),
+        __IRODORI_PRIVATE_BREW_SHARED__: JSON.stringify(!!shared),
         __IRODORI_BREW_TRIAL__: JSON.stringify(trial),
       },
       plugins: [
@@ -57,7 +55,11 @@ export default defineConfig(({ command }) => {
             if (pins)
               await writeFile(
                 'out/main/homebrew-admission.json',
-                JSON.stringify({ protocol: 1, ...pins }),
+                JSON.stringify({
+                  protocol: 1,
+                  ...pins,
+                  ...(shared && { discovery: updateConfig }),
+                }),
                 { flag: 'wx' },
               )
             const codecBundle = resolve('vendor/ultrahdr')

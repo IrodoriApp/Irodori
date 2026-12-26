@@ -24,9 +24,10 @@ def package(dist, cache, destination, version, pins):
         raise ValueError("Not the expected private trial editor.")
     notice = destination.with_name(destination.name + ".md")
     original = (tools / "MACOS-README.md").read_text()
+    base = json.loads((tools.parents[1] / "package.json").read_bytes())["version"]
     with notice.open("x") as out:
         out.write(f"# Private supervised trial {version} — never distribute\n\n"
-                  "Local derivative of the 0.3.13 editor. Use only the isolated trial instructions. "
+                  f"Local derivative of the {base} editor. Use only the isolated trial instructions. "
                   "No public release, notarization or live feed. The links below identify the base "
                   "sources, not this trial's changes.\n\n")
         out.write(original[original.index("**Select Sky model:"):])

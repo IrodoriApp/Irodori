@@ -48,6 +48,7 @@ import {
   brewToken,
   brewUpgradePayload,
   enrollmentKey,
+  tapDirectory,
   verifyBrewIdentity,
 } from '../../src/main/desktop-update-brew-proof'
 import { prepareBrew } from '../../src/main/desktop-update-brew-runtime'
@@ -74,7 +75,7 @@ const inputs = join(home, 'inputs')
 const cache = brewCache(profile)
 const apps = join(home, 'Applications', brewAppDirectory)
 const bundle = join(apps, brewApp)
-const tap = join(prefix, 'Library/Taps/vaclavklima/homebrew-irodori')
+const tap = join(prefix, tapDirectory)
 const recipe = `Casks/${brewToken}.rb`
 const item = `${brewTap}/${brewToken}`
 const { key, hashes } = __TRIAL_PINS__

@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
   compareStableVersions,
@@ -19,6 +19,7 @@ import {
 } from '../../src/main/desktop-update-source.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
 import { desktopHistory } from './desktop-highlights.ts'
+import { stagePages } from './desktop-pages.ts'
 
 // Rebuild the entire supported inventory, not a diff against an untrusted public
 // feed. Only the maintainer's reviewed pins qualify files for signing.
@@ -61,21 +62,6 @@ async function prepareFeed(inventory: string): Promise<DesktopFeed> {
   }
   validateDesktopFeed(feed, 1, issuedAt)
   return feed
-}
-
-// The archive directory also contains private qualification inputs. Never publish
-// that tree or re-read the feed from its source after verifying its signature.
-async function stagePages(root: string, bytes: Uint8Array) {
-  await mkdir(root)
-  await mkdir(join(root, 'updates'))
-  await writeFile(join(root, '.nojekyll'), '')
-  await writeFile(join(root, '.gitattributes'), 'updates/desktop-v1.signed binary\n')
-  await writeFile(
-    join(root, 'index.html'),
-    '<!doctype html><html lang="en"><meta charset="utf-8"><title>Irodori updates</title>' +
-      '<a href="https://github.com/VaclavKlima/Irodori#install-irodori">Download and install Irodori</a></html>\n',
-  )
-  await writeFile(join(root, 'updates', 'desktop-v1.signed'), bytes, { flag: 'wx' })
 }
 
 // Validate the exact public bytes using the same rules as the app. A DER

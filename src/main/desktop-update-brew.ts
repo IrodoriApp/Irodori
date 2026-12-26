@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID, verify } from 'node:crypto'
-import { constants, type BigIntStats } from 'node:fs'
-import { lstat, open, opendir, readlink, realpath } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { lstat, opendir, readlink, realpath } from 'node:fs/promises'
+import { dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { App } from 'electron'
 import { APP_NAME } from '../shared/app-identity'
-import { brewBundleId, brewLayout } from './desktop-update-brew-layout'
+import { brewFile, brewFileIdentity, readBrewFile } from './desktop-update-brew-files'
+import { brewLayout } from './desktop-update-brew-layout'
 import { compareStableVersions, desktopAsset, type DesktopBuild } from './desktop-releases'
 import type { Discovery } from './desktop-update-install'
 import { desktopPublicKey } from './desktop-update-source'
@@ -17,7 +17,9 @@ import {
   brewTap,
   brewToken,
   brewUpgradePayload,
-  lastPreEnrollment,
+  codeRequirement,
+  eligibleBrewVersion,
+  tapDirectory,
   verifyBrewIdentity,
 } from './desktop-update-brew-proof'
 import { settingsFiles } from './resource-settings'
@@ -37,8 +39,25 @@ interface Installation {
 const appDirectory = (home: string) => join(home, 'Applications', brewAppDirectory)
 const bundlePath = (home: string) => join(appDirectory(home), brewApp)
 const binaryPath = (home: string) => join(bundlePath(home), 'Contents/MacOS', APP_NAME)
-const [tapOwner, tapName] = brewTap.split('/')
-const taps = join('Library/Taps', tapOwner)
+
+// Only the documented manual location is an alternative to managed admission
+// in a shared candidate. A misplaced managed editor, an isolated launch or
+// even a dangling transaction marker must not open the normal profile.
+export async function manualBrewCandidate(home: string, executable: string, profile: string) {
+  const expected = join(home, 'Applications', brewApp, 'Contents/MacOS', APP_NAME)
+  if (executable !== expected || profile !== join(home, 'Library/Application Support', APP_NAME))
+    return false
+  if ((await realpath(executable)) !== expected || (await realpath(profile)) !== profile)
+    return false
+  for (const name of [
+    'homebrew-supervisor',
+    'homebrew-install.lock',
+    'homebrew-enrollment.json',
+    'homebrew-cache',
+  ])
+    if (!(await absent(join(profile, name)))) return false
+  return true
+}
 
 export function runningBrewCopy(app: App, key: string | null) {
   if (
@@ -48,7 +67,7 @@ export function runningBrewCopy(app: App, key: string | null) {
     !app.isPackaged ||
     app.commandLine.hasSwitch('user-data-dir') ||
     !supportsMacOS(process.getSystemVersion(), '26.0') ||
-    compareStableVersions(app.getVersion(), lastPreEnrollment) <= 0
+    !eligibleBrewVersion(app.getVersion())
   )
     return null
   const { home, prefix } = brewLayout()
@@ -76,9 +95,7 @@ function requireMatch(condition: unknown): asserts condition {
   if (!condition) throw new Error('Could not confirm ownership of this Homebrew installation.')
 }
 
-export function brewFileIdentity(info: BigIntStats) {
-  return `${info.dev}:${info.ino}:${info.birthtimeNs}`
-}
+export { brewFile, brewFileIdentity, readBrewFile }
 
 // Check every component of the two owned trees. The standard Apple Silicon
 // prefix uses admin-writable shared containers, but not shared app/receipt files.
@@ -101,36 +118,6 @@ async function contents(path: string, expected: string[]) {
   requireMatch(!remaining.size)
 }
 
-export async function brewFile(path: string, limit: number, privateFile = false) {
-  const before = await lstat(path, { bigint: true })
-  requireMatch(
-    before.isFile() &&
-      before.nlink === 1n &&
-      before.uid === BigInt(process.getuid!()) &&
-      !(before.mode & (privateFile ? 0o077n : 0o022n)) &&
-      before.size > 0n &&
-      before.size <= BigInt(limit) &&
-      (await realpath(path)) === path,
-  )
-  return before
-}
-
-export async function readBrewFile(path: string, limit = 16_384, privateFile = false) {
-  const before = await brewFile(path, limit, privateFile)
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-  try {
-    const same = (info: BigIntStats) =>
-      brewFileIdentity(info) === brewFileIdentity(before) && info.ctimeNs === before.ctimeNs
-    requireMatch(same(await file.stat({ bigint: true })))
-    const bytes = Buffer.alloc(Number(before.size) + 1)
-    const { bytesRead } = await file.read(bytes)
-    requireMatch(bytesRead === bytes.length - 1 && same(await lstat(path, { bigint: true })))
-    return { bytes: bytes.subarray(0, bytesRead), id: brewFileIdentity(before) }
-  } finally {
-    await file.close()
-  }
-}
-
 async function absent(path: string) {
   try {
     await lstat(path)
@@ -147,17 +134,6 @@ const codesign = (...args: string[]) =>
     timeout: 30_000,
     maxBuffer: 16_384,
   })
-
-function codeRequirement(version: string, cdhash: string) {
-  return [
-    `-R=identifier "${brewBundleId}"`,
-    `cdhash H"${cdhash}"`,
-    `info[CFBundleVersion] = "${version}"`,
-    `info[CFBundleShortVersionString] = "${version}"`,
-    `info[CFBundleExecutable] = "${APP_NAME}"`,
-    'info[LSMinimumSystemVersion] = "26.0"',
-  ].join(' and ')
-}
 
 async function verifyProcess(
   copy: Pick<Installation, 'pid' | 'version' | 'executable'>,
@@ -176,9 +152,9 @@ type InstalledCopy = Pick<Installation, 'home' | 'prefix' | 'version' | 'key'>
 
 async function inspectTap(copy: InstalledCopy) {
   const { prefix, version, key } = copy
-  const tap = join(prefix, taps, `homebrew-${tapName}`)
+  const tap = join(prefix, tapDirectory)
   const cask = join(tap, 'Casks', `${brewToken}.rb`)
-  for (const component of ['Library', 'Library/Taps', taps])
+  for (const component of ['Library', 'Library/Taps', dirname(tapDirectory)])
     await directory(join(prefix, component))
   const tapId = await directory(tap)
   await directory(join(tap, 'Identities'))
@@ -193,7 +169,7 @@ async function inspectTap(copy: InstalledCopy) {
   // build. Require the exact signed recipe at the tip, but never enroll its version.
   const recipe = await readBrewFile(cask, 4096)
   const tip = /^ {2}version "([0-9.]+)"$/m.exec(recipe.bytes.toString())?.[1]
-  requireMatch(tip && compareStableVersions(tip, version) >= 0)
+  requireMatch(tip && eligibleBrewVersion(tip) && compareStableVersions(tip, version) >= 0)
   const current = tip === version ? installed : await signed(tip)
   requireMatch(recipe.bytes.equals(Buffer.from(current.cask)))
   return { tapId, tap, cask, release: installed, target: current }
@@ -292,7 +268,7 @@ async function receipt(copy: InstalledCopy) {
 }
 
 export async function inspectInstalledBrewCopy(copy: InstalledCopy, pid?: number) {
-  requireMatch(compareStableVersions(copy.version, lastPreEnrollment) > 0)
+  requireMatch(eligibleBrewVersion(copy.version))
   const before = await receipt(copy)
   const bundle = bundlePath(copy.home)
   const app = await directory(bundle)
@@ -406,7 +382,7 @@ export class BrewEnrollment {
         executable === binaryPath(home) &&
         Number.isSafeInteger(pid) &&
         pid > 0 &&
-        compareStableVersions(version, lastPreEnrollment) > 0,
+        eligibleBrewVersion(version),
     )
     const bundle = bundlePath(home)
     const account = await directory(home)

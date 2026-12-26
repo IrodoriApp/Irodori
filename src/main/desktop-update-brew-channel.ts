@@ -1,21 +1,15 @@
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
-import { brewFile, brewFileIdentity, readBrewFile } from './desktop-update-brew'
+import { readBrewFile, verifySupervisor } from './desktop-update-brew-files'
 import { brewTrial } from './desktop-update-brew-layout'
-import {
-  privateDirectory,
-  type BrewInstallationOwner,
-  type BrewPackage,
-} from './desktop-update-brew-installer'
+import type { BrewInstallationOwner, BrewPackage } from './desktop-update-brew-installer'
 
 export const supervisorRoot = (profile: string) => join(profile, 'homebrew-supervisor')
 export const supervisorEnvironment = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }
 
-export type SupervisorPins = Record<'node' | 'owner.mjs' | 'irodori-brew', string>
+export { verifySupervisor }
+export type { SupervisorPins } from './desktop-update-brew-proof'
 
 // Call only after strict verification of the signed bundle. This is a
 // compatibility check, not a way to provision trust from a downloaded file.
@@ -33,38 +27,6 @@ export async function verifyAdmissionProtocol(root: string, bundle: string, key:
   )
     throw Error('The installed editor does not support this supervisor.')
   await verifySupervisor(root, admission.hashes)
-}
-
-export async function verifySupervisor(root: string, pins: SupervisorPins) {
-  await privateDirectory(root)
-  for (const name of ['node', 'owner.mjs', 'irodori-brew'] as const) {
-    const path = join(root, name)
-    const before = await brewFile(path, 256 * 1024 ** 2, true)
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    try {
-      const digest = createHash('sha256')
-      const opened = await file.stat({ bigint: true })
-      if (
-        brewFileIdentity(before) !== brewFileIdentity(opened) ||
-        (before.mode & 0o7777n) !== (name === 'owner.mjs' ? 0o600n : 0o700n)
-      )
-        throw Error('Unexpected supervisor file.')
-      for await (const chunk of file.createReadStream({
-        autoClose: false,
-        end: Number(before.size),
-      }))
-        digest.update(chunk)
-      const after = await brewFile(path, 256 * 1024 ** 2, true)
-      if (
-        brewFileIdentity(before) !== brewFileIdentity(after) ||
-        before.ctimeNs !== after.ctimeNs ||
-        digest.digest('hex') !== pins[name]
-      )
-        throw Error('Homebrew supervisor did not match this build.')
-    } finally {
-      await file.close()
-    }
-  }
 }
 
 // Each pipe belongs to one operation. Unknown messages, partial frames and

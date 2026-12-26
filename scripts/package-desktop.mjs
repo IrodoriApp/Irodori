@@ -39,7 +39,10 @@ const admission = await lstat(marker).catch((error) => {
   if (error.code !== 'ENOENT') throw error
 })
 if (admission && !admission.isFile()) throw Error('Invalid supervisor admission marker.')
-const trial = admission && JSON.parse(await readFile(marker, 'utf8')).trial === true
+const protocol = admission && JSON.parse(await readFile(marker, 'utf8'))
+const trial = protocol?.trial === true
+if (protocol?.discovery && (!macCandidate || trial))
+  throw Error('A shared ZIP is a private Mac candidate only.')
 if (trial ? !macCandidate || !trialVersions.includes(trialVersion) : trialVersion !== undefined)
   throw Error(
     'A private trial requires the matching trial build and a new Mac candidate directory.',

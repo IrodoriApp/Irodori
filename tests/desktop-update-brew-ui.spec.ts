@@ -7,7 +7,7 @@ import { expect, test } from './electron.fixture'
 
 // Exercise the real editor, profile and closed SQLite evidence. The two
 // restarts here are harness-driven, not a native Homebrew qualification.
-const versions = ['0.3.10', '0.3.11', '0.3.13']
+const versions = ['0.3.11', '0.3.13', '0.3.14']
 const fixtures = ['tests/fixtures/photos/alpine-lake.jpg', 'tests/fixtures/sony-zv1.ARW']
 const [jpeg, raw] = fixtures.map((file) => basename(file))
 test.use({
@@ -58,7 +58,7 @@ test('two managed update restarts preserve the editor workspace, history and ori
       timeout: 60_000,
     })
     .toBe(2)
-  for (const file of [raw, jpeg]) {
+  for (const file of [jpeg, raw]) {
     await activateButton(button(`Select ${file}`), 'pointer')
     await expect(page.getByTestId('preview-filename')).toHaveText(file)
     await expect(button(`Select ${file}`)).toHaveAttribute('aria-pressed', 'true')
@@ -80,7 +80,7 @@ test('two managed update restarts preserve the editor workspace, history and ori
     })
     await api.undoEdit(id, second.revision)
     return { history: await api.getEditHistory(id), checkpoint }
-  }, jpeg)
+  }, raw)
   expect(saved.history).toMatchObject({
     canRedo: true,
     settings: { version: 22, exposureEv: 0.5, contrast: 0 },
@@ -101,24 +101,26 @@ test('two managed update restarts preserve the editor workspace, history and ori
       settingsVersion: 22,
       filenames: [jpeg, raw],
       mode: 'editor',
-      active: jpeg,
-      selected: [jpeg],
+      active: raw,
+      selected: [raw],
       checkpoints: 1,
       preview: 'sdr',
-      snapshots: [3, 1],
-      cursors: [1, 0],
+      snapshots: [1, 3],
+      cursors: [0, 1],
     })
     baseline ??= data
     expect(data).toEqual(baseline)
     ;({ app, page } = await irodori.restart())
     await expect(page.getByTestId('app-version')).toHaveText('v' + version)
     await expect(page.getByRole('region', { name: `What’s new in ${version}` })).toContainText(
-      version === '0.3.11' ? 'Work through a folder with Codex' : 'Open and export HEIC photos',
+      version === '0.3.13'
+        ? 'Open and export HEIC photos'
+        : 'Revisit edited photos and compare masks',
     )
     await activateButton(button('Done'))
-    await expect(page.getByTestId('preview-filename')).toHaveText(jpeg)
+    await expect(page.getByTestId('preview-filename')).toHaveText(raw)
     await expect(page.getByTestId('selection-count')).toHaveText('1 selected')
-    await expect(button(`Select ${jpeg}`)).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(`Select ${raw}`)).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByRole('combobox', { name: 'Preview display mode' })).toHaveValue('sdr')
     expect(
       await page.evaluate(async ({ photoId, id }) => {

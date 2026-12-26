@@ -208,11 +208,15 @@ accepted pins and revision floor. A single DER instead of JSON verifies that
 one signer with a floor of 1, not the complete release policy. Without a config
 the app remains offline. Never distribute a build made with a rehearsal key.
 
+For the [private shared ZIP, tap, first-install proof and read-only preflight](MACOS-BREW-DISTRIBUTION.md),
+use the separate preparation workflow. Neither the public wrapper nor the
+discovery feed can authorize a Homebrew installation.
+
 ### Homebrew registration files
 
 **Local preparation only.** [Enrollment](../../docs/desktop-update-research.md#homebrew-enrollment)
 is separate from v1 discovery and never authorizes an upgrade. For a future
-Apple Silicon release newer than 0.3.13, verify a second, independent Ed25519
+Apple Silicon release newer than 0.3.14, verify a second, independent Ed25519
 SPKI DER public key out of band. Set `IRODORI_HOMEBREW_PUBLIC_KEY` to its absolute
 path alongside `IRODORI_DESKTOP_UPDATE_CONFIG` **only at build time**. No pin
 means no registration command. Reusing any discovery pin is refused.

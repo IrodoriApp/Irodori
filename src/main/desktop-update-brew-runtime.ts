@@ -10,6 +10,14 @@ import { readBrewFile } from './desktop-update-brew'
 import { supervisorEnvironment, supervisorRoot } from './desktop-update-brew-channel'
 import { brewCache, privateDirectory } from './desktop-update-brew-installer'
 import { brewTap, brewToken } from './desktop-update-brew-proof'
+import {
+  brewCommit,
+  brewVersion,
+  brewWrapperHash,
+  offlineCurl,
+  rubyExecutableHash,
+  rubyVersion,
+} from './desktop-update-brew-runtime-pins'
 
 const run = promisify(execFile)
 const item = `${brewTap}/${brewToken}`
@@ -58,19 +66,13 @@ export async function prepareBrew(
   }
   const wrapper = await readBrewFile(brew, 1024 * 1024)
   const curlrc = join(root, 'offline.curlrc')
-  requireMatch((await readBrewFile(curlrc, 64, true)).bytes.equals(Buffer.from('proto = "-all"\n')))
-  requireMatch(
-    createHash('sha256').update(wrapper.bytes).digest('hex') ===
-      'c9a27029eb72dab04f4595041f7670bb03b4cb467297abba817883afb23e0bf3',
-  )
+  requireMatch((await readBrewFile(curlrc, 64, true)).bytes.equals(Buffer.from(offlineCurl)))
+  requireMatch(createHash('sha256').update(wrapper.bytes).digest('hex') === brewWrapperHash)
   const vendor = join(prefix, 'Library/Homebrew/vendor/portable-ruby')
-  const ruby = join(vendor, '4.0.10/bin/ruby')
+  const ruby = join(vendor, rubyVersion, 'bin/ruby')
   requireMatch((await realpath(join(vendor, 'current/bin/ruby'))) === ruby)
   const runtime = await readBrewFile(ruby, 16 * 1024 ** 2)
-  requireMatch(
-    createHash('sha256').update(runtime.bytes).digest('hex') ===
-      'b8691ac148f80692b9e1a0f459c1cc94e4c36a1a6f49cc94a78a6428c5579502',
-  )
+  requireMatch(createHash('sha256').update(runtime.bytes).digest('hex') === rubyExecutableHash)
   requireMatch(
     (
       await run('/usr/sbin/spctl', ['--status'], { env: supervisorEnvironment, timeout: 5000 })
@@ -123,7 +125,7 @@ export async function prepareBrew(
     (
       await run('/usr/bin/git', ['--no-optional-locks', '-C', prefix, ...argv], options)
     ).stdout.trim()
-  requireMatch((await git('rev-parse', 'HEAD')) === '17fbd1a26be5a232c38ce78383adb3dd67c6eb13')
+  requireMatch((await git('rev-parse', 'HEAD')) === brewCommit)
   requireMatch(
     !(await git(
       'status',
@@ -144,6 +146,6 @@ export async function prepareBrew(
   }
   // An archive of the same sources without its Git tag emits an
   // unversioned receipt. Reject it before the editor closes.
-  requireMatch((await invoke(['--version'])).stdout.split('\n')[0] === 'Homebrew 7.0.18')
+  requireMatch((await invoke(['--version'])).stdout.split('\n')[0] === `Homebrew ${brewVersion}`)
   return env
 }

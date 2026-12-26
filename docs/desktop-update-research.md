@@ -20,6 +20,9 @@ installation is enabled by this work.
   from the [changelog](../CHANGELOG.md). Only numbered releases enter
   offline notes and the [signed v1 inventory](../scripts/release/README.md#signed-desktop-metadata-v1).
   V1 describes the exact manual packages. It cannot authorize installation.
+  The separate [Mac staging workflow](../scripts/release/MACOS-BREW-DISTRIBUTION.md)
+  binds a reviewed shared ZIP, installed inventory, supervisor, tap and
+  discovery revision to a signed first-install record. It does not deploy them.
 - **Electron main** owns [discovery](desktop-integration.md#optional-update-discovery),
   freshness, trusted keys, device preferences and the highest compatible
   stable build. Checks never download packages. Only a trusted action can
@@ -53,8 +56,9 @@ tap is not live. No current public package can enroll.
    `vaclavklima/irodori/irodori` cask with an explicit per-user app directory,
    `~/Applications/Irodori (Homebrew)`. Do not adopt, move, overwrite or delete
    a manual copy. The cask and download must be authenticated **before**
-   Homebrew evaluates anything. The checks here cannot secure that initial
-   installation retroactively. Open the managed copy at its exact path, not
+   Homebrew evaluates anything. Use the [read-only preflight](../scripts/release/MACOS-BREW-DISTRIBUTION.md#first-install-review)
+   before considering installation. Enrollment cannot secure it retroactively.
+   Open the managed copy at its exact path, not
    by bundle ID. Respect all macOS approval decisions.
 3. In a [separately provisioned build](../scripts/release/README.md#homebrew-registration-files),
    choose **Irodori → Homebrew registration…**. This native command is absent
@@ -251,6 +255,11 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   editor. The public feed returned HTTP 404. Neither tagged editor includes
   the managed handoff, so 0.3.13 → 0.3.14 is **not** an in-app upgrade path.
   The local restart and public download checks are separate results.
+- [Distribution rehearsal #257](../scripts/release/MACOS-BREW-DISTRIBUTION.md#local-evidence--december-26-2026)
+  integrated the 0.3.14 tree, signed and reverified a disposable first-install
+  record, then installed the staged cask in a private prefix from the verified
+  local cache. The 16,625-entry signed inventory matched before and after the
+  install. No packaged editor launch, real profile, live tap or HTTPS upgrade.
 
 [Cleanup #240](https://github.com/VaclavKlima/Irodori/issues/240) retired the
 direct adapter and account-specific handoff tools. The pre-cleanup worktree
@@ -259,8 +268,9 @@ is preserved in the original local clone on `archive/desktop-update-research-240
 do not merge it into the release branch or publish its trial builds.
 
 **Next gate:** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224#issuecomment-7875873859)
-needs a reviewed first install and supervisor provisioning, publisher and
-Homebrew runtime trust, protected extraction and signed package inventory,
+needs a reviewed installer and supervisor provisioning, independent publisher
+and Homebrew runtime trust, a safe way to refresh the authenticated tap,
+protected extraction and installed inventory checks in the actual transaction,
 verified enrollment with a real cask, newer authenticated releases and two
 attended HTTPS upgrades. Verify OS prompts, quarantine, concurrent launches,
 post-migration safety, recovery and retained bytes on real packages. Existing

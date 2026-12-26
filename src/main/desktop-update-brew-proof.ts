@@ -1,10 +1,13 @@
 import { createHash, verify } from 'node:crypto'
+import { join } from 'node:path'
+import { APP_NAME } from '../shared/app-identity.ts'
 import {
   compareStableVersions,
   desktopAsset,
   desktopFeedLifetime,
   type DesktopBuild,
 } from './desktop-releases.ts'
+import { brewBundleId, brewTrial, trialVersions } from './desktop-update-brew-layout.ts'
 import { checkBrewArchive } from './desktop-update-download.ts'
 import type { Discovery } from './desktop-update-install.ts'
 import { desktopPublicKey, type DesktopUpdateConfig } from './desktop-update-source.ts'
@@ -13,7 +16,43 @@ export const brewTap = 'vaclavklima/irodori'
 export const brewToken = 'irodori'
 export const brewApp = 'Irodori.app'
 export const brewAppDirectory = 'Irodori (Homebrew)'
-export const lastPreEnrollment = '0.3.13'
+export const lastPreEnrollment = '0.3.14'
+const [tapOwner, tapName] = brewTap.split('/')
+export const tapDirectory = join('Library/Taps', tapOwner, `homebrew-${tapName}`)
+
+export function codeRequirement(version: string, cdhash: string) {
+  return [
+    `-R=identifier "${brewBundleId}"`,
+    `cdhash H"${cdhash}"`,
+    `info[CFBundleVersion] = "${version}"`,
+    `info[CFBundleShortVersionString] = "${version}"`,
+    `info[CFBundleExecutable] = "${APP_NAME}"`,
+    'info[LSMinimumSystemVersion] = "26.0"',
+  ].join(' and ')
+}
+
+export const supervisorFiles = ['node', 'owner.mjs', 'irodori-brew'] as const
+export type SupervisorPins = Record<(typeof supervisorFiles)[number], string>
+
+export function checkSupervisorPins(pins: SupervisorPins) {
+  if (
+    !pins ||
+    Object.keys(pins).length !== supervisorFiles.length ||
+    supervisorFiles.some(
+      (name) => typeof pins[name] !== 'string' || !/^[a-f0-9]{64}$/.test(pins[name]),
+    )
+  )
+    throw Error('Expected the independently reviewed private supervisor pins.')
+}
+
+// The offline trial signs real identities but has its own bundle ID and
+// transport. Neither a real editor nor the release tap may consume those.
+export function eligibleBrewVersion(version: string) {
+  return (
+    compareStableVersions(version, lastPreEnrollment) > 0 &&
+    trialVersions.includes(version) === brewTrial
+  )
+}
 
 export function enrollmentKey(encoded: string, discovery: DesktopUpdateConfig | null) {
   if (!discovery || discovery.publicKeys.includes(encoded))

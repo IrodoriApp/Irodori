@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 import { machine } from 'node:os'
 import { promisify } from 'node:util'
-import { compareStableVersions, type DesktopBuild, type DesktopFeed } from './desktop-releases'
-import { settingsFiles } from './resource-settings'
+import { compareStableVersions, type DesktopBuild, type DesktopFeed } from './desktop-releases.ts'
+import { settingsFiles } from './resource-settings.ts'
 
 export type DesktopRuntime =
   | { platform: 'darwin'; arch: 'arm64'; productVersion: string }

@@ -50,7 +50,7 @@ def check_deployment_target(bundle):
     print(f"Checked {len(targets)} arm64 binaries; maximum deployment target: macOS {MINIMUM_MACOS}.")
 
 
-def package(dist, cache, destination):
+def check_candidate(dist):
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise ValueError("Build and verify the download on an Apple Silicon Mac.")
     version = json.loads((ROOT / "package.json").read_bytes())["version"]
@@ -58,6 +58,7 @@ def package(dist, cache, destination):
     module = dist / "Irodori.app/Contents/Resources/app"
     package_info = json.loads((module / "package.json").read_bytes())
     if (info["CFBundleIdentifier"] != "io.github.vaclavklima.Irodori" or
+            info["CFBundleExecutable"] != "Irodori" or
             info["CFBundleShortVersionString"] != version or
             info["CFBundleVersion"] != version or package_info["version"] != version or
             package_info["main"] != "out/main/index.js" or
@@ -66,15 +67,20 @@ def package(dist, cache, destination):
     for name in ("mac-entry.mjs", "mac-editor.cjs", "qualification.cjs", "irodori-mac-update"):
         if (module / name).exists() or (module / name).is_symlink():
             raise ValueError("Private updater files must not be distributed.")
-    admission = module / "out/main/homebrew-admission.json"
-    if (admission.exists() or admission.is_symlink() or
-            any(b"homebrew-supervisor" in path.read_bytes() for path in (module / "out/main").rglob("*.js"))):
-        raise ValueError("Private Homebrew qualification builds must not be distributed.")
     directions = (TOOLS / "MACOS-README.md").read_text()
     for link in (f"tree/v{version}", f"releases/download/v{version}/Irodori-{version}-linux-x64-sources.tar.zst",
                  f"releases/download/v{version}/ffmpeg-2b68d2ba.tar.gz"):
         if f"https://github.com/VaclavKlima/Irodori/{link})" not in directions:
             raise ValueError("Review source links for this application version.")
+    return version, module
+
+
+def package(dist, cache, destination):
+    version, module = check_candidate(dist)
+    admission = module / "out/main/homebrew-admission.json"
+    if (admission.exists() or admission.is_symlink() or
+            any(b"homebrew-supervisor" in path.read_bytes() for path in (module / "out/main").rglob("*.js"))):
+        raise ValueError("Private Homebrew qualification builds must not be distributed.")
     wrap_checked(dist, cache, destination, version, TOOLS / "MACOS-README.md")
 
 

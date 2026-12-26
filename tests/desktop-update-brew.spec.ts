@@ -49,9 +49,9 @@ test('trial notes and local transfers are limited to the exact next private edit
   const changelog = readFileSync('CHANGELOG.md', 'utf8')
   const [first, second, last] = trialVersions
   expect(() => desktopHistory(changelog, second)).toThrow(/Missing desktop changelog/)
-  expect(() => trialRequest('.', '0.3.13')).toThrow(/Unknown trial/)
+  expect(() => trialRequest('.', '0.3.14')).toThrow(/Unknown trial/)
   const history = trialHistory(changelog, second)
-  expect(history.at(-3)?.version).toBe('0.3.13')
+  expect(history.at(-3)?.version).toBe('0.3.14')
   expect(history.slice(-2).map((entry) => entry.version)).toEqual([first, second])
   const downloads = downloadFolder()
   const home = join(downloads, '..')

@@ -1,15 +1,16 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, opendir, readlink, realpath, rmdir, statfs, unlink } from 'node:fs/promises'
+import { lstat, mkdir, opendir, readlink, rmdir, statfs, unlink } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from './desktop-releases'
+import type { BrewEnrollment } from './desktop-update-brew'
 import {
   brewFile,
   brewFileIdentity,
+  privateDirectory,
   readBrewFile,
-  type BrewEnrollment,
-} from './desktop-update-brew'
+} from './desktop-update-brew-files'
 import { brewToken } from './desktop-update-brew-proof'
 import {
   brewArchiveFilename,
@@ -125,16 +126,7 @@ async function exists(path: string) {
   }
 }
 
-export async function privateDirectory(path: string) {
-  const info = await lstat(path, { bigint: true })
-  requireMatch(
-    info.isDirectory() &&
-      info.uid === BigInt(process.getuid!()) &&
-      (info.mode & 0o777n) === 0o700n &&
-      (await realpath(path)) === path,
-  )
-  return brewFileIdentity(info)
-}
+export { privateDirectory }
 
 // Never let fetch repoint someone else's shortcut. On discard unlink only
 // the direct relative link Homebrew created for the exact cached archive.

@@ -7,7 +7,7 @@ import {
   type DesktopRelease,
 } from '../../src/main/desktop-releases.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
-import { trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
+import { trialBaseVersion, trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
 
 // First release writing each format pair, newest change first, independent of platform.
 // The verification target checks the final pair against the application constants.
@@ -61,7 +61,7 @@ export function desktopHistory(changelog: string, through: string): DesktopRelea
 export function trialHistory(changelog: string, version: string) {
   const index = trialVersions.indexOf(version)
   if (index < 0) throw Error('Unknown trial version.')
-  const base = desktopHistory(changelog, '0.3.13')
+  const base = desktopHistory(changelog, trialBaseVersion)
   const history = [...base]
   for (const [step, number] of trialVersions.slice(0, index + 1).entries()) {
     history.push({

@@ -104,9 +104,23 @@ For the [HEIC-enabled private kit](../scripts/release/MACOS-BREW-TRIAL.md)
 add `--target heic --target native-hdr-mask-capability --target export-encoder-selection`
 to the command above. The transfer target covers the two allowed local paths,
 the final version, wrong URLs, missing and corrupt archives and separation
-from the real changelog. The editor fixture now includes the 0.3.13 notes.
+from the real changelog. The editor fixture edits the Sony RAW and checks
+the 0.3.13 and 0.3.14 notes, saved history, checkpoint and Redo on restart.
 It still simulates the installer. Do not run `desktop-package` on a trial:
 that target supplies an isolated profile switch, which these builds must refuse.
+
+### Homebrew distribution staging
+
+Add `--target desktop-update-distribution` to the [supervisor checks](#homebrew-supervisor).
+On Apple Silicon this exercises the [offline publisher and verifier](../scripts/release/MACOS-BREW-DISTRIBUTION.md)
+with disposable keys, an ad-hoc signed non-GUI test bundle, a real `ditto`
+ZIP and an inert supervisor. It checks a first release and a signed forward
+transition, stale and altered inputs, key separation, output isolation,
+manual admission, first-install planning and collisions. It does not evaluate
+Ruby, run the kit, change a real profile or visit a release URL. The
+`preflight` CLI additionally checks the real console user, OS, disk,
+Gatekeeper and pinned Homebrew installation; use the isolated planning
+fixture for automated tests, not a user's profile.
 
 ### Homebrew download only
 

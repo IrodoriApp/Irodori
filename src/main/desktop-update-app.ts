@@ -3,7 +3,7 @@ import { lstatSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { APP_NAME } from '../shared/app-identity'
 import type { UpdateView } from '../shared/desktop-updates'
-import { runningBrewCopy } from './desktop-update-brew'
+import { manualBrewCandidate, runningBrewCopy } from './desktop-update-brew'
 import {
   admitBrewEditor,
   DetachedBrewOwner,
@@ -21,6 +21,7 @@ import { DesktopUpdates, type DesktopUpdateOptions } from './desktop-updates'
 declare const __IRODORI_DESKTOP_UPDATE_CONFIG__: DesktopUpdateConfig | null
 declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string | null
 declare const __IRODORI_PRIVATE_BREW_SUPERVISOR__: SupervisorPins | null
+declare const __IRODORI_PRIVATE_BREW_SHARED__: boolean
 
 // Do this before configureAppIdentity creates a profile or Chromium takes
 // the single-instance lock. A misplaced trial must not open the normal app.
@@ -112,6 +113,15 @@ export function addBrewEnrollment(menu: Menu, available: () => BrowserWindow | n
 // evidence must never fall through to an unguarded normal launch.
 export async function admitManagedUpdate() {
   if (!__IRODORI_PRIVATE_BREW_SUPERVISOR__) return
+  if (
+    __IRODORI_PRIVATE_BREW_SHARED__ &&
+    app.isPackaged &&
+    !app.commandLine.hasSwitch('user-data-dir') &&
+    app.getPath('exe') === process.execPath &&
+    app.getPath('userData') === app.getPath('sessionData') &&
+    (await manualBrewCandidate(brewLayout().home, process.execPath, app.getPath('userData')))
+  )
+    return
   const enrollment =
     __IRODORI_HOMEBREW_PUBLIC_KEY__ && appEnrollment(__IRODORI_HOMEBREW_PUBLIC_KEY__)
   if (!enrollment) throw Error('The private managed editor cannot open this profile.')

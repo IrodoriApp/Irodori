@@ -8,6 +8,7 @@ import { DESKTOP_ID } from '../shared/desktop-identity.ts'
 declare const __IRODORI_BREW_TRIAL__: boolean
 export const brewTrial = typeof __IRODORI_BREW_TRIAL__ !== 'undefined' && __IRODORI_BREW_TRIAL__
 export const trialId = `${DESKTOP_ID}.BrewTrial`
+export const trialBaseVersion = '0.3.14'
 export const trialVersions = ['0.251.1', '0.251.2', '0.251.3']
 export const brewBundleId = brewTrial ? trialId : DESKTOP_ID
 

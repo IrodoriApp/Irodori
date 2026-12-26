@@ -10,7 +10,7 @@ needed in that account. The private prefix is a Homebrew Tier 3 configuration.
 
 ## Prepare without launching
 
-From the integrated 0.3.13 checkout with [native prerequisites](../../docs/install.md#native-prerequisites),
+From the integrated 0.3.14 checkout with [native prerequisites](../../docs/install.md#native-prerequisites),
 Python 3.12, Node 24, cached npm/Electron and locked Cargo inputs, local
 Homebrew tag `7.0.18` and at least 12 GiB free after setup:
 

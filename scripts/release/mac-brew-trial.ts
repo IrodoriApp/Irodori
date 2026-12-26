@@ -27,7 +27,7 @@ import {
   type DesktopBuild,
   type DesktopFeed,
 } from '../../src/main/desktop-releases.ts'
-import { trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
+import { trialBaseVersion, trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
 import { desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
 import { trialHistory } from './desktop-highlights.ts'
@@ -113,7 +113,7 @@ async function prepare(work: string, home: string) {
     copyFileSync(source, join(home, file.endsWith('.md') ? 'inputs' : 'Photos', basename(file)))
   }
   runtime(inputs)
-  copyFileSync(`${tools}/mac-brew-trial-inventory.py`, join(inputs, 'inventory.py'))
+  copyFileSync(`${tools}/mac-brew-inventory.py`, join(inputs, 'inventory.py'))
   const hashes: Record<string, string> = {}
   for (const name of hashedInputs)
     hashes[name] = createHash('sha256')
@@ -219,7 +219,7 @@ async function prepare(work: string, home: string) {
       requirements: { minimumMacOS: '26.0' },
       size: statSync(archive).size,
       sha256,
-      upgradeFrom: source ?? '0.3.13',
+      upgradeFrom: source ?? trialBaseVersion,
     }
     await verifyDesktopArchive(archive, release)
     const tap = join(inputs, version)
@@ -287,7 +287,7 @@ async function prepare(work: string, home: string) {
 
 assert(process.platform === 'darwin' && process.arch === 'arm64' && process.getuid!() > 0)
 assert.equal(process.argv.length, 2, 'Usage: node scripts/release/mac-brew-trial.ts')
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.3.13')
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, trialBaseVersion)
 assert(!existsSync('artifacts/verification/.invocation-lock'))
 const space = statfsSync(cache)
 assert(space.bavail * space.bsize >= 12 * 1024 ** 3, 'Need 12 GiB free.')

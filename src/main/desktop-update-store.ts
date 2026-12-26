@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { skyModelNotice } from '../shared/sky-model-license'
+import { skyModelNotice } from '../shared/sky-model-license.ts'
 import {
   compareStableVersions,
   highlightsFile,
   maxDesktopFeedBytes,
   validateDesktopHistory,
   type DesktopRelease,
-} from './desktop-releases'
-import { settingsFiles } from './resource-settings'
+} from './desktop-releases.ts'
+import { settingsFiles } from './resource-settings.ts'
 
 interface UpdateState {
   schema: 1

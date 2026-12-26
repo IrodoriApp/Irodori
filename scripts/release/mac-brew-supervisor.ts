@@ -8,7 +8,8 @@ import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { build } from 'esbuild'
-import { enrollmentKey } from '../../src/main/desktop-update-brew-proof.ts'
+import { enrollmentKey, supervisorFiles } from '../../src/main/desktop-update-brew-proof.ts'
+import { offlineCurl } from '../../src/main/desktop-update-brew-runtime-pins.ts'
 import { desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
 
 const [config, pin, output, mode] = process.argv.slice(2)
@@ -78,7 +79,7 @@ await build({
   },
 })
 const hashes: Record<string, string> = {}
-for (const name of ['node', 'owner.mjs', 'irodori-brew']) {
+for (const name of supervisorFiles) {
   const path = join(destination, name)
   await chmod(path, name === 'owner.mjs' ? 0o600 : 0o700)
   if (name !== 'owner.mjs') execFileSync('/usr/bin/codesign', ['--verify', '--strict', path])
@@ -87,7 +88,7 @@ for (const name of ['node', 'owner.mjs', 'irodori-brew']) {
   hashes[name] = hash.digest('hex')
 }
 await writeFile(join(destination, 'owner.lock'), '', { mode: 0o600, flag: 'wx' })
-await writeFile(join(destination, 'offline.curlrc'), 'proto = "-all"\n', {
+await writeFile(join(destination, 'offline.curlrc'), offlineCurl, {
   mode: 0o600,
   flag: 'wx',
 })
