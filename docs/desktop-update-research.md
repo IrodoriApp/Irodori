@@ -236,7 +236,8 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
 - [Attended supervisor trial](../scripts/release/MACOS-BREW-TRIAL.md#attended-trial--december-26-2026):
   after initial Gatekeeper approval, both packaged **local** updates
   (0.251.1 → 0.251.2 → 0.251.3) reopened without another macOS security
-  prompt. Both passed live identity, receipt, health and cleanup checks.
+  prompt. The operator confirmed What’s New opened automatically both times.
+  Both updates passed live identity, receipt, health and cleanup checks.
   The final closed-store report matched the original edits, Redo position,
   checkpoint, workspace, SDR preference and photo hashes. This was not
   a live tap, public release, migration or failure-recovery trial.

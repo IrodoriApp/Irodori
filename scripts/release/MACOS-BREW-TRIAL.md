@@ -144,7 +144,8 @@ and package checks passed after those changes.
 ## Attended trial — December 26, 2026
 
 **Both supervised upgrades reopened the editor.** The operator confirmed
-no additional macOS security prompts after the initial Gatekeeper warning
+that What’s New opened automatically on both 0.251.2 and 0.251.3, with no
+additional macOS security prompts after the initial Gatekeeper warning
 and approval of 0.251.1. Gatekeeper stayed enabled. This was a fresh kit
 from `9ba6a20` built in the Standard account on the same M4 Pro, macOS
 27.2.1 (26B131), APFS, with private Homebrew 7.0.18. It did not reuse the
@@ -169,12 +170,13 @@ December 20 archives or keys.
   returned `ok` for both the catalog (34) and folder settings (22).
 - Before teardown, `du -sk` measured 5,243,312 KiB in the trial tree,
   including 2,441,088 KiB of inputs and 802,880 KiB of initial setup cache.
-  These are not pending update downloads. The separate build tar occupied
-  2,598,332 KiB.
+  These were not pending update downloads. The separate build tar occupied
+  2,598,332 KiB. Both the tar and the disposable installation were removed
+  from the Standard account after verification. Free space increased by
+  2.48 GiB and 5.01 GiB respectively.
 
-The launch markers do not prove that What’s New appeared or remained open
-across app switching. That observation and click-to-ready times were not
-recorded. The local recipe refresh, disposable keys and unchanged storage
-formats do not qualify production HTTPS delivery, publisher trust, migration
-or rollback. [Mac release qualification](https://github.com/VaclavKlima/Irodori/issues/224)
+We did not time the restarts or confirm whether What’s New stayed open
+across app switching. The local recipe refresh, disposable keys and unchanged
+storage formats do not qualify production HTTPS delivery, publisher trust,
+migration or rollback. [Mac release qualification](https://github.com/VaclavKlima/Irodori/issues/224)
 remains open.
