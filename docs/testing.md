@@ -157,8 +157,10 @@ offline backup custody or Gatekeeper. Never use production keys for tests.
 
 `npm run verify -- --target desktop-release-keys --target desktop-update-bridge --target desktop-update-distribution --target desktop-releases --target desktop-update-enrollment --target desktop-update-handoff --target verification`
 also exercises disposable key creation, explicit approval, backup read-back,
-loss of the original directory, restoration, and wrong-role, stale, corrupt
-or missing inputs. The vault is simulated. No live CLI authentication,
+loss of the original directory, restoration, public-only handoff from a
+separate encrypted copy, and wrong-role, stale, corrupt or missing inputs.
+The [owner's offline check](../scripts/release/MACOS-RELEASE-KEYS.md#prove-recovery-without-1password)
+requires a separate terminal exercise. The vault is simulated. No live CLI authentication,
 1Password account, Touch ID or real signing directory is used. Only the
 owner should run the [separate disposable vault rehearsal](../scripts/release/MACOS-RELEASE-KEYS.md#rehearse-first).
 

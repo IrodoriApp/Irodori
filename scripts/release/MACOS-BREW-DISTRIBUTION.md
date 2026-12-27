@@ -115,8 +115,10 @@ published 0.3.14 ZIP. The steps below are for local rehearsal only.
 
 Use the [Mac build prerequisites](README.md#apple-silicon-download) and
 the [independently reviewed public inputs](#trust-and-keys), including
-the original `desktop.json`. Compare the policy digest on the build host
-with the offline record; never copy private keys to that host.
+the original `desktop.json`. The [offline backup check](MACOS-RELEASE-KEYS.md#prove-recovery-without-1password)
+can reconstruct these public inputs for the attended Mac workflow.
+Compare the policy digest on the build host with the offline record;
+never copy private keys to that host.
 Use the **same** policy and key set for the subsequent signed Setup.
 Leave all other update variables unset. Use a verified source cache and
 new build and output directories:

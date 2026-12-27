@@ -12,7 +12,7 @@ import {
 } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir, userInfo } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { isDeepStrictEqual } from 'node:util'
 import {
@@ -55,9 +55,7 @@ async function confirm(vault: Vault, summary: string, word: string) {
   if (!(await vault.approve(message, word))) throw Error('Canceled before this vault operation.')
 }
 
-// No account discovery, service tokens, shell interpolation or configurable
-// executables. Never forward provider output or exceptions to the terminal.
-export async function macVault(account: string, vault: string): Promise<Vault> {
+export async function requireOwnerTerminal() {
   if (
     process.platform !== 'darwin' ||
     process.arch !== 'arm64' ||
@@ -72,6 +70,12 @@ export async function macVault(account: string, vault: string): Promise<Vault> {
     (await lstat('/dev/console')).uid !== process.getuid!()
   )
     throw Error('Use an interactive Terminal on the signed-in Apple Silicon Mac.')
+}
+
+// No account discovery, service tokens, shell interpolation or configurable
+// executables. Never forward provider output or exceptions to the terminal.
+export async function macVault(account: string, vault: string): Promise<Vault> {
+  await requireOwnerTerminal()
   const op = await realpath('/opt/homebrew/bin/op')
   const requirement =
     'anchor apple generic and identifier "com.1password.op" and ' +
@@ -190,10 +194,10 @@ function parse(bytes: Buffer) {
   }
 }
 
-function unlock(vault: Vault, role: ReleaseRole, policy: string, backup: Backup) {
+function unlock(vault: Vault, role: ReleaseRole, policy: string, encrypted: string) {
   return withPassword(vault, role, policy, (passphrase) => {
     try {
-      const key = createPrivateKey({ key: backup.keys[role], format: 'pem', passphrase })
+      const key = createPrivateKey({ key: encrypted, format: 'pem', passphrase })
       requireValid(key.asymmetricKeyType === 'ed25519')
       return key
     } catch {
@@ -214,18 +218,27 @@ function publicTrust(pins: Record<ReleaseRole, Buffer>, minimumRevision: number)
   }
 }
 
+type ReadPublicKey = (role: ReleaseRole, encrypted: string) => KeyObject
+
 // Derive the public keys from the restored private keys. Neither the vault
 // nor a new computer gets to choose a replacement for the owner's policy.
-function recover(vault: Vault, policy: string, data: Buffer) {
-  const backup = decode(data)
+function verifyRecovery(backup: Backup, policy: string, derive: ReadPublicKey) {
   const pins = {} as Record<ReleaseRole, Buffer>
   for (const role of roles) {
-    const secret = unlock(vault, role, policy, backup)
-    pins[role] = publicKey(createPublicKey(secret))
+    const key = derive(role, backup.keys[role])
+    requireValid(key.type === 'public' && key.asymmetricKeyType === 'ed25519')
+    pins[role] = publicKey(key)
   }
   const trust = publicTrust(pins, backup.minimumRevision)
-  requireValid(releasePolicy(trust).policy === policy)
-  return { pins, trust }
+  if (releasePolicy(trust).policy !== policy)
+    throw Error('Recovered public keys or revision floor differ from the recorded policy.')
+  return { pins, trust, policy }
+}
+
+function recover(vault: Vault, policy: string, data: Buffer) {
+  return verifyRecovery(decode(data), policy, (role, encrypted) =>
+    createPublicKey(unlock(vault, role, policy, encrypted)),
+  )
 }
 
 async function newDestination(root: string) {
@@ -233,20 +246,52 @@ async function newDestination(root: string) {
   const existing = await lstat(root).catch((error) => {
     if (error.code !== 'ENOENT') throw error
   })
-  if (existing) throw Error('Signing directory already exists. Never overwrite or regenerate it.')
+  if (existing) throw Error('Destination already exists. Never overwrite or regenerate it.')
 }
 
-async function save(root: string, data: Buffer, recovered: ReturnType<typeof recover>) {
-  const { pins, trust } = recovered
+async function writeTrust(
+  root: string,
+  { pins, trust, policy }: ReturnType<typeof verifyRecovery>,
+) {
   await mkdir(root, { mode: 0o700 })
   await privateDirectory(root)
   const write = (path: string, bytes: Buffer | string) =>
     writeFile(join(root, path), bytes, { flag: 'wx', mode: 0o600, flush: true })
-  await mkdir(join(root, 'trust'), { mode: 0o700 })
-  for (const role of roles) await write(`trust/${role}.der`, pins[role])
-  await write('trust/desktop.json', JSON.stringify(trust.config))
+  for (const role of roles) await write(`${role}.der`, pins[role])
+  await write('desktop.json', JSON.stringify(trust.config))
+  requireValid((await readReleasePolicy(root)).policy === policy)
+}
+
+async function save(root: string, data: Buffer, recovered: ReturnType<typeof recover>) {
+  await mkdir(root, { mode: 0o700 })
+  await privateDirectory(root)
+  await writeTrust(join(root, 'trust'), recovered)
   // The encrypted file is the last step. A partial set cannot sign.
-  await write(filename, data)
+  await writeFile(join(root, filename), data, { flag: 'wx', mode: 0o600, flush: true })
+}
+
+// No local key set or vault needed. Read only the encrypted recovery file,
+// never copy directory contents or let the backup supply the trusted policy.
+export async function checkOfflineBackup(
+  directory: string,
+  policy: string,
+  destination: string,
+  derive: ReadPublicKey,
+) {
+  checkPolicy(policy)
+  const source = resolve(directory)
+  const target = resolve(destination)
+  const local = signingRoot()
+  for (const path of [source, target])
+    if (path === local || path.startsWith(local + sep))
+      throw Error('Use a separate offline backup, not the signing directory.')
+  if (target === source || target.startsWith(source + sep))
+    throw Error('Keep public build inputs separate from the backup.')
+  await newDestination(target)
+  await privateDirectory(source)
+  const { bytes } = await readBrewFile(join(source, filename), 4096, true)
+  const recovered = verifyRecovery(decode(bytes), policy, derive)
+  await writeTrust(target, recovered)
 }
 
 // Never turn a lost Mac or a failed sync into a second set of credentials.
@@ -434,7 +479,7 @@ export async function signWithVault(
   // Don't pin a key in a release until it has a byte-identical recovery copy.
   if (!download(vault, policy).equals(bytes))
     throw Error('The backed-up keys do not match this Mac. Stop and check recovery.')
-  const key = unlock(vault, role, policy, backup)
+  const key = unlock(vault, role, policy, backup.keys[role])
   requireValid(createPublicKey(key).equals(expected))
   const signature = sign(null, data, key)
   requireValid(verify(null, payload, expected, signature))

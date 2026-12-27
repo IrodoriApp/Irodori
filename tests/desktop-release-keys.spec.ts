@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, randomBytes, verify } from 'node:crypto'
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -18,6 +19,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { roles, type ReleaseRole } from '../scripts/release/mac-release-policy'
 import {
   backupKeys,
+  checkOfflineBackup,
   createKeys,
   rehearseRecovery,
   restoreKeys,
@@ -25,6 +27,7 @@ import {
   type Vault,
 } from '../scripts/release/mac-release-vault'
 import { signingArguments } from '../scripts/release/release-signature'
+import { readSetupTrust } from '../src/main/desktop-update-setup-proof'
 
 // No external provider, account or real key directory in these tests.
 const account = 'a'.repeat(26)
@@ -175,6 +178,91 @@ test('a replacement Mac recovers the original three signers from the vault alone
     expect(output.includes(passphrase.toString())).toBe(false)
   expect(output.includes('BEGIN PRIVATE KEY')).toBe(false)
   expect(f.returned.every((bytes) => bytes.every((byte) => byte === 0))).toBe(true)
+})
+
+function offlineReader(passwords: Map<string, Buffer>, policy: string) {
+  return (role: ReleaseRole, encrypted: string) =>
+    createPublicKey(
+      createPrivateKey({
+        key: encrypted,
+        format: 'pem',
+        passphrase: passwords.get(`Irodori ${role} ${policy}`),
+      }),
+    )
+}
+
+test('an offline copy and separate passwords reconstruct exactly the public inputs for the bridge build', async () => {
+  const f = fixture()
+  const policy = await createKeys(mac, f.provider, 7)
+  const trust = join(mac, 'trust')
+  const expected = await readSetupTrust(trust)
+  const pins = (path: string) =>
+    execFileSync(process.execPath, ['scripts/release/mac-bridge-trust.ts', 'pins', path])
+  const original = pins(trust)
+  const offline = join(root, 'offline')
+  mkdirSync(offline, { mode: 0o700 })
+  const copy = readFileSync(join(mac, filename))
+  writeFileSync(join(offline, filename), copy, { mode: 0o600 })
+  writeFileSync(join(offline, 'unrelated'), 'never transfer this')
+  const paper = new Map(f.passwords)
+  rmSync(mac, { recursive: true })
+  f.passwords.clear()
+  f.calls.length = 0
+  const derive = offlineReader(paper, policy)
+  await checkOfflineBackup(offline, policy, replacement, derive)
+  expect(f.calls).toEqual([])
+  expect(readdirSync(replacement).sort()).toEqual([
+    'desktop.der',
+    'desktop.json',
+    'enrollment.der',
+    'setup.der',
+  ])
+  expect(await readSetupTrust(replacement)).toEqual(expected)
+  expect(pins(replacement)).toEqual(original)
+  expect(readFileSync(join(offline, filename))).toEqual(copy)
+  await expect(checkOfflineBackup(offline, policy, replacement, derive)).rejects.toThrow(
+    /already exists/,
+  )
+})
+
+test('offline verification refuses unsafe copies, wrong credentials and policy substitutions before writing', async () => {
+  const f = fixture()
+  const policy = await createKeys(mac, f.provider, 7)
+  const offline = join(root, 'offline')
+  mkdirSync(offline, { mode: 0o700 })
+  const file = join(offline, filename)
+  const bytes = readFileSync(join(mac, filename))
+  const derive = offlineReader(f.passwords, policy)
+  const check = () => checkOfflineBackup(offline, policy, replacement, derive)
+  symlinkSync(join(mac, filename), file)
+  await expect(check()).rejects.toThrow()
+  rmSync(file)
+  writeFileSync(file, bytes, { mode: 0o600 })
+  await expect(checkOfflineBackup(offline, policy, join(offline, 'trust'), derive)).rejects.toThrow(
+    /separate/,
+  )
+  await expect(checkOfflineBackup(offline, '0'.repeat(64), replacement, derive)).rejects.toThrow(
+    /recorded policy/,
+  )
+  const record = JSON.parse(bytes.toString())
+  writeFileSync(file, JSON.stringify({ ...record, minimumRevision: 1 }))
+  await expect(check()).rejects.toThrow(/recorded policy/)
+  writeFileSync(file, bytes)
+  chmodSync(file, 0o644)
+  await expect(check()).rejects.toThrow()
+  chmodSync(file, 0o600)
+  f.passwords.set(`Irodori setup ${policy}`, Buffer.alloc(48, 65))
+  await expect(check()).rejects.toThrow()
+  expect(existsSync(replacement)).toBe(false)
+  const denied = spawnSync(
+    process.execPath,
+    ['scripts/release/mac-release-keys.ts', 'offline-check', offline, policy, replacement],
+    { input: 'not an interactive terminal\n', encoding: 'utf8' },
+  )
+  expect(denied.status).not.toBe(0)
+  expect(denied.stderr).toContain('interactive Terminal')
+  expect(denied.stdout).toBe('')
+  expect(existsSync(replacement)).toBe(false)
 })
 
 test('wrong credentials, altered backups and an untrusted replacement cannot publish a key set', async () => {

@@ -90,17 +90,64 @@ does not prove independent access. Keep the generated titles unchanged.
 After a timeout check the vault before doing anything else. Never replace
 an existing Document to resolve a mismatch.
 
-Retain an **independent offline fallback**: back up only the encrypted
-`~/.irodori-signing/irodori-signing.json` on encrypted removable media.
-Keep a separately secured offline record of the three corresponding
-passphrases, not on that media. The `keys` fields (`desktop`, `enrollment`,
-`setup`) are encrypted PEM strings. On a trusted offline machine extract
-only those encrypted strings and use the [OpenSSL recovery checks](MACOS-BREW-DISTRIBUTION.md#prove-recovery-before-signing)
-with the independent public files. Test this fallback before relying on it.
+## Prove recovery without 1Password
+
+The Emergency Kit helps recover the **account**, not the signing keys.
+Keep an independent, legible offline record of the `desktop`, `enrollment`
+and `setup` Login passwords, labelled by role, in a secure place **separate**
+from the encrypted backup. Never put them in a command, clipboard history,
+script, screenshot or chat. Keep the original public policy record separately.
+
+On the signing Mac choose a mounted, encrypted removable volume that
+supports private file permissions. Check the volume and replace the drive
+name below. Copy only the encrypted file into a **new** private directory.
+If the directory already exists or any command fails, stop and inspect it;
+do not overwrite the backup or rerun `create`.
+
+```sh
+BACKUP="/Volumes/YOUR_ENCRYPTED_DRIVE/Irodori Recovery"
+(
+  set -eu
+  umask 077
+  file=irodori-signing.json
+  mkdir -m 700 "$BACKUP"
+  cp -n "$HOME/.irodori-signing/$file" "$BACKUP/$file"
+  cmp "$HOME/.irodori-signing/$file" "$BACKUP/$file"
+)
+```
+
+Eject and reconnect the volume. On a trusted, disconnected Apple Silicon
+Mac with Node 24+, Homebrew OpenSSL (`/opt/homebrew/bin/openssl`) and
+the reviewed tools, use a fresh Terminal. Set `BACKUP` to the reconnected
+directory and `POLICY_SHA256` from the **original independent record**.
+Choose a new `TRUST` directory outside the backup, signing directory and
+checkout. Run:
+
+```sh
+TRUST="$HOME/Irodori Release Trust"
+node scripts/release/mac-release-keys.ts offline-check "$BACKUP" "$POLICY_SHA256" "$TRUST"
+```
+
+Type each separately recorded password **only** at its hidden OpenSSL
+passphrase prompt, one role at a time. This does not call `op`, require
+the original Mac, sign anything, or write private keys. It checks each
+encrypted key, derives its public key and matches all roles and the
+revision floor against the supplied policy **before** creating `TRUST`.
+No network connection is needed. The command does not disconnect the Mac
+or verify that your chosen volume is encrypted or physically separate.
+
+After success, eject the backup. Independently compare the output of
+`node scripts/release/mac-bridge-trust.ts pins "$TRUST"` with the original
+record. Only `desktop.json`, `desktop.der`, `enrollment.der` and `setup.der`
+belong in this handoff. Use this `TRUST` for the
+[manual bridge build](MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge).
+If the vault is lost, the backup's three `keys` fields remain standard
+encrypted PKCS#8 PEM strings for the [offline procedure](MACOS-BREW-DISTRIBUTION.md#prove-recovery-before-signing).
+The public handoff alone cannot sign or replace the lost vault.
 
 ## Sign a reviewed release
 
-Copy only the public `trust/` files to the independent `TRUST` directory.
+Use only the verified public files in the independent `TRUST` directory.
 Keep the encrypted parent directory out of all checkouts, builds and staging.
 Follow the [distribution review](MACOS-BREW-DISTRIBUTION.md) unchanged.
 For each signing command omit the private-key pipe or stdin redirection
