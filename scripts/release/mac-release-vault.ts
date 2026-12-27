@@ -27,7 +27,7 @@ export interface Vault {
   account: string
   vault: string
   rehearsal?: true
-  run: (args: string[], input?: Buffer) => Buffer
+  run: (args: string[]) => Buffer | null
   approve: (summary: string, word: string) => Promise<boolean>
 }
 
@@ -90,7 +90,7 @@ export async function macVault(account: string, vault: string): Promise<Vault> {
         reader.close()
       }
     },
-    run(args, input) {
+    run(args) {
       const checked = spawnSync(
         '/usr/bin/codesign',
         ['--verify', '--strict', '--arch', 'arm64', `-R=${requirement}`, op],
@@ -104,20 +104,24 @@ export async function macVault(account: string, vault: string): Promise<Vault> {
           OP_BIOMETRIC_UNLOCK_ENABLED: 'true',
         },
         cwd: '/',
-        input,
-        stdio: ['pipe', 'pipe', 'ignore'],
+        stdio: ['ignore', 'pipe', 'ignore'],
         timeout: 90_000,
         maxBuffer: 32 * 1024,
       })
       if (result.status !== 0 || result.error) {
         result.stdout?.fill(0)
-        throw Error(
-          '1Password request failed. Check the account, vault, integration and item names.',
-        )
+        return null
       }
       return result.stdout
     },
   }
+}
+
+// Name the failed step, never the arguments, provider output or document contents.
+function request(vault: Vault, operation: string, ...args: string[]) {
+  const result = vault.run(args)
+  if (!result) throw Error(`1Password could not ${operation}.`)
+  return result
 }
 
 function withPassword<T>(
@@ -126,7 +130,13 @@ function withPassword<T>(
   policy: string,
   use: (passphrase: Buffer) => T,
 ) {
-  const password = vault.run(['read', '--no-newline', reference(vault, role, policy)])
+  const password = request(
+    vault,
+    `read the ${role} passphrase`,
+    'read',
+    '--no-newline',
+    reference(vault, role, policy),
+  )
   try {
     requireValid(password.length === 48 && password.every(isAlphanumeric))
     return use(password)
@@ -243,10 +253,21 @@ async function save(root: string, data: Buffer, recovered: ReturnType<typeof rec
 // Check only metadata in the explicitly selected, dedicated vault.
 function requireEmpty(vault: Vault, kind: 'item' | 'document') {
   const entries = parse(
-    vault.run([kind, 'list', '--vault', vault.vault, '--include-archive', '--format=json']),
+    request(
+      vault,
+      `list ${kind}s in the selected vault`,
+      kind,
+      'list',
+      '--vault',
+      vault.vault,
+      '--include-archive',
+      '--format=json',
+    ),
   )
-  if (!Array.isArray(entries) || entries.length !== 0)
-    throw Error('Vault already contains items or backups. Check or restore instead.')
+  if (!Array.isArray(entries) || entries.length !== 0) {
+    const next = vault.rehearsal ? 'Use a new empty test vault.' : 'Check or restore instead.'
+    throw Error(`Vault already contains items or backups. ${next}`)
+  }
 }
 
 export async function createKeys(root: string, vault: Vault, minimumRevision: number) {
@@ -269,18 +290,18 @@ export async function createKeys(root: string, vault: Vault, minimumRevision: nu
   const keys = {} as Record<ReleaseRole, string>
   const passwords = new Set<string>()
   for (const role of roles) {
-    vault
-      .run([
-        'item',
-        'create',
-        '--category=Login',
-        '--vault',
-        vault.vault,
-        '--title',
-        title(vault, role, policy),
-        '--generate-password=letters,digits,48',
-      ])
-      .fill(0)
+    request(
+      vault,
+      `create the ${role} Login`,
+      'item',
+      'create',
+      '--category=Login',
+      '--vault',
+      vault.vault,
+      '--title',
+      title(vault, role, policy),
+      '--generate-password=letters,digits,48',
+    ).fill(0)
     keys[role] = withPassword(vault, role, policy, (passphrase) => {
       const digest = hash(passphrase)
       requireValid(!passwords.has(digest))
@@ -307,7 +328,15 @@ async function localKeys(root: string, policy: string) {
 }
 
 const download = (vault: Vault, policy: string) =>
-  vault.run(['document', 'get', title(vault, 'backup', policy), '--vault', vault.vault])
+  request(
+    vault,
+    'download the backup Document',
+    'document',
+    'get',
+    title(vault, 'backup', policy),
+    '--vault',
+    vault.vault,
+  )
 
 export async function backupKeys(root: string, vault: Vault, policy: string) {
   const { bytes } = await localKeys(root, policy)
@@ -318,24 +347,29 @@ export async function backupKeys(root: string, vault: Vault, policy: string) {
   )
   requireEmpty(vault, 'document')
   recover(vault, policy, bytes)
-  vault
-    .run(
-      [
-        'document',
-        'create',
-        '-',
-        '--vault',
-        vault.vault,
-        '--title',
-        title(vault, 'backup', policy),
-        '--file-name',
-        filename,
-      ],
-      bytes,
-    )
-    .fill(0)
+  // `op document create -` rejects Node's socket-backed stdin. Give op a
+  // private snapshot of the verified ciphertext, not the mutable original.
+  const staging = await mkdtemp(join(root, '.upload-'))
+  try {
+    await privateDirectory(staging)
+    const path = join(staging, filename)
+    await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
+    request(
+      vault,
+      'upload the encrypted backup Document',
+      'document',
+      'create',
+      path,
+      '--vault',
+      vault.vault,
+      '--title',
+      title(vault, 'backup', policy),
+    ).fill(0)
+  } finally {
+    await rm(staging, { recursive: true })
+  }
   const copy = download(vault, policy)
-  requireValid(copy.equals(bytes))
+  if (!copy.equals(bytes)) throw Error('Backup read-back differs from the verified encrypted file.')
   recover(vault, policy, copy)
 }
 

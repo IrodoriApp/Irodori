@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { roles, type ReleaseRole } from '../scripts/release/mac-release-policy'
 import {
   backupKeys,
@@ -45,7 +45,7 @@ function fixture() {
       prompts.push(`${summary}\n${word}`)
       return true
     },
-    run(args, input) {
+    run(args) {
       calls.push(args)
       const [kind, command] = args
       if (kind === 'read') {
@@ -54,7 +54,7 @@ function fixture() {
           /^op:\/\/v{26}\/Irodori (TEST )?(desktop|enrollment|setup) [a-f0-9]{64}\/password$/,
         )
         const key = passwords.get(args[2].split('/')[3])
-        if (!key) throw Error('Missing passphrase.')
+        if (!key) return null
         const value = Buffer.from(key)
         returned.push(value)
         return value
@@ -67,21 +67,24 @@ function fixture() {
       }
       if (kind === 'document' && command === 'get') {
         const item = documents.get(args[2])
-        if (!item) throw Error('Missing backup.')
+        if (!item) return null
         return Buffer.from(item)
       }
       expect(command).toBe('create')
       const title = args[args.indexOf('--title') + 1]
       if (kind === 'item') {
-        expect(input).toBeUndefined()
         expect(args).toContain('--category=Login')
         expect(args).toContain('--generate-password=letters,digits,48')
         passwords.set(title, Buffer.from(randomBytes(24).toString('hex')))
       } else {
         expect(kind).toBe('document')
-        expect(args[2]).toBe('-')
-        expect(args[args.indexOf('--file-name') + 1]).toBe(filename)
-        documents.set(title, Buffer.from(input!))
+        // The real CLI does not treat Node's child-process socket as piped input.
+        const path = args[2]
+        expect(isAbsolute(path)).toBe(true)
+        expect(basename(path)).toBe(filename)
+        expect(statSync(dirname(path)).mode & 0o777).toBe(0o700)
+        expect(statSync(path).mode & 0o777).toBe(0o600)
+        documents.set(title, readFileSync(path))
       }
       return Buffer.from('created')
     },
@@ -115,7 +118,9 @@ test('the owner rehearsal cannot supply release credentials or replace an existi
   const names = [...f.passwords.keys(), ...f.documents.keys()]
   expect(names).toHaveLength(4)
   expect(names.every((name) => name.startsWith('Irodori TEST '))).toBe(true)
-  await expect(restoreKeys(mac, f.provider, names[0].slice(-64))).rejects.toThrow(/Missing backup/)
+  await expect(restoreKeys(mac, f.provider, names[0].slice(-64))).rejects.toThrow(
+    /download the backup Document/,
+  )
   await expect(rehearseRecovery(f.provider)).rejects.toThrow(/already contains/)
   expect(f.calls.some((args) => ['edit', 'delete'].includes(args[1]))).toBe(false)
   expect(existsSync(mac)).toBe(false)
@@ -137,7 +142,7 @@ test('a replacement Mac recovers the original three signers from the vault alone
   const payload = Buffer.from('disposable recovery rehearsal')
   const attempt = (path: string) =>
     signWithVault(path, f.provider, policy, 'desktop', payload, publicKeys[0], 'test')
-  await expect(attempt(mac)).rejects.toThrow(/Missing backup/)
+  await expect(attempt(mac)).rejects.toThrow(/download the backup Document/)
   await backupKeys(mac, f.provider, policy)
   expect(f.documents.size).toBe(1)
   expect(f.documents.get(`Irodori backup ${policy}`)).toEqual(bundle)
@@ -198,7 +203,7 @@ test('wrong credentials, altered backups and an untrusted replacement cannot pub
   f.passwords.set(password, Buffer.alloc(48, 65))
   await expect(restore()).rejects.toThrow(/Unable to unlock/)
   f.passwords.delete(password)
-  await expect(restore()).rejects.toThrow(/Missing passphrase/)
+  await expect(restore()).rejects.toThrow(/read the enrollment passphrase/)
   expect(existsSync(replacement)).toBe(false)
   await expect(createKeys(replacement, f.provider, 7)).rejects.toThrow(/already contains/)
   await expect(backupKeys(mac, f.provider, policy)).rejects.toThrow(/already contains/)
@@ -270,15 +275,74 @@ test('approval is explicit, role-bound, and cannot be supplied by a pipe', async
   expect(existsSync(replacement)).toBe(false)
 })
 
+test('upload reads only the approved encrypted snapshot and removes it before read-back', async () => {
+  const f = fixture()
+  const policy = await createKeys(mac, f.provider, 7)
+  const original = join(mac, filename)
+  const verified = readFileSync(original)
+  let snapshot = ''
+  await backupKeys(
+    mac,
+    {
+      ...f.provider,
+      run(args) {
+        if (args[1] === 'create') {
+          snapshot = args[2]
+          expect(dirname(dirname(snapshot))).toBe(mac)
+          writeFileSync(original, 'unverified replacement')
+        }
+        if (args[1] === 'get') expect(existsSync(dirname(snapshot))).toBe(false)
+        return f.provider.run(args)
+      },
+    },
+    policy,
+  )
+  expect(f.documents.get(`Irodori backup ${policy}`)).toEqual(verified)
+  expect(readFileSync(original, 'utf8')).toBe('unverified replacement')
+  expect(readdirSync(mac).sort()).toEqual([filename, 'trust'])
+})
+
+test('a failed backup names the step without leaking arguments or retrying the upload', async () => {
+  const f = fixture()
+  const policy = await createKeys(mac, f.provider, 7)
+  const original = readFileSync(join(mac, filename))
+  for (const [command, operation] of [
+    ['list', 'list documents in the selected vault'],
+    ['--no-newline', 'read the desktop passphrase'],
+    ['create', 'upload the encrypted backup Document'],
+    ['get', 'download the backup Document'],
+  ]) {
+    let uploads = 0
+    const failing: Vault = {
+      ...f.provider,
+      run(args) {
+        if (args[1] === 'create') {
+          uploads++
+          expect(readFileSync(args[2])).toEqual(original)
+        }
+        return args[1] === command ? null : f.provider.run(args)
+      },
+    }
+    await expect(backupKeys(mac, failing, policy)).rejects.toMatchObject({
+      message: `1Password could not ${operation}.`,
+    })
+    expect(uploads).toBe(['create', 'get'].includes(command) ? 1 : 0)
+    expect(readdirSync(mac).sort()).toEqual([filename, 'trust'])
+    expect(readFileSync(join(mac, filename))).toEqual(original)
+  }
+  // The write succeeded but the download failed: never create a second Document.
+  await expect(backupKeys(mac, f.provider, policy)).rejects.toThrow(/already contains/)
+  await restoreKeys(null, f.provider, policy)
+})
+
 test('backup must round-trip; no unsafe key file or changed payload reaches a signature', async () => {
   const f = fixture()
   const policy = await createKeys(mac, f.provider, 7)
   const badRead: Vault = {
     ...f.provider,
-    run: (args, input) =>
-      args[1] === 'get' ? Buffer.from('changed') : f.provider.run(args, input),
+    run: (args) => (args[1] === 'get' ? Buffer.from('changed') : f.provider.run(args)),
   }
-  await expect(backupKeys(mac, badRead, policy)).rejects.toThrow(/Invalid release key/)
+  await expect(backupKeys(mac, badRead, policy)).rejects.toThrow(/Backup read-back differs/)
   const data = Buffer.from('approved')
   const sign = (v: Vault) => signWithVault(mac, v, policy, 'desktop', data, key('desktop'), 'test')
   await expect(sign(badRead)).rejects.toThrow()

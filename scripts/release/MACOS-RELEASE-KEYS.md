@@ -49,9 +49,15 @@ Check the IDs at each prompt. `CREATE`, `BACKUP` and `RESTORE` exercise the
 actual vault, remove the temporary encrypted originals and recover to a
 fresh directory. Return cancels the next operation. The tool removes local
 test copies on normal completion or error. It **never deletes vault items**:
-review and retire the four `Irodori TEST` items yourself. An interruption
-can leave a partial set. Stop and inspect it; do not retry into a populated
-vault. No release signature is made. Do not reuse the test vault or keys.
+verify sync on another trusted device, then review and retire the four
+`Irodori TEST` items yourself. No release signature is made.
+
+If a rehearsal stops after `CREATE`, the three test Logins may remain
+without a usable Document. Even if a Document appears, a failed read-back
+does not prove recovery. Leave those items alone and use a **new empty
+test vault** for a fresh rehearsal, updating `TEST_VAULT_ID`. Archived
+items count as existing items. Do not run production `create` or `restore`
+to continue a rehearsal. Report just the failed step, not the IDs or secrets.
 
 ## Create and back up once
 
@@ -75,8 +81,9 @@ node "$keys" backup "$ACCOUNT_ID" "$VAULT_ID" "$POLICY_SHA256"
 node "$keys" check "$ACCOUNT_ID" "$VAULT_ID" "$POLICY_SHA256"
 ```
 
-`backup` verifies every role before upload, creates one new Document via
-stdin and reads it back byte for byte. `check` uses just the synced items
+`backup` verifies every role before upload, creates one new Document from
+a private, temporary copy of the encrypted file and reads it back byte for
+byte. The copy is removed even if upload fails. `check` uses just the synced items
 and your recorded digest, without opening local key files or writing keys.
 Check the four items from a second trusted device; a same-Mac read-back
 does not prove independent access. Keep the generated titles unchanged.
