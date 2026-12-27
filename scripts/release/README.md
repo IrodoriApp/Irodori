@@ -131,6 +131,11 @@ The [verification contract](../../src/main/desktop-releases.ts) needs no Electro
 user profile or library. Run `npm run verify -- --target desktop-releases` for disposable-key,
 synthetic archive checks, **not** release qualification.
 
+The examples use offline signing by default. For owner-approved signing on
+an online Mac, see [1Password setup, backup and recovery](MACOS-RELEASE-KEYS.md).
+Only signing commands accept the opt-in flag; builds and verifiers never
+need vault access.
+
 ### Prepare and qualify
 
 1. In [CHANGELOG.md](../../CHANGELOG.md), leave pending work under `## Unreleased`

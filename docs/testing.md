@@ -153,6 +153,15 @@ an offline file picker. It does not use a real profile, launch Irodori,
 contact production services or qualify Safari, the publisher's identity,
 offline backup custody or Gatekeeper. Never use production keys for tests.
 
+### Mac release key recovery
+
+`npm run verify -- --target desktop-release-keys --target desktop-update-bridge --target desktop-update-distribution --target desktop-releases --target desktop-update-enrollment --target desktop-update-handoff --target verification`
+also exercises disposable key creation, explicit approval, backup read-back,
+loss of the original directory, restoration, and wrong-role, stale, corrupt
+or missing inputs. The vault is simulated. No live CLI authentication,
+1Password account, Touch ID or real signing directory is used. Only the
+owner should run the [separate disposable vault rehearsal](../scripts/release/MACOS-RELEASE-KEYS.md#rehearse-first).
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

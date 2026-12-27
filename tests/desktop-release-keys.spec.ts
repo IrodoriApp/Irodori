@@ -1,0 +1,303 @@
+import { expect, test } from '@playwright/test'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { roles, type ReleaseRole } from '../scripts/release/mac-release-policy'
+import {
+  backupKeys,
+  createKeys,
+  rehearseRecovery,
+  restoreKeys,
+  signWithVault,
+  type Vault,
+} from '../scripts/release/mac-release-vault'
+import { signingArguments } from '../scripts/release/release-signature'
+
+// No external provider, account or real key directory in these tests.
+const account = 'a'.repeat(26)
+const vault = 'v'.repeat(26)
+const filename = 'irodori-signing.json'
+const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+
+function fixture() {
+  const passwords = new Map<string, Buffer>()
+  const calls: string[][] = []
+  const prompts: string[] = []
+  const documents = new Map<string, Buffer>()
+  const returned: Buffer[] = []
+  const provider: Vault = {
+    account,
+    vault,
+    approve: async (summary, word) => {
+      prompts.push(`${summary}\n${word}`)
+      return true
+    },
+    run(args, input) {
+      calls.push(args)
+      const [kind, command] = args
+      if (kind === 'read') {
+        expect(command).toBe('--no-newline')
+        expect(args[2]).toMatch(
+          /^op:\/\/v{26}\/Irodori (TEST )?(desktop|enrollment|setup) [a-f0-9]{64}\/password$/,
+        )
+        const key = passwords.get(args[2].split('/')[3])
+        if (!key) throw Error('Missing passphrase.')
+        const value = Buffer.from(key)
+        returned.push(value)
+        return value
+      }
+      expect(args[args.indexOf('--vault') + 1]).toBe(vault)
+      if (command === 'list') {
+        expect(args).toContain('--include-archive')
+        expect(args).toContain('--format=json')
+        return Buffer.from(JSON.stringify([...(kind === 'item' ? passwords : documents).keys()]))
+      }
+      if (kind === 'document' && command === 'get') {
+        const item = documents.get(args[2])
+        if (!item) throw Error('Missing backup.')
+        return Buffer.from(item)
+      }
+      expect(command).toBe('create')
+      const title = args[args.indexOf('--title') + 1]
+      if (kind === 'item') {
+        expect(input).toBeUndefined()
+        expect(args).toContain('--category=Login')
+        expect(args).toContain('--generate-password=letters,digits,48')
+        passwords.set(title, Buffer.from(randomBytes(24).toString('hex')))
+      } else {
+        expect(kind).toBe('document')
+        expect(args[2]).toBe('-')
+        expect(args[args.indexOf('--file-name') + 1]).toBe(filename)
+        documents.set(title, Buffer.from(input!))
+      }
+      return Buffer.from('created')
+    },
+  }
+  return { provider, calls, prompts, passwords, documents, returned }
+}
+
+let root: string
+let mac: string
+let replacement: string
+test.beforeEach(() => {
+  root = mkdtempSync(join(realpathSync(tmpdir()), 'release-keys-'))
+  mac = join(root, 'mac')
+  replacement = join(root, 'replacement')
+})
+test.afterEach(() => rmSync(root, { force: true, recursive: true }))
+
+function key(role: ReleaseRole) {
+  return createPublicKey({
+    key: readFileSync(join(mac, 'trust', `${role}.der`)),
+    format: 'der',
+    type: 'spki',
+  })
+}
+
+test('the owner rehearsal cannot supply release credentials or replace an existing vault', async () => {
+  const f = fixture()
+  await rehearseRecovery(f.provider)
+  expect(f.prompts).toHaveLength(3)
+  expect(f.prompts.every((summary) => summary.includes('TEST items stay'))).toBe(true)
+  const names = [...f.passwords.keys(), ...f.documents.keys()]
+  expect(names).toHaveLength(4)
+  expect(names.every((name) => name.startsWith('Irodori TEST '))).toBe(true)
+  await expect(restoreKeys(mac, f.provider, names[0].slice(-64))).rejects.toThrow(/Missing backup/)
+  await expect(rehearseRecovery(f.provider)).rejects.toThrow(/already contains/)
+  expect(f.calls.some((args) => ['edit', 'delete'].includes(args[1]))).toBe(false)
+  expect(existsSync(mac)).toBe(false)
+})
+
+test('a replacement Mac recovers the original three signers from the vault alone', async () => {
+  const f = fixture()
+  const policy = await createKeys(mac, f.provider, 7)
+  const publicKeys = roles.map(key)
+  const bundle = readFileSync(join(mac, filename))
+  const pins = execFileSync(process.execPath, [
+    'scripts/release/mac-bridge-trust.ts',
+    'pins',
+    join(mac, 'trust'),
+  ])
+  expect(pins.toString()).toContain(`Policy SHA-256: ${policy}`)
+  expect(f.passwords.size).toBe(3)
+  expect(f.documents.size).toBe(0)
+  const payload = Buffer.from('disposable recovery rehearsal')
+  const attempt = (path: string) =>
+    signWithVault(path, f.provider, policy, 'desktop', payload, publicKeys[0], 'test')
+  await expect(attempt(mac)).rejects.toThrow(/Missing backup/)
+  await backupKeys(mac, f.provider, policy)
+  expect(f.documents.size).toBe(1)
+  expect(f.documents.get(`Irodori backup ${policy}`)).toEqual(bundle)
+  const before = await attempt(mac)
+  rmSync(mac, { recursive: true })
+  expect(readdirSync(root)).toEqual([])
+  await restoreKeys(null, f.provider, policy)
+  expect(readdirSync(root)).toEqual([])
+  await restoreKeys(replacement, f.provider, policy)
+  expect(statSync(replacement).mode & 0o777).toBe(0o700)
+  expect(statSync(join(replacement, filename)).mode & 0o777).toBe(0o600)
+  expect(readFileSync(join(replacement, filename))).toEqual(bundle)
+  expect(await attempt(replacement)).toEqual(before)
+  for (const [index, role] of roles.entries()) {
+    const sig = await signWithVault(
+      replacement,
+      f.provider,
+      policy,
+      role,
+      payload,
+      publicKeys[index],
+      'test',
+    )
+    expect(verify(null, payload, publicKeys[index], sig)).toBe(true)
+    expect(f.prompts.at(-1)).toContain(`SIGN ${hash(payload).slice(0, 8)}`)
+    expect(f.calls.at(-1)?.[2]).toContain(`Irodori ${role} ${policy}/password`)
+  }
+  const output = JSON.stringify({ calls: f.calls, prompts: f.prompts, bundle: bundle.toString() })
+  for (const passphrase of f.passwords.values())
+    expect(output.includes(passphrase.toString())).toBe(false)
+  expect(output.includes('BEGIN PRIVATE KEY')).toBe(false)
+  expect(f.returned.every((bytes) => bytes.every((byte) => byte === 0))).toBe(true)
+})
+
+test('wrong credentials, altered backups and an untrusted replacement cannot publish a key set', async () => {
+  const f = fixture()
+  const policy = await createKeys(mac, f.provider, 7)
+  await backupKeys(mac, f.provider, policy)
+  const title = `Irodori backup ${policy}`
+  const original = f.documents.get(title)!
+  const restore = () => restoreKeys(replacement, f.provider, policy)
+  const backup = JSON.parse(original.toString())
+  for (const bad of [
+    Buffer.alloc(4097),
+    Buffer.from('invalid'),
+    Buffer.from(JSON.stringify({ ...backup, minimumRevision: 8 })),
+    Buffer.from(
+      JSON.stringify({ ...backup, keys: { ...backup.keys, setup: backup.keys.desktop } }),
+    ),
+    Buffer.from(JSON.stringify({ ...backup, keys: { ...backup.keys, setup: 'not encrypted' } })),
+  ]) {
+    f.documents.set(title, bad)
+    await expect(restore()).rejects.toThrow()
+    expect(existsSync(replacement)).toBe(false)
+  }
+  f.documents.set(title, original)
+  const password = `Irodori enrollment ${policy}`
+  f.passwords.set(password, Buffer.alloc(48, 65))
+  await expect(restore()).rejects.toThrow(/Unable to unlock/)
+  f.passwords.delete(password)
+  await expect(restore()).rejects.toThrow(/Missing passphrase/)
+  expect(existsSync(replacement)).toBe(false)
+  await expect(createKeys(replacement, f.provider, 7)).rejects.toThrow(/already contains/)
+  await expect(backupKeys(mac, f.provider, policy)).rejects.toThrow(/already contains/)
+  await expect(restoreKeys(mac, f.provider, policy)).rejects.toThrow(/already exists/)
+  symlinkSync(mac, replacement)
+  await expect(restore()).rejects.toThrow(/already exists/)
+  expect(readFileSync(join(mac, filename))).toEqual(original)
+})
+
+test('approval is explicit, role-bound, and cannot be supplied by a pipe', async () => {
+  const f = fixture()
+  const cancel = { ...f.provider, approve: async () => false }
+  await expect(createKeys(mac, cancel, 7)).rejects.toThrow(/Canceled/)
+  expect(f.calls).toEqual([])
+  const policy = await createKeys(mac, f.provider, 7)
+  f.calls.length = 0
+  await expect(backupKeys(mac, cancel, policy)).rejects.toThrow(/Canceled/)
+  await expect(restoreKeys(null, cancel, policy)).rejects.toThrow(/Canceled/)
+  const payload = Buffer.from('test')
+  const sign = (v: Vault, expected = key('desktop'), revision = 7) =>
+    signWithVault(mac, v, policy, 'desktop', payload, expected, 'test', { revision })
+  await expect(sign(cancel)).rejects.toThrow(/Canceled/)
+  await expect(sign(f.provider, key('setup'))).rejects.toThrow()
+  await expect(sign(f.provider, key('desktop'), 6)).rejects.toThrow()
+  await expect(backupKeys(mac, f.provider, '0'.repeat(64))).rejects.toThrow()
+  const config = JSON.parse(readFileSync(join(mac, 'trust/desktop.json'), 'utf8'))
+  await expect(
+    signWithVault(mac, f.provider, policy, 'enrollment', payload, key('enrollment'), 'test', {
+      config: { ...config, minimumRevision: 1 },
+    }),
+  ).rejects.toThrow()
+  await expect(
+    signWithVault(mac, f.provider, policy, 'setup', payload, key('setup'), 'test', {
+      config,
+      enrollment: config.publicKeys[0],
+    }),
+  ).rejects.toThrow()
+  expect(f.calls).toEqual([])
+  const args = ['--1password', account, vault, policy]
+  expect(signingArguments(['sign', ...args], 'sign').attended).toEqual({ account, vault, policy })
+  expect(() => signingArguments(['verify', ...args], 'verify')).toThrow()
+  expect(() => signingArguments([...args, 'extra'])).toThrow()
+  expect(() => signingArguments(['--1password', account, 'bad/name', policy])).toThrow()
+  expect(signingArguments(['sign'])).toEqual({ args: ['sign'] })
+  const denied = spawnSync(
+    process.execPath,
+    ['scripts/release/mac-release-keys.ts', 'check', account, vault, policy],
+    { input: 'CHECK\n', encoding: 'utf8' },
+  )
+  expect(denied.status).not.toBe(0)
+  expect(denied.stderr).toContain('interactive Terminal')
+  expect(denied.stdout).toBe('')
+  const identity = spawnSync(
+    process.execPath,
+    [
+      'scripts/release/mac-brew-enrollment.ts',
+      join(mac, 'trust/desktop.json'),
+      join(mac, 'trust/enrollment.der'),
+      '1.2.3',
+      'ab'.repeat(32),
+      'cd'.repeat(20),
+      replacement,
+      ...args,
+    ],
+    { input: 'SIGN\n', encoding: 'utf8' },
+  )
+  expect(identity.status).not.toBe(0)
+  expect(identity.stderr).toContain('interactive Terminal')
+  expect(existsSync(replacement)).toBe(false)
+})
+
+test('backup must round-trip; no unsafe key file or changed payload reaches a signature', async () => {
+  const f = fixture()
+  const policy = await createKeys(mac, f.provider, 7)
+  const badRead: Vault = {
+    ...f.provider,
+    run: (args, input) =>
+      args[1] === 'get' ? Buffer.from('changed') : f.provider.run(args, input),
+  }
+  await expect(backupKeys(mac, badRead, policy)).rejects.toThrow(/Invalid release key/)
+  const data = Buffer.from('approved')
+  const sign = (v: Vault) => signWithVault(mac, v, policy, 'desktop', data, key('desktop'), 'test')
+  await expect(sign(badRead)).rejects.toThrow()
+  await expect(
+    sign({
+      ...f.provider,
+      approve: async () => {
+        data[0] ^= 1
+        return true
+      },
+    }),
+  ).rejects.toThrow()
+  const path = join(mac, filename)
+  const original = readFileSync(path)
+  const changed = JSON.parse(original.toString())
+  changed.keys.setup = 'plaintext'
+  writeFileSync(path, JSON.stringify(changed))
+  await expect(sign(f.provider)).rejects.toThrow()
+  writeFileSync(path, original)
+  chmodSync(path, 0o644)
+  await expect(sign(f.provider)).rejects.toThrow()
+})

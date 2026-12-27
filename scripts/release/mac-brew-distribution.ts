@@ -1,8 +1,8 @@
 // Offline publisher and first-install verifier. Never run tap code, Homebrew,
 // the downloaded app, or anything from the supervisor kit here.
 import assert from 'node:assert/strict'
-import { createHash, createPrivateKey, sign } from 'node:crypto'
-import { constants, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { maxDesktopFeedBytes } from '../../src/main/desktop-releases.ts'
@@ -21,6 +21,7 @@ import {
   review,
   type Review,
 } from './mac-brew-review.ts'
+import { releaseSignature, signingArguments } from './release-signature.ts'
 
 async function stage(output: string, result: Review, proof: Buffer) {
   const { files, wire, kit, record } = result
@@ -49,7 +50,8 @@ async function stage(output: string, result: Review, proof: Buffer) {
 }
 
 process.umask(0o077)
-const [action, policy, source, version, extra, current, ...rest] = process.argv.slice(2)
+const { args, attended } = signingArguments(process.argv.slice(2), process.argv[2])
+const [action, policy, source, version, extra, current, ...rest] = args
 if (
   !policy ||
   !source ||
@@ -73,9 +75,16 @@ if (action === 'review') {
   console.log(`Review SHA-256: ${hash}`)
 } else if (action === 'sign') {
   assert.equal(hash, extra, 'Review changed. Do not sign.')
-  const signer = createPrivateKey(readFileSync(0))
-  assert.equal(signer.asymmetricKeyType, 'ed25519')
-  const signed = Buffer.concat([sign(null, payload, signer), payload])
+  const signature = await releaseSignature(
+    attended,
+    'enrollment',
+    payload,
+    result.signer,
+    `first installation ${version}, revision ${record.discovery.revision}`,
+    { revision: record.discovery.revision, config: record.config },
+  )
+  assert(Date.now() < record.discovery.expiresAt, 'Review expired while signing.')
+  const signed = Buffer.concat([signature, payload])
   authenticate(result, signed)
   await writeFile(join(input, proofName), signed, { flag: 'wx' })
   console.log(`Signed first-install review ${hash}.`)

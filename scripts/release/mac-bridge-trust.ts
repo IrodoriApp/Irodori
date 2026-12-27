@@ -1,8 +1,8 @@
-// Offline release tools, not part of the editor. Only sign reads a private
+// Release tools, not part of the editor. Only sign reads a private
 // key. It consumes a small approved record, never an app, ZIP or build script.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createHash, createPrivateKey, sign, verify } from 'node:crypto'
+import { createHash, verify } from 'node:crypto'
 import { constants, readFileSync } from 'node:fs'
 import { lstat, open, readFile, realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
@@ -14,15 +14,16 @@ import {
 } from '../../src/main/desktop-update-brew-files.ts'
 import { codeRequirement, eligibleBrewVersion } from '../../src/main/desktop-update-brew-proof.ts'
 import { maxBrewArchiveBytes } from '../../src/main/desktop-update-download.ts'
-import { readSetupTrust, setupKeys } from '../../src/main/desktop-update-setup-proof.ts'
+import { readReleasePolicy } from './mac-release-policy.ts'
+import { releaseSignature, signingArguments } from './release-signature.ts'
 
 const sha = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex')
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value))
 const hex = (value: string) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const chunkSize = 8 * 1024 ** 2
 const recordLimit = 32 * 1024
-const [action, root, expectedPolicy, directory, version, approval, destination] =
-  process.argv.slice(2)
+const { args, attended } = signingArguments(process.argv.slice(2), process.argv[2])
+const [action, root, expectedPolicy, directory, version, approval, destination] = args
 const usage = `Usage: node scripts/release/mac-bridge-trust.ts
   pins TRUST
   check-key TRUST POLICY_SHA256 desktop|enrollment|setup < PUBLIC.der
@@ -36,19 +37,10 @@ const counts = new Map([
   ['sign', 6],
   ['stage', 7],
 ])
-assert(root && counts.get(action) === process.argv.length - 2, usage)
-const trust = await readSetupTrust(resolve(root))
-const { keys, minimumRevision } = setupKeys(trust)
-assert(keys.length === 1, 'Initial bridge requires one discovery key, not a rotation set.')
-const desktop = trust.config.publicKeys[0]
-const discovery = await readBrewFile(resolve(root, 'desktop.der'), 44)
-assert(discovery.bytes.toString('base64') === desktop, 'Discovery key and desktop.json disagree.')
-const fingerprints = {
-  desktop: sha(discovery.bytes),
-  enrollment: sha(Buffer.from(trust.enrollment, 'base64')),
-  setup: sha(Buffer.from(trust.publisher, 'base64')),
-}
-const policy = sha(encode({ minimumRevision, ...fingerprints }))
+assert(root && counts.get(action) === args.length, usage)
+const { trust, keys, minimumRevision, desktop, fingerprints, policy } = await readReleasePolicy(
+  resolve(root),
+)
 
 // Web Crypto doesn't stream SHA-256. Sign ordered, fixed-size block digests
 // alongside the ordinary whole-file digest so a browser needs only one block.
@@ -195,9 +187,14 @@ async function bridge() {
   const record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
   assert(payload(record).equals(body), 'Wrong bridge version, policy or record format.')
   if (signing) {
-    const signer = createPrivateKey(readFileSync(0))
-    assert(signer.asymmetricKeyType === 'ed25519', 'Expected Ed25519 key.')
-    const signature = sign(null, body, signer)
+    assert(!attended || attended.policy === policy, 'Wrong bridge signing policy.')
+    const signature = await releaseSignature(
+      attended,
+      'desktop',
+      body,
+      keys[0],
+      `manual bridge ${version}\nZIP SHA-256: ${record.sha256}`,
+    )
     assert(verify(null, body, keys[0], signature), 'Wrong bridge signer.')
     payload(record)
     await output(proof, Buffer.concat([signature, body]))

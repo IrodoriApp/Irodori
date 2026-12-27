@@ -1,5 +1,4 @@
-import { createHash, createPrivateKey, sign, verify } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { createHash, verify } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import {
@@ -10,18 +9,23 @@ import {
 import {
   brewToken,
   brewUpgradePayload,
+  eligibleBrewVersion,
   enrollmentKey,
   verifyBrewIdentity,
 } from '../../src/main/desktop-update-brew-proof.ts'
 import { desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
+import { releaseSignature, signingArguments } from './release-signature.ts'
 
 // Stage one separately reviewed transition. Never infer an approved starting
 // version from the latest tag, or sign a ZIP identified only by discovery.
-const [config, pin, feed, tap, archives, installed, target, output] = process.argv.slice(2)
-if (!output || process.argv.length !== 10)
+const { args, attended } = signingArguments(process.argv.slice(2))
+const [config, pin, feed, tap, archives, installed, target, output] = args
+if (!output || args.length !== 8)
   throw new Error(
     'Usage: node scripts/release/mac-brew-upgrade.ts DESKTOP.json PUBLIC.der FEED TAP ARCHIVES FROM TO NEW_FILE < PRIVATE.pem',
   )
+if (attended && (!eligibleBrewVersion(installed) || !eligibleBrewVersion(target)))
+  throw Error('Not a managed upgrade.')
 const discovery = JSON.parse(await readFile(config, 'utf8'))
 const { keys, minimumRevision } = desktopUpdateSource(discovery)
 const key = await readFile(pin, 'base64')
@@ -56,9 +60,15 @@ const payload = brewUpgradePayload(
   to,
   Date.now(),
 )
-const signer = createPrivateKey(readFileSync(0))
-if (signer.asymmetricKeyType !== 'ed25519') throw new Error('Expected an Ed25519 enrollment key.')
-const signature = sign(null, payload, signer)
+const signature = await releaseSignature(
+  attended,
+  'enrollment',
+  payload,
+  publicKey,
+  `Homebrew upgrade ${installed} → ${target}, revision ${revision}\nFeed SHA-256: ${digest}`,
+  { revision, config: discovery },
+)
+if (Date.now() >= expiresAt) throw Error('Upgrade expired while signing.')
 if (!verify(null, payload, publicKey, signature)) throw new Error('Wrong upgrade signer.')
 await writeFile(output, signature, { flag: 'wx' })
 console.log(

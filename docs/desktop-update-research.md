@@ -30,7 +30,9 @@ installation is enabled by this work.
   editor download. It cannot authenticate itself. An [independent browser
   check](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download)
   can verify the initial ZIP locally, but its source must be authenticated
-  separately from GitHub. Nothing is deployed.
+  separately from GitHub. [Attended Mac signing and recovery](../scripts/release/MACOS-RELEASE-KEYS.md)
+  keeps the same public policy as offline signing. The owner still needs
+  to qualify vault sync and independent recovery. Nothing is deployed.
 - **Electron main** owns [discovery](desktop-integration.md#optional-update-discovery),
   freshness, trusted keys, device preferences and the highest compatible
   stable build. Checks never download packages. Only a trusted action can

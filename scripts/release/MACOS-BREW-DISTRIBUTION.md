@@ -20,8 +20,11 @@ release, not the tap, Pages or supervisor.
 
 ## Trust and keys
 
-Use an offline signing host, a reviewed copy of the tooling and **three
-independently generated Ed25519 key pairs**. The discovery signer describes
+The examples below use an offline signing host. For the owner's **online**
+Mac alternative, use [1Password signing and recovery](MACOS-RELEASE-KEYS.md)
+instead of the offline key creation, restore and private-key pipes. Both
+paths require reviewed tooling and **three independently generated Ed25519
+key pairs**. The discovery signer describes
 releases. The enrollment signer identifies the cask and code, approves
 individual upgrades and signs first-install reviews. The Setup signer
 authenticates the **outer installer ZIP** before any code from it runs.

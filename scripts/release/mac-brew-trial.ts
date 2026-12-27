@@ -129,7 +129,8 @@ async function prepare(work: string, home: string) {
     outdir: work,
     outExtension: { '.js': '.mjs' },
     define: { __IRODORI_BREW_TRIAL__: 'true' },
-    external: ['esbuild'],
+    // The isolated publisher only receives disposable keys on stdin.
+    external: ['esbuild', './mac-release-vault.ts'],
     platform: 'node',
     bundle: true,
     format: 'esm',
