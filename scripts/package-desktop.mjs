@@ -21,11 +21,13 @@ const linuxCandidate = option === '--linux-candidate'
 const macCandidate = option === '--mac-candidate'
 if (
   extra.length ||
-  (macCandidate ? !directory || directory.startsWith('--') : directory !== undefined) ||
+  (macCandidate && !directory) ||
+  (directory !== undefined &&
+    ((!macCandidate && !linuxCandidate) || directory.startsWith('--') || !directory)) ||
   (option !== undefined && !macCandidate && !linuxCandidate && option !== '--install-launcher')
 )
   throw new Error(
-    'Usage: npm run package:desktop -- [--install-launcher | --linux-candidate | --mac-candidate NEW_DIRECTORY]',
+    'Usage: npm run package:desktop -- [--install-launcher | --linux-candidate [NEW_DIRECTORY] | --mac-candidate NEW_DIRECTORY]',
   )
 if (macCandidate && (process.platform !== 'darwin' || process.arch !== 'arm64'))
   throw new Error('The Mac download candidate requires an Apple Silicon Mac.')
@@ -70,8 +72,8 @@ if (trial ? !macCandidate || !trialVersions.includes(trialVersion) : trialVersio
 const stageRoot = join(root, 'artifacts/packaging')
 await mkdir(stageRoot, { recursive: true })
 let output = join(root, 'dist')
-if (linuxCandidate) output = await mkdtemp(join(stageRoot, 'linux-candidate-'))
-if (macCandidate) {
+if (linuxCandidate && !directory) output = await mkdtemp(join(stageRoot, 'linux-candidate-'))
+if (directory) {
   output = resolve(directory)
   await mkdir(output, { mode: 0o700 })
 }

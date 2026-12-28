@@ -1,5 +1,110 @@
 # Desktop downloads
 
+## Resumable release preparation
+
+The [release manager](desktop-release.ts) prepares **private, manual-install
+candidates**. The Mac can work while Bazzite is off and vice versa. Neither
+host needs inbound access, a background service, a self-hosted runner or
+signing credentials for these steps. No command here creates a public tag,
+changes the feed, invokes the release signer or publishes a download.
+
+### Start or resume
+
+1. Assign the stable version, review `package.json`, `package-lock.json`,
+   [notes and migrations](#prepare-and-qualify) and both platforms' source
+   links. Commit those changes first. Check that the **full commit** is the
+   reviewed one available to both hosts; fetch and check any existing tag
+   independently. Never reuse a published version for different source.
+2. From the clean checkout, run `npm run release` for both platforms, or
+   `npm run release -- mac` or `npm run release -- linux` for just one.
+   The command pins the commit, version, selection and notes digest in
+   `artifacts/release/request.json` and writes `release-notes.md` for review.
+   It does not bump versions, switch branches, build or connect to GitHub.
+3. Use `npm run release:status` to inspect the local session without hashing
+   large archives. Use `npm run release:resume` to verify the pinned checkout
+   and rehash the current candidates. Use the same checkout and session
+   when returning later. For multiple releases, set `IRODORI_RELEASE_DIR`
+   to a separate new path under a trusted, existing directory outside Git
+   **before** starting each session. Set it again when resuming.
+
+### Prepare a candidate on its own host
+
+Follow the [Mac](#apple-silicon-download) or [Bazzite](#bazzite-download)
+prerequisites, including installed dependencies, native helpers, cached
+Electron and Cargo inputs and the [verified source cache](#matching-source-audit).
+On Linux also install GNU tar and `zstd`. In place of the package and
+archive commands below, run:
+
+```sh
+npm run release:resume -- build "$SOURCE_CACHE"
+```
+
+This builds **only the local platform** and re-extracts and audits the
+archive. It uses the ordinary package entry without update configuration.
+The Mac wrapper still applies the existing ad-hoc code seal. It does not
+produce a managed, Setup, bridge or trial build. Do not run another build
+concurrently. The result is under `build-darwin/download` or
+`build-linux/download` in the session. Test the relocated executable in
+`unpacked/` using the respective platform instructions below. Do not use
+the packager's temporary paths after the build finishes.
+
+Record the **commit, platform, version, tested archive SHA-256 and test
+results independently** of the exchange. Compare the digest with the
+actual ZIP or tarball (`shasum -a 256` or `sha256sum`). Only after review:
+
+```sh
+npm run release:resume -- stage "$REVIEWED_SHA256"
+```
+
+This copies the recorded archive and receipt into `darwin/` or `linux/`.
+It does not certify the test results. A matching retry is safe; a conflicting
+candidate stops. Failed steps do not replace completed ones. After an abrupt
+stop, first confirm no workers remain before inspecting a stale verification
+lock or removing an abandoned `.preparing-*` directory. Do not edit the
+receipts or overwrite a staged candidate. For a replacement, start a
+separate reviewed session.
+
+### Optional private GitHub exchange
+
+Use only after owner approval. On each host use an authenticated `gh` CLI
+with write access to **a separate, owner-only, initialized private repository**
+on GitHub.com. Set `IRODORI_RELEASE_QUEUE=VaclavKlima/REPO` with its exact
+name and export it. Keep Actions, collaborators and public access off. Never
+use the application repository or a fork. The tool does not provision this
+repository or install a worker. Only explicit exchange commands contact it.
+
+1. **Mac:** `npm run release:resume -- queue` records the Linux request as
+   a private draft. Keep a separate copy of the approved commit and request
+   digest. Mac preparation can continue independently.
+2. **Bazzite, later:** `npm run release:status -- queue` lists requests.
+   Treat these as untrusted data. Review the source independently **before**
+   checking out or running anything. From the approved commit, start with
+   the **same selection** as on the Mac; compare request digests. Build,
+   test and stage locally as above. `npm run release:resume -- send` uploads
+   only the staged Linux tarball, not the checkout, tests, logs or credentials.
+3. **Mac, later:** inspect `npm run release:status -- queue`, compare the
+   build record independently, then run
+   `npm run release:resume -- fetch "$REVIEWED_LINUX_SHA256"`. The digest
+   must come from the trusted test record, **not** from GitHub. The manager
+   checks the request, name, size and digest and rehashes the downloaded
+   bytes before accepting them. It never unpacks or runs a returned file.
+   Run `npm run release:resume` to recheck both candidates.
+
+Use one operator at a time per version. After an uncertain transfer, inspect
+the draft before retrying. Never publish the draft or replace a conflicting,
+partial or duplicate upload automatically. Retire completed drafts manually
+after preserving the reviewed artifacts; keep fewer than 100 in the queue.
+Without GitHub, privately transfer just the staged `linux/` directory to a
+new owner-only directory (mode `0700`, regular files, no links) and use
+`npm run release:resume -- import "$RETURN_DIRECTORY" "$REVIEWED_LINUX_SHA256"`.
+
+**Stop at private staging.** Complete the [distribution checklist](../../docs/licensing.md#requirements-before-distributing-an-application-binary),
+companion source and checksum preparation, release approval and
+[signed inventory procedure](#signed-desktop-metadata-v1) separately.
+Retain previous compatible downloads when only one platform ships. A late
+platform must preserve the original tag and assets. Signing remains an
+[attended owner action on the Mac](MACOS-RELEASE-KEYS.md#sign-a-reviewed-release).
+
 ## Apple Silicon download
 
 Start with the exact application tag on an Apple Silicon Mac. Follow the [native prerequisites](../../docs/install.md#native-prerequisites), including the checked-in C++ HDR codec. Do not modify the tagged app sources or reuse a development launch. The following commands need Python 3.11+ (`python3.12` here), curl, and the Xcode command line tools. For an approved discovery build, set the [reviewed public configuration](#provision-a-release-build) on the packaging command only.

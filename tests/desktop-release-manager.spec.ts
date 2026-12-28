@@ -1,0 +1,280 @@
+import { expect, test } from '@playwright/test'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+import { desktopAsset } from '../src/main/desktop-releases.ts'
+import { skyModelNotice } from '../src/shared/sky-model-license.ts'
+
+const script = resolve('scripts/release/desktop-release.ts')
+const version = '9.8.7'
+const local = process.platform === 'darwin' ? 'darwin' : 'linux'
+const name = (platform: 'darwin' | 'linux') => basename(desktopAsset(version, platform).url)
+const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+const queue = 'VaclavKlima/fixture-queue'
+let root: string, cwd: string, session: string, commit: string
+let env: NodeJS.ProcessEnv
+
+function git(...args: string[]) {
+  return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+    cwd,
+    env,
+    stdio: 'pipe',
+    encoding: 'utf8',
+  }).trim()
+}
+
+function run(...args: string[]) {
+  const result = spawnSync(process.execPath, [script, ...args], { cwd, env, encoding: 'utf8' })
+  expect(result.error).toBeUndefined()
+  return result
+}
+
+function ok(...args: string[]) {
+  const result = run(...args)
+  expect(result.status, result.stderr).toBe(0)
+  return result.stdout
+}
+
+function refuses(...args: string[]) {
+  const result = run(...args)
+  expect(result.status, result.stdout).toBe(1)
+  return result.stderr
+}
+
+test.beforeEach(async () => {
+  root = await mkdtemp(join(await realpath(tmpdir()), 'release-manager-'))
+  cwd = join(root, 'source')
+  session = join(cwd, 'artifacts/release')
+  await mkdir(cwd)
+  // No real gh, npm, packaging commands, git credentials or user hooks.
+  await symlink(process.execPath, join(root, 'node'))
+  await symlink(resolve('tests/desktop-release-fixture.mjs'), join(root, 'fixture.mjs'))
+  for (const command of ['gh', 'npm', 'python3', 'python3.12', 'tar']) {
+    const stub = `#!/bin/sh\nexec node "$HOME/fixture.mjs" ${command} "$@"\n`
+    await writeFile(join(root, command), stub, { mode: 0o700 })
+  }
+  env = {
+    HOME: root,
+    PATH: `${root}:/usr/bin:/bin`,
+    TMPDIR: root,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_AUTHOR_NAME: 'Fixture',
+    GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+    GIT_COMMITTER_NAME: 'Fixture',
+    GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+    IRODORI_RELEASE_QUEUE: queue,
+  }
+  git('init', '--quiet', '--template=')
+  await writeFile(join(cwd, '.gitignore'), 'artifacts/\n')
+  await writeFile(join(cwd, 'package.json'), JSON.stringify({ name: 'irodori', version }))
+  await writeFile(
+    join(cwd, 'package-lock.json'),
+    JSON.stringify({ version, packages: { '': { version } } }),
+  )
+  await writeFile(
+    join(cwd, 'CHANGELOG.md'),
+    (await readFile('CHANGELOG.md', 'utf8')).replace(
+      '# Changelog',
+      `# Changelog\n\n## Unreleased\n\n- Still pending.\n\n## ${version} — Fixture\n\n- Release highlight.\n- Full notes.`,
+    ),
+  )
+  git('add', '.')
+  git('commit', '-qm', 'Fixture')
+  commit = git('rev-parse', 'HEAD')
+})
+
+test.afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+async function handoff(platform: 'darwin' | 'linux', data: string) {
+  const dir = await mkdtemp(join(root, 'return-'))
+  const record = {
+    schema: 'irodori-release-candidate-v1',
+    requestSha256: sha(await readFile(join(session, 'request.json'))),
+    platform,
+    archive: name(platform),
+    size: Buffer.byteLength(data),
+    sha256: sha(data),
+  }
+  await writeFile(join(dir, record.archive), data, { mode: 0o600 })
+  await writeFile(join(dir, 'candidate.json'), JSON.stringify(record, null, 2) + '\n', {
+    mode: 0o600,
+  })
+  return dir
+}
+
+test('a session pins a clean source, selection and complete release notes without contacting GitHub', async () => {
+  expect(ok('status')).toContain('No release session')
+  expect(refuses('resume')).toContain('No release session')
+  await writeFile(join(cwd, 'stray'), 'not committed')
+  expect(refuses('start')).toContain('clean checkout')
+  await rm(join(cwd, 'stray'))
+  expect(ok('start', 'mac')).toContain(commit)
+  expect(ok('status')).not.toContain('Bazzite')
+  expect(await readFile(join(session, 'release-notes.md'), 'utf8')).toBe(
+    `## ${version} — Fixture\n\n- Release highlight.\n- Full notes.\n\n${skyModelNotice}\n`,
+  )
+  expect(refuses('start', 'linux')).toContain('already exists')
+  expect(refuses('resume', 'queue')).toContain('No Linux')
+  expect(await readdir(root)).not.toContain('calls')
+  git('commit', '--allow-empty', '-qm', 'Newer source')
+  expect(ok('status')).toContain(commit)
+  expect(refuses('resume')).toContain(`approved commit ${commit}`)
+  git('tag', `v${version}`)
+  expect(refuses('status')).toContain('Existing tag')
+})
+
+test('refuse inconsistent lockfiles, changed notes and requests with extra commands', async () => {
+  const lock = join(cwd, 'package-lock.json')
+  await writeFile(lock, '{"version":"1.0.0"}')
+  git('commit', '-am', 'Mismatched lock')
+  expect(refuses('start')).toContain('must agree')
+  git('checkout', '--quiet', '--detach', commit)
+  ok('start', 'linux')
+  const path = join(session, 'request.json')
+  const request = await readFile(path, 'utf8')
+  await writeFile(path, JSON.stringify({ ...JSON.parse(request), command: 'publish' }))
+  expect(refuses('resume', 'queue')).toContain('Request does not match')
+  await writeFile(path, request)
+  await writeFile(join(session, 'release-notes.md'), 'edited')
+  expect(refuses('resume')).toContain('notes changed')
+  expect(await readdir(root)).not.toContain('calls')
+})
+
+test('only an explicit local build packages; failed builds leave no success or stale lock', async () => {
+  ok('start')
+  const cache = join(root, 'cache')
+  await mkdir(cache)
+  env.IRODORI_PRIVATE_BREW_SHARED = '1'
+  env.IRODORI_DESKTOP_UPDATE_CONFIG = 'must-not-be-passed'
+  await writeFile(join(root, 'fail-build'), '')
+  refuses('resume', 'build', cache)
+  expect(ok('resume')).toContain('pending')
+  expect(await readdir(join(cwd, 'artifacts/verification'))).toEqual([])
+  await rm(join(root, 'fail-build'))
+  expect(ok('resume', 'build', cache)).toContain('needs qualification')
+  expect(refuses('resume', 'build', cache)).toContain('already exists')
+  expect(refuses('resume', 'stage', sha('other'))).toContain('independent review')
+  const archive = join(session, `build-${local}`, 'download', name(local))
+  await writeFile(archive, 'tampered')
+  expect(refuses('resume', 'stage', sha('original'))).toContain('digest mismatch')
+  await writeFile(archive, 'original')
+  expect(ok('resume', 'stage', sha('original'))).toContain('staged')
+  expect(ok('resume')).toContain('staged, bytes verified')
+  expect(await readdir(join(session, local))).toHaveLength(2)
+})
+
+test('late Linux import preserves the Mac candidate, retries and refuses conflicts', async () => {
+  ok('start')
+  const mac = await handoff('darwin', 'Mac')
+  const linux = await handoff('linux', 'Linux')
+  expect(ok('resume', 'import', mac, sha('Mac'))).toContain('Bazzite x86-64: pending')
+  const zip = join(session, 'darwin', name('darwin'))
+  expect(refuses('resume', 'import', linux, sha('wrong'))).toContain('independent review')
+  await writeFile(join(linux, name('linux')), 'Linus')
+  expect(refuses('resume', 'import', linux, sha('Linux'))).toContain('digest mismatch')
+  expect(await readdir(session)).not.toContain('linux')
+  await writeFile(join(linux, name('linux')), 'Linux')
+  ok('resume', 'import', linux, sha('Linux'))
+  ok('resume', 'import', linux, sha('Linux'))
+  expect(ok('resume').match(/bytes verified/g)).toHaveLength(2)
+  const other = await handoff('linux', 'Replacement')
+  expect(refuses('resume', 'import', other, sha('Replacement'))).toContain('Conflicting')
+  expect(await readFile(zip, 'utf8')).toBe('Mac')
+  expect(await readFile(join(session, 'linux', name('linux')), 'utf8')).toBe('Linux')
+  await writeFile(zip, 'Bad')
+  expect(refuses('resume')).toContain('digest mismatch')
+})
+
+test('reject links, unrelated files, mismatched requests and unselected platforms', async () => {
+  ok('start', 'linux')
+  const mac = await handoff('darwin', 'Mac')
+  expect(refuses('resume', 'import', mac, sha('Mac'))).toContain('not requested')
+  const dir = await handoff('linux', 'Linux')
+  const archive = join(dir, name('linux'))
+  await writeFile(join(dir, 'notes'), 'private')
+  expect(refuses('resume', 'import', dir, sha('Linux'))).toContain('mixed handoff')
+  await rm(join(dir, 'notes'))
+  await rm(archive)
+  await symlink(join(mac, name('darwin')), archive)
+  refuses('resume', 'import', dir, sha('Linux'))
+  await rm(archive)
+  await writeFile(archive, 'Linux', { mode: 0o600 })
+  const path = join(dir, 'candidate.json')
+  const receipt = JSON.parse(await readFile(path, 'utf8'))
+  receipt.requestSha256 = 'a'.repeat(64)
+  await writeFile(path, JSON.stringify(receipt, null, 2) + '\n')
+  expect(refuses('resume', 'import', dir, sha('Linux'))).toContain('different request')
+  await chmod(session, 0o755)
+  refuses('resume')
+  expect(await readdir(session)).not.toContain('linux')
+})
+
+test('private draft exchange resumes across separate sessions and an interrupted download', async () => {
+  ok('start')
+  const mac = await handoff('darwin', 'Mac')
+  ok('resume', 'import', mac, sha('Mac'))
+  ok('resume', 'queue')
+  ok('resume', 'queue')
+  expect(refuses('resume', 'fetch', sha('Linux'))).toContain('not available yet')
+  env.IRODORI_RELEASE_DIR = join(root, 'bazzite')
+  expect(ok('status', 'queue')).toContain(`${commit} · both · Linux pending`)
+  ok('start')
+  const linux = await handoff('linux', 'Linux')
+  ok('resume', 'import', linux, sha('Linux'))
+  ok('resume', 'send')
+  ok('resume', 'send')
+  delete env.IRODORI_RELEASE_DIR
+  expect(ok('status', 'queue')).toContain('uploaded, review required')
+  expect(refuses('resume', 'fetch', sha('Wrong'))).toContain('conflicting')
+  env.BROKEN_DOWNLOAD = '1'
+  const error = refuses('resume', 'fetch', sha('Linux'))
+  expect(error).toContain('exchange failed')
+  expect(error).not.toContain('private diagnostic')
+  expect(await readdir(session)).toEqual(expect.arrayContaining(['darwin', 'request.json']))
+  expect(await readdir(session)).toHaveLength(3)
+  delete env.BROKEN_DOWNLOAD
+  ok('resume', 'fetch', sha('Linux'))
+  ok('resume', 'fetch', sha('Linux'))
+  expect(ok('resume').match(/bytes verified/g)).toHaveLength(2)
+  const calls = await readFile(join(root, 'calls'), 'utf8')
+  expect(calls.match(/POST/g)).toHaveLength(1)
+  expect(calls.match(/release upload/g)).toHaveLength(1)
+  expect(calls.match(/release download/g)).toHaveLength(2)
+  expect(calls).not.toMatch(/--clobber|publish|--delete|\.zip|\.pem/)
+})
+
+test('queue rejects public destinations, modified requests and ambiguous drafts before uploading', async () => {
+  ok('start')
+  env.IRODORI_RELEASE_QUEUE = 'VaclavKlima/Irodori'
+  expect(refuses('resume', 'queue')).toContain('separate private')
+  expect(await readdir(root)).not.toContain('calls')
+  env.IRODORI_RELEASE_QUEUE = queue
+  env.PUBLIC_REPO = '1'
+  expect(refuses('resume', 'queue')).toContain('non-fork')
+  delete env.PUBLIC_REPO
+  ok('resume', 'queue')
+  const file = join(root, 'drafts')
+  const [draft] = JSON.parse(await readFile(file, 'utf8'))
+  await writeFile(file, JSON.stringify([{ ...draft, body: 'other' }]))
+  expect(refuses('resume', 'queue')).toContain('differs')
+  await writeFile(file, JSON.stringify([draft, draft]))
+  expect(refuses('resume', 'queue')).toContain('Duplicate')
+  await writeFile(file, JSON.stringify([{ ...draft, draft: false }]))
+  expect(refuses('resume', 'queue')).toContain('dedicated draft')
+  expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
+})

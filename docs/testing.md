@@ -43,6 +43,14 @@ and closed stores through two simulated managed restarts on Apple Silicon.
 The harness supplies the next version, not Homebrew or LaunchServices.
 `desktop-update-brew` checks transfer and cache refusals with local inputs.
 
+For [resumable release preparation](../scripts/release/README.md#resumable-release-preparation),
+run `npm run verify -- --target desktop-release-manager --target desktop-releases --target verification`.
+The explicit Node target uses disposable Git commits, synthetic archives and
+local command doubles. It checks independent platform progress, retries,
+source drift, tampering and interrupted private transfers. It never contacts
+GitHub, builds a real package or authorizes signing. Real Bazzite packaging
+and hosted exchange require [separate verification](https://github.com/VaclavKlima/Irodori/issues/265).
+
 The explicit Node target `desktop-update-helper` builds the [offline Rust
 prototype](../native/irodori-update-helper/README.md) with locked, cached Cargo
 dependencies. It uses disposable packages, simulated process and launch evidence

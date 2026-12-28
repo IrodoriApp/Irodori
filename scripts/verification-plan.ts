@@ -1044,6 +1044,7 @@ const definitions: Suite[] = [
   },
   { file: 'sunflower-fidelity', group: 'electron', scopes: ['ui'], exclusive: true },
   { file: 'desktop-releases', group: 'node', scopes: [] },
+  { file: 'desktop-release-manager', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-updates', group: 'node', scopes: [] },
   { file: 'desktop-update-helper', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-update-brew', group: 'node', scopes: [], explicitOnly: true },
