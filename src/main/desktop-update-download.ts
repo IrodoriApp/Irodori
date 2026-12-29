@@ -1,7 +1,8 @@
 // A v1 build describes bytes, not permission to install them. Keep the
 // network transfer outside the offline Homebrew transaction.
-import { createHash } from 'node:crypto'
-import { link, lstat, mkdtemp, open, realpath, rmdir, statfs, unlink } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import type { BigIntStats } from 'node:fs'
+import { link, lstat, open, realpath, statfs, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from './desktop-releases.ts'
 
@@ -107,6 +108,10 @@ export async function stageBrewDownload(
   cancel: AbortSignal,
   progress: (received: number) => void,
   request = fetch,
+  staging?: {
+    directory: string
+    started(name: string, file: BigIntStats): Promise<void>
+  },
 ) {
   const cached = join(downloads, brewArchiveName(build))
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(10 * 60_000)])
@@ -124,13 +129,14 @@ export async function stageBrewDownload(
     throw new Error('Not enough space to stage the release archive.')
 
   // Publish without clobbering an existing entry, only after rereading the file.
-  const stage = await mkdtemp(join(downloads, '.transfer-'))
-  const partial = join(stage, 'download')
-  const file = await open(partial, 'wx', 0o600).catch(async (error) => {
-    await rmdir(stage)
-    throw error
-  })
+  // Managed downloads start outside the slot. Even a crash while recording
+  // ownership cannot leave an unidentified entry blocking future downloads.
+  const name = `.transfer-${randomUUID()}`
+  const partial = join(staging?.directory ?? downloads, name)
+  const file = await open(partial, 'wx', 0o600)
   try {
+    if (staging) await staging.started(name, await file.stat({ bigint: true }))
+    signal.throwIfAborted()
     await file.writeFile(archiveBytes(build, signal, progress, request), { signal })
     await file.sync()
     const verified = await verifyDesktopArchive(partial, build, signal)
@@ -149,6 +155,5 @@ export async function stageBrewDownload(
     const original = await file.stat({ bigint: true }).finally(() => file.close())
     const current = await lstat(partial, { bigint: true })
     if (original.dev === current.dev && original.ino === current.ino) await unlink(partial)
-    await rmdir(stage)
   }
 }

@@ -238,7 +238,7 @@ test('publication checks the on-disk bytes even after a complete transfer', asyn
       new AbortController().signal,
       () => {
         const [stage] = readdirSync(downloads)
-        writeFileSync(join(downloads, stage, 'download'), 'bad ZIP!')
+        writeFileSync(join(downloads, stage), 'bad ZIP!')
       },
       async () => response(),
     ),

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, opendir, readlink, rmdir, statfs, unlink } from 'node:fs/promises'
+import { lstat, mkdir, opendir, readlink, realpath, rmdir, statfs, unlink } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from './desktop-releases'
@@ -21,6 +21,7 @@ import {
   stageBrewDownload,
 } from './desktop-update-download'
 import type { Discovery, UpdateInstaller, VerifiedInstall } from './desktop-update-install'
+import { syncFile } from './export/files'
 import { settingsFiles } from './resource-settings'
 
 type Authorization = Awaited<ReturnType<BrewEnrollment['authorize']>>
@@ -186,6 +187,8 @@ interface Pending {
   expiresAt: number
 }
 
+type Transfer = Omit<Pending, 'mark'> & { partial: string }
+
 // The editor's single-instance profile owns one private downloads directory.
 // Neither the user's Downloads folder nor Homebrew's normal cache is searched.
 class PendingArchive {
@@ -199,7 +202,74 @@ class PendingArchive {
     this.receipt = join(this.path, 'pending.json')
   }
 
-  private async existing() {
+  // Only rename complete records into the slot. An interruption before the
+  // first rename leaves at most empty/metadata files outside downloads.
+  private async publish(record: Pending | Transfer, previous?: string) {
+    const temporary = join(this.cache, `.receipt-${randomUUID()}`)
+    const contents = JSON.stringify(record)
+    await settingsFiles.writeExclusive(temporary, contents)
+    const staged = await readBrewFile(temporary, 8192, true)
+    try {
+      requireMatch(
+        staged.bytes.toString() === contents &&
+          !(await exists(brewLock(this.offer.profile))) &&
+          (await privateDirectory(this.path)) === record.directoryId &&
+          (previous
+            ? (await readBrewFile(this.receipt, 8192, true)).id === previous
+            : !(await exists(this.receipt))),
+      )
+      await settingsFiles.rename(temporary, this.receipt)
+    } catch (error) {
+      if ((await readBrewFile(temporary, 8192, true)).id === staged.id) await unlink(temporary)
+      throw error
+    }
+    await syncFile(this.path)
+    const saved = await readBrewFile(this.receipt, 8192, true)
+    requireMatch(saved.id === staged.id && saved.bytes.equals(staged.bytes))
+    return saved.id
+  }
+
+  // Never infer ownership from a filename. A crash during link publication
+  // may leave both names, but only for the same, twice-linked private inode.
+  private async reclaim(transfer: Transfer, receiptId: string, published: boolean) {
+    const { partial, name, directoryId, archiveId } = transfer
+    requireMatch(
+      typeof partial === 'string' &&
+        /^\.transfer-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(partial),
+    )
+    const temp = join(this.cache, partial)
+    const archive = join(this.path, name)
+    const owned = async () => {
+      requireMatch(
+        !(await exists(brewLock(this.offer.profile))) &&
+          (await privateDirectory(this.path)) === directoryId &&
+          (await readBrewFile(this.receipt, 8192, true)).id === receiptId,
+      )
+    }
+    await owned()
+    if (await exists(temp)) {
+      const info = await lstat(temp, { bigint: true })
+      requireMatch(
+        info.isFile() &&
+          info.uid === BigInt(process.getuid!()) &&
+          (info.mode & 0o777n) === 0o600n &&
+          info.size <= BigInt(maxBrewArchiveBytes) &&
+          info.nlink === (published ? 2n : 1n) &&
+          brewFileIdentity(info) === archiveId &&
+          (await realpath(temp)) === temp,
+      )
+      if (published)
+        requireMatch(brewFileIdentity(await lstat(archive, { bigint: true })) === archiveId)
+      await owned()
+      requireMatch(brewFileIdentity(await lstat(temp, { bigint: true })) === archiveId)
+      await unlink(temp)
+    }
+    if (published) await this.removeArchive(archive, directoryId, archiveId)
+    await owned()
+    await unlink(this.receipt)
+  }
+
+  private async existing(recover = false) {
     if (!(await exists(this.cache))) return null
     await privateDirectory(this.cache)
     if (!(await exists(this.path))) return null
@@ -211,18 +281,41 @@ class PendingArchive {
     }
     if (!entries.size) return null
     const file = await readBrewFile(this.receipt, 8192, true)
-    const pending: Pending = JSON.parse(file.bytes.toString())
+    const pending: Pending | Transfer = JSON.parse(file.bytes.toString())
     requireMatch(
       pending.directoryId === directoryId &&
         typeof pending.name === 'string' &&
-        /^[a-f0-9]{64}--Irodori-\d+\.\d+\.\d+-macos-arm64\.zip$/.test(pending.name) &&
-        entries.has(pending.name) &&
+        typeof pending.archiveId === 'string' &&
+        /^\d+:\d+:\d+$/.test(pending.archiveId) &&
+        (entries.size === 1 || entries.has(pending.name)) &&
         entries.has('pending.json') &&
         typeof pending.id === 'string' &&
         /^[a-f0-9]{64}$/.test(pending.id) &&
         Number.isSafeInteger(pending.revision) &&
         Number.isSafeInteger(pending.expiresAt),
     )
+    const version = /--Irodori-(\d+\.\d+\.\d+)-macos-arm64\.zip$/.exec(pending.name)?.[1]
+    requireMatch(
+      version && pending.name === brewArchiveFilename(desktopAsset(version, 'darwin').url),
+    )
+    if ('partial' in pending) {
+      requireMatch(recover && !('mark' in pending))
+      await this.reclaim(pending, file.id, entries.has(pending.name))
+      return null
+    }
+    if (!entries.has(pending.name)) {
+      // Discard unlinks the shortcut and archive before the receipt.
+      requireMatch(
+        recover &&
+          typeof pending.mark === 'string' &&
+          !(await brewShortcut(this.cache, version)) &&
+          !(await exists(brewLock(this.offer.profile))) &&
+          (await privateDirectory(this.path)) === directoryId &&
+          (await readBrewFile(this.receipt, 8192, true)).id === file.id,
+      )
+      await unlink(this.receipt)
+      return null
+    }
     const path = join(this.path, pending.name)
     const info = await brewFile(path, maxBrewArchiveBytes, true)
     requireMatch(brewFileIdentity(info) === pending.archiveId)
@@ -262,7 +355,7 @@ class PendingArchive {
   async inspect() {
     const { id, profile, discovery } = this.offer
     requireMatch(!(await exists(brewLock(profile))))
-    const slot = await this.existing()
+    const slot = await this.existing(true)
     if (!slot) return false
     if (slot.pending.id !== id) {
       requireMatch(
@@ -322,17 +415,33 @@ class PendingArchive {
       await privateDirectory(dir)
     }
     const directoryId = await privateDirectory(this.path)
-    requireMatch(!(await this.existing()))
+    requireMatch(!(await this.existing(true)))
     await brewShortcut(this.cache, build.version)
-    const { path: archive, file: staged } = await stageBrewDownload(
-      build,
-      this.path,
-      signal,
-      progress,
-      request,
-    )
-    const archiveId = brewFileIdentity(staged)
+    const slot = {
+      id: this.offer.id,
+      name: brewArchiveName(build),
+      directoryId,
+      revision: discovery.revision,
+      expiresAt: this.offer.expiresAt,
+    }
+    let receiptId: string | undefined
+    let fetched = false
     try {
+      const { path: archive, file } = await stageBrewDownload(
+        build,
+        this.path,
+        signal,
+        progress,
+        request,
+        {
+          directory: this.cache,
+          started: async (partial, info) => {
+            receiptId = await this.publish({ ...slot, partial, archiveId: brewFileIdentity(info) })
+          },
+        },
+      )
+      fetched = true
+      const archiveId = brewFileIdentity(file)
       signal.throwIfAborted()
       // Only after consent and an authenticated archive. A check must never
       // advance a cask visible to other Homebrew commands on the machine.
@@ -342,26 +451,19 @@ class PendingArchive {
       const mark = await brewQuarantine(archive)
       await recheck()
       requireMatch(await brewShortcut(this.cache, build.version, archive))
-      const file = await verifyDesktopArchive(archive, build, signal)
+      const verified = await verifyDesktopArchive(archive, build, signal)
       requireMatch(
-        brewFileIdentity(file) === archiveId &&
+        receiptId &&
+          brewFileIdentity(verified) === archiveId &&
           (await privateDirectory(this.path)) === directoryId &&
           brewFileIdentity(await brewFile(archive, build.size, true)) === archiveId,
       )
       signal.throwIfAborted()
-      const pending: Pending = {
-        id: this.offer.id,
-        name: brewArchiveName(build),
-        archiveId,
-        directoryId,
-        mark,
-        revision: discovery.revision,
-        expiresAt: this.offer.expiresAt,
-      }
-      await settingsFiles.writeExclusive(this.receipt, JSON.stringify(pending))
+      await this.publish({ ...slot, archiveId, mark }, receiptId)
     } catch (error) {
-      await this.removeArchive(archive, directoryId, archiveId)
-      if (signal.aborted) return false
+      if (receiptId && (await readBrewFile(this.receipt, 8192, true)).id === receiptId)
+        await this.existing(true)
+      if (fetched && signal.aborted) return false
       throw error
     }
     if (signal.aborted) {

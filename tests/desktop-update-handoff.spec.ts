@@ -4,6 +4,7 @@ import { createHash, randomUUID, sign, verify } from 'node:crypto'
 import { once } from 'node:events'
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdtempSync,
   readFileSync,
@@ -500,6 +501,72 @@ test.describe('registered Apple Silicon handoff', () => {
       expect(existsSync(t.downloads)).toBe(false)
       expect(readdirSync(dirname(t.shortcut))).toEqual([])
       expect((await t.inspect()).ready).toBe(false)
+    })
+  })
+
+  test('an interrupted transfer can be reclaimed before or during ZIP publication', async () => {
+    await fixture(async (_f, t) => {
+      await t.enroll()
+      const receipt = join(t.downloads, 'pending.json')
+      const held = join(root, 'held')
+      const download = async () =>
+        (await t.inspect()).download(new AbortController().signal, () => {
+          // Keep the real inode and its pre-transfer receipt across unwinding.
+          const { partial } = JSON.parse(readFileSync(receipt, 'utf8'))
+          renameSync(join(t.cache, partial), held)
+          writeFileSync(t.lock, 'busy')
+          throw Error('interrupted')
+        })
+      for (const published of [false, true]) {
+        await expect(download()).rejects.toThrow()
+        const record = JSON.parse(readFileSync(receipt, 'utf8'))
+        const partial = join(t.cache, record.partial)
+        renameSync(held, partial)
+        if (published) linkSync(partial, t.archive)
+        await expect(t.inspect()).rejects.toThrow()
+        expect(existsSync(partial)).toBe(true)
+        unlinkSync(t.lock)
+        if (!published) {
+          renameSync(partial, held)
+          writeFileSync(partial, 'replacement', { mode: 0o600 })
+          await expect(t.inspect()).rejects.toThrow()
+          expect(readFileSync(partial, 'utf8')).toBe('replacement')
+          unlinkSync(partial)
+          renameSync(held, partial)
+        }
+        expect((await t.inspect()).ready).toBe(false)
+        expect(existsSync(partial)).toBe(false)
+        expect(readdirSync(t.downloads)).toEqual([])
+      }
+      const foreign = join(t.downloads, '.transfer-unknown')
+      dir(foreign)
+      writeFileSync(join(foreign, 'download'), 'unrecognized')
+      await expect(t.inspect()).rejects.toThrow()
+      expect(readFileSync(join(foreign, 'download'), 'utf8')).toBe('unrecognized')
+      renameSync(foreign, held)
+      const retry = await t.inspect()
+      expect(await retry.download(new AbortController().signal, () => {})).toBe(true)
+      expect(t.events).toEqual(['transfer', 'transfer', 'transfer', 'fetch'])
+    })
+  })
+
+  test('a crash after offline fetch retires only the recorded archive and shortcut', async () => {
+    await fixture(async (_f, t) => {
+      await t.enroll()
+      const fetch = t.owner.fetch.bind(t.owner)
+      t.owner.fetch = async (...args) => {
+        await fetch(...args)
+        writeFileSync(t.lock, 'busy')
+        throw Error('interrupted before pending receipt')
+      }
+      const offer = await t.inspect()
+      await expect(offer.download(new AbortController().signal, () => {})).rejects.toThrow()
+      expect(existsSync(t.shortcut)).toBe(true)
+      unlinkSync(t.lock)
+      expect((await t.inspect()).ready).toBe(false)
+      expect(readdirSync(t.downloads)).toEqual([])
+      expect(readdirSync(dirname(t.shortcut))).toEqual([])
+      expect(t.events).toEqual(['transfer', 'fetch'])
     })
   })
 

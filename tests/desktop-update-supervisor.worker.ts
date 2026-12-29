@@ -113,7 +113,10 @@ async function run() {
             if (action === 'fetch') {
               record('fetch')
               const downloads = join(cache, 'downloads')
-              const archive = join(downloads, readdirSync(downloads)[0])
+              const archive = join(
+                downloads,
+                readdirSync(downloads).find((s) => s.endsWith('.zip'))!,
+              )
               quarantine(archive)
               const shortcut = join(cache, 'Cask/irodori--1.2.4.zip')
               mkdirSync(dirname(shortcut), { mode: 0o700, recursive: true })
