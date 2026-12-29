@@ -75,6 +75,8 @@ async function launch(connection: import('node:net').Socket) {
   record('granted')
   if (plan.launch === 'lost-health') return editor.stdin.end()
   if (plan.launch === 'cleanup') writeFileSync('cleanup-0', 'unrelated', { mode: 0o600 })
+  if (plan.launch === 'terminal')
+    writeFileSync('transaction.completed', 'unrelated', { mode: 0o600 })
   editor.stdin.end(
     `${JSON.stringify({ event: 'healthy', grant: plan.launch === 'stale' ? '0'.repeat(32) : first.value.grant, library: true, workspace: true, helpers: plan.launch !== 'bad-health' })}\n`,
   )

@@ -68,6 +68,7 @@ type Scenario = {
     | 'lost-health'
     | 'stale'
     | 'cleanup'
+    | 'terminal'
     | 'wrong-peer'
     | 'early-exit'
   fault?: 'before' | 'mixed' | 'after' | 'lost-owner' | 'runtime'
@@ -171,6 +172,7 @@ async function prepare(root: string, f: BrewFixture, scenario: Scenario) {
     for (const path of [
       lock,
       journal,
+      join(kit, 'transaction.completed'),
       appBackup,
       roomBackup,
       join(kit, 'data.guard'),
@@ -399,6 +401,48 @@ test.describe('independent APFS installation and recovery', () => {
       expect(existsSync(t.appBackup) && existsSync(t.roomBackup)).toBe(true)
     })
   })
+
+  for (const mode of ['admit', '--cleanup', '--recover']) {
+    test(`${mode} resumes terminal cleanup only with the original lock or after its unlink`, async () => {
+      await fixture({ launch: 'terminal' }, async (f, t) => {
+        await t.download()
+        await t.restart()
+        await t.completed()
+        const proof = join(t.kit, 'transaction.completed')
+        expect(readFileSync(proof, 'utf8')).toBe('unrelated')
+        expect(t.phase()).toHaveProperty('Healthy')
+        expect(existsSync(t.appBackup) || existsSync(t.roomBackup)).toBe(false)
+        // Recreate the two crash boundaries with the real terminal journal.
+        unlinkSync(proof)
+        renameSync(t.journal, proof)
+        const held = `${t.lock}.held`
+        renameSync(t.lock, held)
+        writeFileSync(t.lock, readFileSync(held), { mode: 0o600 })
+        expect(await t.recover('--cleanup')).not.toBe(0)
+        expect(readFileSync(t.lock)).toEqual(readFileSync(held))
+        unlinkSync(t.lock)
+        if (mode !== '--recover') renameSync(held, t.lock)
+        if (mode === 'admit') {
+          const enter = () =>
+            execFileSync(join(f.bundle, 'Contents/MacOS/Irodori'), ['editor'], {
+              cwd: t.kit,
+              input: '',
+              stdio: 'pipe',
+              timeout: 10_000,
+              encoding: 'utf8',
+            })
+          expect(JSON.parse(enter())).toEqual({ event: 'normal' })
+          writeFileSync(t.lock, 'unexplained', { mode: 0o600 })
+          expect(enter).toThrow()
+          expect(await t.recover()).not.toBe(0)
+          expect(readFileSync(t.lock, 'utf8')).toBe('unexplained')
+          unlinkSync(t.lock)
+        } else expect(await t.recover(mode)).toBe(0)
+        t.clean(next)
+        expect(t.events().filter((s) => s === 'dispatch')).toHaveLength(1)
+      })
+    })
+  }
 
   test('unknown residue stops cleanup; a later recovery only retires the original backup', async () => {
     await fixture({ launch: 'cleanup' }, async (_f, t) => {

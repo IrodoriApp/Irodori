@@ -14,7 +14,6 @@ import {
 import { channel, frames, supervisorRoot } from './desktop-update-brew-channel'
 import {
   brewCache,
-  brewLock,
   brewQuarantine,
   identifyBrewDownload,
   privateDirectory,
@@ -60,6 +59,7 @@ export async function superviseBrew(runtime: Runtime, operation: 'editor' | 'rec
 
   async function complete(native: Peer) {
     let reply = await native.read()
+    if (operation !== 'editor' && reply.event === 'retired') return
     // On independent recovery inspect only what is already installed. No
     // saved plan can ever request a transfer or execute Homebrew again.
     if (reply.event === 'inspect') {
@@ -128,13 +128,8 @@ export async function superviseBrew(runtime: Runtime, operation: 'editor' | 'rec
 
   try {
     if (operation !== 'editor') {
-      const lock = brewLock(profile)
-      const before = await readBrewFile(lock, 128, true)
       peer = channel(root, operation)
       await complete(peer)
-      const after = await readBrewFile(lock, 128, true)
-      check(before.id === after.id && before.bytes.equals(after.bytes))
-      await unlink(lock)
       if (operation === 'cleanup') process.stdout.write('{"event":"cleaned"}\n')
       return
     }

@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const JOURNAL: &str = "transaction";
+const COMPLETED: &str = "transaction.completed";
 const SOCKET: &str = "admission.sock";
 const LIMIT: Duration = Duration::from_secs(90);
 const LOCK: &str = "homebrew-install.lock";
@@ -71,6 +72,15 @@ impl Paths {
         let bytes = control::read_at(&root, name, 0o600)?;
         ensure!(bytes.len() <= 512, "oversize control");
         Ok(hex::encode(Sha256::digest(bytes)))
+    }
+
+    fn lock_id(&self) -> Result<String> {
+        let path = self.profile.join(LOCK);
+        let before = symlink_metadata(&path)?;
+        let digest = self.private(LOCK)?;
+        let after = symlink_metadata(path)?;
+        ensure!(before.ino() == after.ino(), "changed installation lock");
+        Ok(format!("{}:{}:{digest}", after.dev(), after.ino()))
     }
 
     fn idle(&self) -> Result<()> {
@@ -181,7 +191,13 @@ struct Record {
 
 impl Record {
     fn load(paths: &Paths) -> Result<Self> {
-        let state: Self = lifecycle::decode(&control::read(JOURNAL)?)?;
+        let state = Self::read(paths, JOURNAL)?;
+        ensure!(state.ticket.installation == paths.lock_id()?, "wrong lock");
+        Ok(state)
+    }
+
+    fn read(paths: &Paths, name: &str) -> Result<Self> {
+        let state: Self = lifecycle::decode(&control::read(name)?)?;
         let ticket = match &state.phase {
             Phase::Switching(t)
             | Phase::Launching(t)
@@ -194,7 +210,6 @@ impl Record {
         ensure!(
             ticket == &state.ticket
                 && ticket.profile == paths.profile_id()?
-                && ticket.installation == paths.private(LOCK)?
                 && ticket.offer == state.plan.id
                 && ticket.attempt == state.plan.attempt,
             "wrong installation"
@@ -283,9 +298,19 @@ impl Record {
         if control::exists(control::GUARD)? {
             control::remove_control(control::GUARD)?;
         }
-        control::remove_control(JOURNAL)?;
-        // Never strand the installation lock if the editor disappears
-        // between a durable healthy commit and its optional acknowledgement.
+        // Keep proof of terminal cleanup until the matching profile lock
+        // removal is durable. A bare lock is never permission to unlock.
+        self.unchanged(paths)?;
+        let root = control::directory(".")?;
+        rustix::fs::renameat_with(
+            &root,
+            JOURNAL,
+            &root,
+            COMPLETED,
+            rustix::fs::RenameFlags::NOREPLACE,
+        )?;
+        root.sync_all()?;
+        retire_completed(paths)?;
         send(json!({"event":if restored {"restored"} else {"healthy"}}))?;
         if let Some(stream) = peer {
             writeln!(stream, "\"accepted\"")?;
@@ -346,11 +371,13 @@ impl Record {
         self.transition(Phase::Launching(self.ticket.clone()))?;
         let pid = open(&paths.app)?;
         if pid == -1 {
+            drop(listener);
             return self.restore(paths);
         }
         ensure!(pid > 1, "ambiguous launch");
         let process = mac::Process::watch(pid, &paths.executable)?;
         let Some(mut peer) = listener.accept(&process)? else {
+            drop(listener);
             return self.restore(paths);
         };
         send(
@@ -375,6 +402,42 @@ impl Record {
         self.transition(self.phase.healthy(&grant, &response)?)?;
         self.finish(paths, Some(&mut peer))
     }
+}
+
+fn require_clear_slot() -> Result<()> {
+    for path in [
+        JOURNAL,
+        "transaction.next",
+        WRITER,
+        control::GUARD,
+        "previous.app",
+        "previous.receipt",
+        "cleanup-0",
+        "cleanup-1",
+        SOCKET,
+    ] {
+        ensure!(!control::exists(path)?, "unexpected recovery state");
+    }
+    Ok(())
+}
+
+// Called only under owner.lock. This last step never launches an editor,
+// restores a tree or needs an online offer. It can resume on either side
+// of the profile unlink, even if the Node owner has already disappeared.
+fn retire_completed(paths: &Paths) -> Result<()> {
+    let completed = Record::read(paths, COMPLETED)?;
+    ensure!(completed.terminal(), "not a completed transaction");
+    require_clear_slot()?;
+    let profile = tree::directory(&paths.profile)?;
+    if control::exists("../homebrew-install.lock")? {
+        ensure!(
+            completed.ticket.installation == paths.lock_id()?,
+            "replaced installation lock"
+        );
+        rustix::fs::unlinkat(&profile, LOCK, rustix::fs::AtFlags::empty())?;
+    }
+    profile.sync_all()?;
+    control::remove_control(COMPLETED)
 }
 
 struct Listener(UnixListener, u64);
@@ -424,6 +487,9 @@ fn admit(paths: &Paths) -> Result<()> {
     let pid = parent()?;
     let editor = mac::Process::watch(pid, &paths.executable)?;
     if let Ok(_lock) = control::lock("owner.lock") {
+        if control::exists(COMPLETED)? {
+            retire_completed(paths)?;
+        }
         if control::exists(JOURNAL)? {
             ensure!(
                 Record::load(paths)?.terminal(),
@@ -432,12 +498,8 @@ fn admit(paths: &Paths) -> Result<()> {
             drop(_lock);
             return send(json!({"event":"cleanup"}));
         }
-        ensure!(
-            !control::exists(control::GUARD)?
-                && !control::exists(WRITER)?
-                && !control::exists("../homebrew-install.lock")?,
-            "recovery required"
-        );
+        require_clear_slot()?;
+        ensure!(!control::exists("../homebrew-install.lock")?, "locked");
         return send(json!({"event":"normal"}));
     }
     // A missing, replaced or malformed lock isn't evidence of a supervisor.
@@ -497,6 +559,10 @@ pub fn run(paths: Paths, open: impl FnOnce(&Path) -> Result<i32>) -> Result<()> 
     let _lease = control::lock("owner.lock")?;
     ensure!(!control::exists(WRITER)?, "cask operation uncertain");
     if matches!(args[0].as_str(), "recover" | "cleanup") {
+        if control::exists(COMPLETED)? {
+            retire_completed(&paths)?;
+            return send(json!({"event":"retired"}));
+        }
         let mut state = Record::load(&paths)?;
         ensure!(
             args[0] == "recover" || state.terminal(),
@@ -521,22 +587,12 @@ pub fn run(paths: Paths, open: impl FnOnce(&Path) -> Result<i32>) -> Result<()> 
         };
     }
     ensure!(args[0] == "watch", "unknown operation");
-    for name in [
-        JOURNAL,
-        "transaction.next",
-        control::GUARD,
-        "previous.app",
-        "previous.receipt",
-        "cleanup-0",
-        "cleanup-1",
-        SOCKET,
-    ] {
-        ensure!(!control::exists(name)?, "occupied recovery slot");
-    }
+    require_clear_slot()?;
+    ensure!(!control::exists(COMPLETED)?, "unfinished cleanup");
     let plan: Plan = receive(stdin().lock())?;
     let process = mac::Process::watch(plan.pid, &paths.executable)?;
     let ticket = Ticket {
-        installation: paths.private(LOCK)?,
+        installation: paths.lock_id()?,
         profile: paths.profile_id()?,
         offer: plan.id.clone(),
         process: process.birth,
@@ -551,9 +607,7 @@ pub fn run(paths: Paths, open: impl FnOnce(&Path) -> Result<i32>) -> Result<()> 
     send(json!({"event":"armed"}))?;
     step(&plan.attempt)?;
     ensure!(
-        now()? < plan.deadline
-            && !process.exited(0)?
-            && paths.private(LOCK)? == ticket.installation,
+        now()? < plan.deadline && !process.exited(0)? && paths.lock_id()? == ticket.installation,
         "lost handoff"
     );
     send(json!({"event":"accepted"}))?;

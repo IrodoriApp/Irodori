@@ -50,6 +50,7 @@ export interface BrewSupervisor {
     deadline: number,
     signal: AbortSignal,
   ): Promise<{ drained(): Promise<void>; exited: Promise<void> }>
+  /** From retention onward only the native journal owner may release the lock. */
   retain(candidate: BrewPackage): Promise<void>
   /** Hand off to recovery/health tracking; command success is not a healthy launch. */
   installed(candidate: BrewPackage): Promise<void>
@@ -220,12 +221,14 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
         throw error
       }
       this.pending = (async () => {
+        let retaining = false
         try {
           requireMatch(await exit)
           signal.throwIfAborted()
           await owned()
           await this.check(candidate, true, signal)
           requireMatch((await brewQuarantine(candidate.archive)) === mark)
+          retaining = true
           await this.supervisor.retain(candidate)
           const cache = brewCache(candidate.profile)
           const upgrade = await this.supervisor.prepare('upgrade', cache, signal)
@@ -257,8 +260,10 @@ export class OfflineBrewOwner implements BrewInstallationOwner {
           )
           await owned()
           await this.supervisor.installed(candidate)
-          await unlock()
         } catch (error) {
+          // Until retain is sent the watcher cannot have started a backup
+          // or writer. Release only this watch's exact nonce and inode.
+          if (!retaining) await unlock()
           // A failed command can already have replaced the app. Preserve the
           // lock, backup and receipt for reconciliation, never retry blindly.
           await this.supervisor.recoveryRequired(candidate)

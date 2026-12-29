@@ -226,6 +226,7 @@ async function completed(index: number) {
   absent(brewLock(profile))
   for (const name of [
     'transaction',
+    'transaction.completed',
     'transaction.next',
     'data.guard',
     'cask.running',

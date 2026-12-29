@@ -268,6 +268,7 @@ function prepare(f: BrewFixture) {
     },
     async installed() {
       events.push('verified')
+      unlinkSync(lock) // Simulate the native journal owner's terminal cleanup.
     },
     async recoveryRequired() {
       events.push('recovery')
