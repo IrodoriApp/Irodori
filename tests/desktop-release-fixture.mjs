@@ -60,6 +60,17 @@ if (command === 'gh') {
       assert.equal(request.draft, true)
       assert.equal(request.tag_name, tag)
       assert.equal(JSON.parse(request.body).version, '9.8.7')
+      // Check the journal at the point of the write, not just after the CLI exits.
+      const session = process.env.IRODORI_RELEASE_DIR || 'artifacts/release'
+      const attempt = JSON.parse(readFileSync(join(session, 'queue-attempt.json'), 'utf8'))
+      assert.equal(attempt.repository, repo)
+      assert.equal(
+        attempt.requestSha256,
+        createHash('sha256')
+          .update(request.body + '\n')
+          .digest('hex'),
+      )
+      if (process.env.REJECT_CREATE) process.exit(1)
       const draft = { ...request, id: 123, assets: [] }
       if (process.env.STALE_LIST) writeFileSync(stale, JSON.stringify(drafts))
       writeFileSync(file, JSON.stringify([draft]), { flag: 'wx' })

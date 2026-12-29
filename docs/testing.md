@@ -45,11 +45,13 @@ The harness supplies the next version, not Homebrew or LaunchServices.
 
 For [resumable release preparation](../scripts/release/README.md#resumable-release-preparation),
 run `npm run verify -- --target desktop-release-manager --target desktop-releases --target verification`.
-The explicit Node target uses disposable Git commits, synthetic archives and
+`desktop-release-manager` uses disposable Git commits, synthetic archives and
 local command doubles. It checks independent platform progress, delayed draft
-and asset visibility, lost write responses, conflicting IDs, source drift,
-tampering and interrupted private transfers. It never contacts
-GitHub, builds a real package or authorizes signing. Real Bazzite packaging
+and asset visibility, lost responses across CLI invocations, conflicting IDs,
+source drift, tampering and interrupted private transfers. A stale list after
+a retry must not cause another draft creation attempt. The manager tests
+never contact GitHub, build a real package or sign anything. `desktop-releases`
+does sign synthetic feeds with disposable test keys. Real Bazzite packaging
 and hosted exchange require [separate verification](https://github.com/VaclavKlima/Irodori/issues/265).
 
 The explicit Node target `desktop-update-helper` builds the [offline Rust

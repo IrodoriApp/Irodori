@@ -2,13 +2,18 @@
 // offline. GitHub is transport only: never execute a job or trust its checksum.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { basename } from 'node:path'
+import { lstatSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { desktopAsset } from '../../src/main/desktop-releases.ts'
+import { readBrewFile } from '../../src/main/desktop-update-brew-files.ts'
+import { syncFile } from '../../src/main/export/files.ts'
 
 interface Request {
   version: string
   request: Buffer
+  requestSha256: string
 }
 
 interface Draft {
@@ -28,13 +33,17 @@ interface Candidate {
 const prefix = 'irodori-linux-v'
 const tag = (plan: Request) => prefix + plan.version
 
-function checkDraft(plan: Request, draft: Draft) {
+function checkDraft(plan: Request, draft: Draft, expectedId?: number) {
   assert(
     Number.isSafeInteger(draft.id) &&
       draft.id > 0 &&
       draft.draft === true &&
       draft.tag_name === tag(plan),
     'Invalid private draft identity.',
+  )
+  assert(
+    expectedId === undefined || draft.id === expectedId,
+    'Conflicting private draft identity. Inspect the queue.',
   )
   assert(
     draft.body.trim() === plan.request.toString().trim(),
@@ -79,7 +88,7 @@ function gh(args: string[], cwd?: string, input?: string) {
   }
 }
 
-export function privateQueue() {
+export function privateQueue(root: string) {
   const repo = process.env.IRODORI_RELEASE_QUEUE
   assert(
     repo &&
@@ -101,6 +110,38 @@ export function privateQueue() {
     'Use a writable, private, non-fork coordination repository.',
   )
 
+  // Both records are immutable. Only the process that exclusively creates
+  // and flushes the attempt may POST, even if it never receives a response.
+  const attempt = join(root, 'queue-attempt.json')
+  const receipt = join(root, 'queue-draft.json')
+  const record = (plan: Request, id?: number) =>
+    JSON.stringify({ repository: repo, requestSha256: plan.requestSha256, id }) + '\n'
+
+  async function save(file: string, contents: string) {
+    await writeFile(file, contents, { flag: 'wx', mode: 0o600, flush: true })
+    // Persist the directory entry as well as the file contents.
+    await syncFile(root)
+  }
+
+  async function queueState(plan: Request) {
+    const attempted = !!lstatSync(attempt, { throwIfNoEntry: false })
+    if (attempted) {
+      const { bytes } = await readBrewFile(attempt, 1024, true)
+      assert(
+        bytes.toString() === record(plan),
+        'Queue attempt belongs to another request or repository.',
+      )
+    }
+    if (!lstatSync(receipt, { throwIfNoEntry: false })) return { attempted }
+    const { bytes } = await readBrewFile(receipt, 1024, true)
+    const { id }: { id: number } = JSON.parse(bytes.toString())
+    assert(
+      attempted && Number.isSafeInteger(id) && id > 0 && bytes.toString() === record(plan, id),
+      'Invalid private draft receipt.',
+    )
+    return { attempted, id }
+  }
+
   function jobs(): Draft[] {
     const releases: Draft[] = JSON.parse(gh([...api, `${path}/releases?per_page=100`]))
     assert(Array.isArray(releases) && releases.length < 100, 'Review and retire old queue entries.')
@@ -116,17 +157,54 @@ export function privateQueue() {
     return releases
   }
 
-  function find(plan: Request) {
+  function find(plan: Request, id?: number) {
     const draft = jobs().find((entry) => entry.tag_name === tag(plan))
-    if (draft) checkDraft(plan, draft)
+    if (draft) checkDraft(plan, draft, id)
     return draft
+  }
+
+  async function transferDraft(plan: Request) {
+    const { attempted, id } = await queueState(plan)
+    // The other build host normally has no local queue records.
+    assert(!attempted || id !== undefined, 'Resume queue to reconcile the private draft first.')
+    return find(plan, id)
   }
 
   function byId(plan: Request, id: number) {
     const draft: Draft = JSON.parse(gh([...api, `${path}/releases/${id}`]))
-    checkDraft(plan, draft)
-    assert(draft.id === id, 'Conflicting private draft identity. Inspect the queue.')
+    checkDraft(plan, draft, id)
     return draft
+  }
+
+  function create(plan: Request) {
+    const body = JSON.stringify({
+      draft: true,
+      tag_name: tag(plan),
+      name: tag(plan),
+      body: plan.request.toString().trim(),
+    })
+    const draft: Draft = JSON.parse(
+      gh([...api, '--method', 'POST', `${path}/releases`, '--input', '-'], undefined, body),
+    )
+    checkDraft(plan, draft)
+    return draft
+  }
+
+  async function ensureDraft(plan: Request) {
+    const saved = await queueState(plan)
+    if (saved.id !== undefined) return saved.id
+
+    const listed = find(plan)
+    assert(
+      listed || !saved.attempted,
+      'Draft creation already attempted. Inspect the private queue and retry later.',
+    )
+    if (!saved.attempted) await save(attempt, record(plan))
+    const draft = listed ?? create(plan)
+    // Pin the ID before confirmation: even the list immediately after a
+    // successful POST can be stale. Also pin drafts adopted from the list.
+    await save(receipt, record(plan, draft.id))
+    return draft.id
   }
 
   function hasUpload(draft: Draft, item: Candidate) {
@@ -142,16 +220,15 @@ export function privateQueue() {
       if (wait) await delay(wait)
       const direct = byId(plan, id)
       const confirmed = !item || hasUpload(direct, item)
-      const listed = find(plan)
+      const listed = find(plan, id)
       if (!listed) continue
-      assert(listed.id === id, 'Conflicting private draft identity. Inspect the queue.')
       if ((!item || hasUpload(listed, item)) && confirmed) return
     }
     throw Error('Could not confirm the write. Inspect the private draft before retrying.')
   }
 
-  function result(plan: Request, archive: string, sha256: string) {
-    const asset = find(plan)?.assets[0]
+  async function result(plan: Request, archive: string, sha256: string) {
+    const asset = (await transferDraft(plan))?.assets[0]
     assert(asset, 'Linux result not available yet. Keep the existing session and resume later.')
     checkAsset(asset, archive, sha256)
     return {
@@ -175,7 +252,8 @@ export function privateQueue() {
     result,
     list() {
       const entries = jobs()
-      if (!entries.length) console.log('No private build requests.')
+      if (!entries.length)
+        console.log('No private build requests visible. Recent drafts may be delayed.')
       for (const draft of entries) {
         const { version, commit, selection, schema, repository } = JSON.parse(draft.body)
         const name = basename(desktopAsset(version, 'linux').url)
@@ -199,23 +277,12 @@ export function privateQueue() {
       }
     },
     async enqueue(plan: Request) {
-      if (!find(plan)) {
-        const body = JSON.stringify({
-          draft: true,
-          tag_name: tag(plan),
-          name: tag(plan),
-          body: plan.request.toString().trim(),
-        })
-        const created: Draft = JSON.parse(
-          gh([...api, '--method', 'POST', `${path}/releases`, '--input', '-'], undefined, body),
-        )
-        checkDraft(plan, created)
-        await confirm(plan, created.id)
-      }
+      const id = await ensureDraft(plan)
+      await confirm(plan, id)
       console.log('Linux request saved in the private queue.')
     },
     async send(plan: Request, dir: string, item: Candidate) {
-      const draft = find(plan)
+      const draft = await transferDraft(plan)
       assert(draft, 'No matching private request.')
       // On an operator retry the listing may still show an empty draft.
       if (!hasUpload(draft, item) && !hasUpload(byId(plan, draft.id), item))

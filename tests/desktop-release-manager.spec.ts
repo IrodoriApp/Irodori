@@ -249,8 +249,13 @@ test('private draft exchange resumes across separate sessions and an interrupted
   const error = refuses('resume', 'fetch', sha('Linux'))
   expect(error).toContain('exchange failed')
   expect(error).not.toContain('private diagnostic')
-  expect(await readdir(session)).toEqual(expect.arrayContaining(['darwin', 'request.json']))
-  expect(await readdir(session)).toHaveLength(3)
+  expect((await readdir(session)).sort()).toEqual([
+    'darwin',
+    'queue-attempt.json',
+    'queue-draft.json',
+    'release-notes.md',
+    'request.json',
+  ])
   delete env.BROKEN_DOWNLOAD
   ok('resume', 'fetch', sha('Linux'))
   ok('resume', 'fetch', sha('Linux'))
@@ -263,13 +268,70 @@ test('private draft exchange resumes across separate sessions and an interrupted
   expect(calls).not.toMatch(/--clobber|publish|--delete|\.zip|\.pem/)
 })
 
-test('a lost create response stops without replay and a later queue retry reuses the draft', async () => {
+test('a lost create response and a stale queue across invocations never replay the POST', async () => {
   ok('start')
+  env.STALE_LIST = 'always'
   env.LOST_RESPONSE = '1'
   expect(refuses('resume', 'queue')).toContain('exchange failed')
   delete env.LOST_RESPONSE
+  expect(ok('status', 'queue')).toContain('No private build requests')
+  const error = refuses('resume', 'queue')
+  expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
+  expect(error).toContain('already attempted')
+  await rm(join(root, 'stale-list'))
   expect(ok('status', 'queue')).toContain('Linux pending')
+  expect(refuses('resume', 'fetch', sha('Linux'))).toContain('reconcile')
+  env.WRONG_BODY = '1'
+  expect(refuses('resume', 'queue')).toContain('differs')
+  delete env.WRONG_BODY
   ok('resume', 'queue')
+  expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
+})
+
+test('an uncertain attempt is not cleared by an empty queue or a changed local record', async () => {
+  ok('start')
+  env.REJECT_CREATE = '1'
+  expect(refuses('resume', 'queue')).toContain('exchange failed')
+  delete env.REJECT_CREATE
+  expect(await readdir(root)).not.toContain('drafts')
+  expect(refuses('resume', 'queue')).toContain('already attempted')
+  const file = join(session, 'queue-attempt.json')
+  const attempt = JSON.parse(await readFile(file, 'utf8'))
+  for (const change of [{ repository: 'VaclavKlima/other' }, { requestSha256: sha('other') }]) {
+    await writeFile(file, JSON.stringify({ ...attempt, ...change }) + '\n')
+    expect(refuses('resume', 'queue')).toContain('another request or repository')
+  }
+  await writeFile(file, '')
+  refuses('resume', 'queue')
+  await rm(file)
+  await symlink(join(root, 'absent'), file)
+  refuses('resume', 'queue')
+  expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
+  expect(await readdir(root)).not.toContain('drafts')
+})
+
+test('a confirmed or adopted draft stays pinned when the list goes stale or changes IDs', async () => {
+  ok('start')
+  ok('resume', 'queue')
+  const file = join(root, 'drafts')
+  const [draft] = JSON.parse(await readFile(file, 'utf8'))
+  for (const dir of [session, join(root, 'second-session')]) {
+    env.IRODORI_RELEASE_DIR = dir
+    if (dir !== session) {
+      ok('start')
+      ok('resume', 'queue')
+    }
+    await writeFile(join(root, 'stale-list'), '[]', { flag: 'wx' })
+    ok('resume', 'queue')
+    await writeFile(file, JSON.stringify([{ ...draft, id: draft.id + 1 }]))
+    expect(refuses('resume', 'queue')).toContain('draft identity')
+    expect(refuses('resume', 'fetch', sha('Linux'))).toContain('draft identity')
+    await writeFile(file, JSON.stringify([draft]))
+  }
+  // An orphaned receipt must not make the session look unused.
+  await rm(join(env.IRODORI_RELEASE_DIR!, 'queue-attempt.json'))
+  await writeFile(file, '[]')
+  expect(refuses('resume', 'queue')).toContain('draft receipt')
   expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
 })
 
@@ -281,6 +343,12 @@ test('a permanently stale list stops after bounded reads without creating a seco
   expect(calls.match(/POST/g)).toHaveLength(1)
   expect(calls.match(/releases\/123\b/g)).toHaveLength(5)
   expect(calls.match(/releases\?per_page/g)).toHaveLength(6)
+  env.WRONG_ID = '1'
+  expect(refuses('resume', 'queue')).toContain('draft identity')
+  delete env.WRONG_ID
+  await rm(join(root, 'stale-list'))
+  ok('resume', 'queue')
+  expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
 })
 
 test('a conflicting direct read after a write is never treated as delayed visibility', async () => {
@@ -318,7 +386,10 @@ test('queue rejects public destinations, modified requests and ambiguous drafts 
   expect(refuses('resume', 'queue')).toContain('differs')
   await writeFile(file, JSON.stringify([draft, draft]))
   expect(refuses('resume', 'queue')).toContain('Duplicate')
-  await writeFile(file, JSON.stringify([{ ...draft, draft: false }]))
+  const published = { ...draft, draft: false }
+  await writeFile(file, JSON.stringify([draft, { ...published, id: 124, tag_name: 'other' }]))
   expect(refuses('resume', 'queue')).toContain('dedicated draft')
+  await writeFile(file, JSON.stringify([published]))
+  expect(refuses('resume', 'queue')).toContain('draft identity')
   expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
 })

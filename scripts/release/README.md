@@ -95,14 +95,24 @@ repository or install a worker. Only explicit exchange commands contact it.
    bytes before accepting them. It never unpacks or runs a returned file.
    Run `npm run release:resume` to recheck both candidates.
 
-Use one operator at a time per version. After creation or upload, the
-manager checks the draft by ID and in the queue. If the list lags, it
-repeats only the reads, up to five attempts. It never repeats a write
-automatically. If confirmation fails, inspect the draft **before** retrying;
-the original write may already have succeeded. Never publish the draft or
-replace a conflicting, partial or duplicate upload automatically. Retire
-completed drafts manually after preserving the reviewed artifacts; keep
-fewer than 100 in the queue.
+Use **one originating session per version** and one operator at a time.
+Before creating a draft, `queue` saves `queue-attempt.json` with the
+repository and request digest.
+It saves the ID of a new or existing draft in `queue-draft.json`. Keep both
+records in that session. A second checkout cannot see a local attempt.
+
+After creation or upload the manager verifies the draft by ID and in the
+queue, retrying only missing reads for up to five attempts. If confirmation fails,
+inspect the private repository. **An empty list does not prove a failed
+write.** Repeat `npm run release:resume -- queue` in the same session:
+it will not create another draft. If the response was lost it needs one
+exact matching listing to recover the ID. If no draft appears, even after
+an interruption before sending, use the private file handoff below rather
+than deleting the records or starting another queue request.
+
+Never publish the draft or replace a conflicting, partial or duplicate
+upload automatically. Retire completed drafts manually after preserving
+the reviewed artifacts; keep fewer than 100 in the queue.
 Without GitHub, privately transfer just the staged `linux/` directory to a
 new owner-only directory (mode `0700`, regular files, no links) and use
 `npm run release:resume -- import "$RETURN_DIRECTORY" "$REVIEWED_LINUX_SHA256"`.

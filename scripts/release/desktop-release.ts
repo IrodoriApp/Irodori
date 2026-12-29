@@ -109,7 +109,7 @@ function prepare(commit: string, selection: string) {
     selection,
     notesSha256: digest(notes),
   })
-  return { version, commit, targets, request, notes }
+  return { version, commit, targets, request, requestSha256: digest(request), notes }
 }
 
 type Plan = ReturnType<typeof prepare>
@@ -165,7 +165,7 @@ function receipt(plan: Plan, platform: Platform, size: number, sha256: string) {
   assert(hex(sha256), 'Expected an independently reviewed lowercase SHA-256.')
   return {
     schema: 'irodori-release-candidate-v1',
-    requestSha256: digest(plan.request),
+    requestSha256: plan.requestSha256,
     platform,
     archive: archiveName(plan, platform),
     size,
@@ -242,7 +242,7 @@ async function build(root: string, plan: Plan, cache: string) {
 
 async function report(root: string, plan: Plan, verify: boolean) {
   console.log(`Irodori ${plan.version} · ${plan.commit}\nSession: ${root}`)
-  console.log(`Request SHA-256: ${digest(plan.request)}`)
+  console.log(`Request SHA-256: ${plan.requestSha256}`)
   for (const platform of plan.targets) {
     const staged = await present(join(root, platform))
     const dir = join(root, staged ? platform : `build-${platform}`)
@@ -268,7 +268,8 @@ async function main() {
     const plan = await start(root, args[0] ?? 'both')
     return report(root, plan, false)
   }
-  if (action === 'status' && args.length === 1 && args[0] === 'queue') return privateQueue().list()
+  if (action === 'status' && args.length === 1 && args[0] === 'queue')
+    return privateQueue(root).list()
   assert(action === 'resume' || (action === 'status' && !args.length), usage)
   if (!(await present(root))) {
     if (action === 'status') return console.log('No release session. Start with npm run release.')
@@ -295,16 +296,16 @@ async function main() {
     await accept(root, plan, record, (dest) => copyFile(path, dest, constants.COPYFILE_EXCL))
   } else if (step === 'queue' && args.length === 1) {
     assert(plan.targets.includes('linux'), 'No Linux build requested.')
-    await privateQueue().enqueue(plan)
+    await privateQueue(root).enqueue(plan)
   } else if (step === 'send' && args.length === 1) {
     const dir = join(root, 'linux')
     const { record: item } = await candidate(dir, plan, true)
     assert(item.platform === 'linux', 'Expected a Linux candidate.')
-    await privateQueue().send(plan, dir, item)
+    await privateQueue(root).send(plan, dir, item)
   } else if (step === 'fetch' && args.length === 2) {
     assert(plan.targets.includes('linux') && hex(input), usage)
-    const queue = privateQueue()
-    const file = queue.result(plan, archiveName(plan, 'linux'), input)
+    const queue = privateQueue(root)
+    const file = await queue.result(plan, archiveName(plan, 'linux'), input)
     await accept(root, plan, receipt(plan, 'linux', file.size, input), file.download)
   } else throw Error(usage)
   await report(root, plan, false)
