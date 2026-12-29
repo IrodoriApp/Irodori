@@ -27,10 +27,10 @@ import {
   supervisorRoot,
   verifySupervisor,
   type SupervisorPins,
-} from '../src/main/desktop-update-brew-channel'
-import { BrewInstaller } from '../src/main/desktop-update-brew-installer'
-import { brewFeedName, desktopFeedEndpoint } from '../src/main/desktop-update-source'
-import { DesktopUpdateStore } from '../src/main/desktop-update-store'
+} from '../src/main/desktop-updates/homebrew/channel'
+import { BrewInstaller } from '../src/main/desktop-updates/homebrew/installer'
+import { brewFeedName, desktopFeedEndpoint } from '../src/main/desktop-updates/discovery/source'
+import { DesktopUpdateStore } from '../src/main/desktop-updates/store'
 import {
   dir,
   key,

@@ -254,7 +254,7 @@ do not remove model chunks, bypass a failing hash, or move an existing tag.
 
 [Release metadata #221](https://github.com/VaclavKlima/Irodori/issues/221) is local tooling,
 not an updater or permission to publish. Existing downloads require a manual upgrade.
-The [verification contract](../../src/main/desktop-releases.ts) needs no Electron, network,
+The [verification contract](../../src/main/desktop-updates/discovery/releases.ts) needs no Electron, network,
 user profile or library. Run `npm run verify -- --target desktop-releases` for disposable-key,
 synthetic archive checks, **not** release qualification.
 
@@ -394,7 +394,7 @@ node scripts/release/mac-brew-upgrade.ts /trusted/desktop.json /trusted/enrollme
 
 The [offline signer](mac-brew-upgrade.ts) verifies discovery, both identities,
 the target recipe and local archive. It writes a new 64-byte Ed25519 signature
-over the [reconstructed transition](../../src/main/desktop-update-brew-proof.ts),
+over the [reconstructed transition](../../src/main/desktop-updates/homebrew/proof.ts),
 not a command or a new feed. Any discovery refresh changes the digest; review
 and re-sign each approved pair. A missing or mismatched signature leaves
 discovery manual. This does not provision a supervisor, run Homebrew, authorize

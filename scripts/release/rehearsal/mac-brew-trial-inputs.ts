@@ -1,6 +1,6 @@
 // The tagged checkout and its arm64 portable Ruby bottle. No shell profile,
 // repository configuration or credentials from the build machine travel.
-export { brewCommit, rubyDigest } from '../../src/main/desktop-update-brew-runtime-pins.ts'
+export { brewCommit, rubyDigest } from '../../../src/main/desktop-updates/homebrew/runtime-pins.ts'
 export const catalog = 'packages.arm64_golden_gate.jws.json'
 export const hashedInputs = [
   'inputs/brew.pack',

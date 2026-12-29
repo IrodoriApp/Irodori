@@ -4,11 +4,7 @@ import { createHash } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  checkSupervisorPins,
-  supervisorFiles,
-  type SupervisorPins,
-} from './desktop-update-brew-proof.ts'
+import { checkSupervisorPins, supervisorFiles, type SupervisorPins } from './proof.ts'
 
 function requireMatch(condition: unknown): asserts condition {
   if (!condition) throw Error('Could not confirm ownership of this Homebrew file.')

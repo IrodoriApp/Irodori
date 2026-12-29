@@ -2,16 +2,16 @@
 // Electron here: the original editor and its entire bundle may be gone.
 import { join } from 'node:path'
 import { unlink } from 'node:fs/promises'
-import { APP_NAME } from '../shared/app-identity'
-import { verifyDesktopArchive } from './desktop-releases'
+import { APP_NAME } from '../../../shared/app-identity'
+import { verifyDesktopArchive } from '../discovery/releases'
 import {
   brewFileIdentity,
   BrewEnrollment,
   inspectInstalledBrewCopy,
   readBrewFile,
   verifyReplacedBrewCopy,
-} from './desktop-update-brew'
-import { channel, frames, supervisorRoot } from './desktop-update-brew-channel'
+} from './enrollment'
+import { channel, frames, supervisorRoot } from './channel'
 import {
   brewCache,
   brewQuarantine,
@@ -20,16 +20,12 @@ import {
   retireBrewDownload,
   type BrewPackage,
   type BrewSlot,
-} from './desktop-update-brew-installer'
-import {
-  checkBrewRevision,
-  OfflineBrewOwner,
-  type BrewSupervisor,
-} from './desktop-update-brew-owner'
-import { brewApp, brewAppDirectory } from './desktop-update-brew-proof'
-import { brewArchiveName } from './desktop-update-download'
-import { restartLifetime } from './desktop-update-install'
-import { settingsFiles } from './resource-settings'
+} from './installer'
+import { checkBrewRevision, OfflineBrewOwner, type BrewSupervisor } from './owner'
+import { brewApp, brewAppDirectory } from './proof'
+import { brewArchiveName } from './download'
+import { restartLifetime } from '../install'
+import { settingsFiles } from '../../resource-settings'
 
 type Runtime = Pick<BrewSupervisor, 'home' | 'prefix' | 'key' | 'pid' | 'verifyBundle'> & {
   // Return true/false only for a known exit. Throw on uncertain termination:

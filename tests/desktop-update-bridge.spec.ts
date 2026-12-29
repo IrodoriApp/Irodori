@@ -16,9 +16,12 @@ import {
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { desktopFeedLifetime, verifyDesktopFeed } from '../src/main/desktop-releases'
-import { trialVersions } from '../src/main/desktop-update-brew-layout'
-import { parseSetupReview, signedSetupPayload } from '../src/main/desktop-update-setup-proof'
+import {
+  desktopFeedLifetime,
+  verifyDesktopFeed,
+} from '../src/main/desktop-updates/discovery/releases'
+import { trialVersions } from '../src/main/desktop-updates/homebrew/layout'
+import { parseSetupReview, signedSetupPayload } from '../src/main/desktop-updates/setup/proof'
 import { dir, signedBundle } from './desktop-update-brew.helpers'
 
 const tool = resolve('scripts/release/mac-bridge-trust.ts')

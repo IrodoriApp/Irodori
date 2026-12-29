@@ -1,6 +1,6 @@
 import type { ElectronApplication } from '@playwright/test'
 import type { ChildProcess } from 'node:child_process'
-import type { DesktopUpdateConfig } from '../src/main/desktop-update-source'
+import type { DesktopUpdateConfig } from '../src/main/desktop-updates/discovery/source'
 export interface DesktopUpdateFixture {
   version: string
   highlights: string

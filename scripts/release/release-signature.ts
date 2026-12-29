@@ -2,7 +2,7 @@
 // explicitly on a signing command, never via an environment variable.
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { brewTrial } from '../../src/main/desktop-update-brew-layout.ts'
+import { brewTrial } from '../../src/main/desktop-updates/homebrew/layout.ts'
 import type { ReleaseRole } from './mac-release-policy.ts'
 import type { SigningChecks } from './mac-release-vault.ts'
 

@@ -4,15 +4,15 @@ import assert from 'node:assert/strict'
 import { verify, type KeyObject } from 'node:crypto'
 import type { BigIntStats } from 'node:fs'
 import { basename, join } from 'node:path'
-import { verifyDesktopArchive } from './desktop-releases.ts'
-import { brewFile, readBrewFile } from './desktop-update-brew-files.ts'
-import { eligibleBrewVersion, enrollmentKey } from './desktop-update-brew-proof.ts'
-import { maxBrewArchiveBytes } from './desktop-update-download.ts'
+import { verifyDesktopArchive } from '../discovery/releases.ts'
+import { brewFile, readBrewFile } from '../homebrew/files.ts'
+import { eligibleBrewVersion, enrollmentKey } from '../homebrew/proof.ts'
+import { maxBrewArchiveBytes } from '../homebrew/download.ts'
 import {
   desktopPublicKey,
   desktopUpdateSource,
   type DesktopUpdateConfig,
-} from './desktop-update-source.ts'
+} from '../discovery/source.ts'
 
 export const catalogLifetime = 7 * 86400_000
 export const setupArchiveName = (version: string) => `Irodori-Setup-${version}-private.zip`

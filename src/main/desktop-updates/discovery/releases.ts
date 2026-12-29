@@ -1,8 +1,8 @@
 import { createHash, KeyObject, verify } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
-import type { ReleaseNote } from '../shared/desktop-updates.ts'
-import { skyModelNotice } from '../shared/sky-model-license.ts'
+import type { ReleaseNote } from '../../../shared/desktop-updates.ts'
+import { skyModelNotice } from '../../../shared/sky-model-license.ts'
 
 export interface DesktopRelease extends ReleaseNote {
   catalogVersion: number

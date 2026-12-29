@@ -8,7 +8,7 @@ import sys
 
 
 def package(dist, cache, destination, version, pins, config):
-    tools = Path(__file__).resolve().parent
+    tools = Path(__file__).resolve().parents[1]
     wrapper = runpy.run_path(str(tools / "package-macos.py"))
     bundle = dist / "Irodori.app"
     module = bundle / "Contents/Resources/app"

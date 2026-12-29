@@ -252,7 +252,7 @@ release immutability or an adjacent checksum as publisher authentication.
    repeats its preflight. Installation, macOS approval and manual registration
    of the **new** copy remain separate decisions.
 
-The [main-process verifier](../../src/main/desktop-update-setup.ts) authenticates
+The [main-process verifier](../../src/main/desktop-updates/setup/verify.ts) authenticates
 the signature and streams the whole ZIP against its signed size and SHA-256
 before inspecting any member. The system ZIP reader receives a checked
 descriptor and reads six fixed, bounded metadata entries into memory. No
@@ -395,7 +395,7 @@ decision to bootstrap an installation.
 
 ### Runtime inventory
 
-The [reviewed pins](../../src/main/desktop-update-brew-runtime-pins.ts)
+The [reviewed pins](../../src/main/desktop-updates/homebrew/runtime-pins.ts)
 are part of the signed first-install record. The editor and supervisor
 reject a refresh with different pins. Rebuild and re-review the owner and
 Setup when changing them. Do not learn new pins from the recipient’s machine.
@@ -542,7 +542,7 @@ For each new signed discovery revision stage both Pages files together.
 Only the **registered shared build**, after selecting a compatible,
 non-skipped offer, requests the second file. The endpoint is fixed and
 identical across versions. It is not a Git pull, `brew update` or a request
-for an archive. The bounded JSON is only a container: the [verifier](../../src/main/desktop-update-brew-feed.ts)
+for an archive. The bounded JSON is only a container: the [verifier](../../src/main/desktop-updates/homebrew/feed.ts)
 checks the independent signed review, target identity, exact discovery
 digest and lifetime, supervisor and runtime pins, file hashes and detached
 authorization from the installed identity. No stale recipe fallback for a

@@ -1,17 +1,12 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
-import {
-  readBrewFile,
-  supervisorEnvironment,
-  supervisorRoot,
-  verifySupervisor,
-} from './desktop-update-brew-files'
-import { brewTrial } from './desktop-update-brew-layout'
-import type { BrewInstallationOwner, BrewPackage } from './desktop-update-brew-installer'
+import { readBrewFile, supervisorEnvironment, supervisorRoot, verifySupervisor } from './files'
+import { brewTrial } from './layout'
+import type { BrewInstallationOwner, BrewPackage } from './installer'
 
 export { supervisorRoot, supervisorEnvironment, verifySupervisor }
-export type { SupervisorPins } from './desktop-update-brew-proof'
+export type { SupervisorPins } from './proof'
 
 // Call only after strict verification of the signed bundle. This is a
 // compatibility check, not a way to provision trust from a downloaded file.

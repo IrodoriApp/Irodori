@@ -18,13 +18,13 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BrewEnrollment } from '../src/main/desktop-update-brew'
+import { BrewEnrollment } from '../src/main/desktop-updates/homebrew/enrollment'
 import {
   brewIdentity,
   enrollmentKey,
   verifyBrewIdentity,
-} from '../src/main/desktop-update-brew-proof'
-import { verifyDesktopFeed } from '../src/main/desktop-releases'
+} from '../src/main/desktop-updates/homebrew/proof'
+import { verifyDesktopFeed } from '../src/main/desktop-updates/discovery/releases'
 import {
   archive,
   der,

@@ -9,7 +9,7 @@ import {
   stageDesktopHighlights,
   trialHistory,
 } from '../scripts/release/desktop-highlights.ts'
-import { trialVersions } from '../src/main/desktop-update-brew-layout.ts'
+import { trialVersions } from '../src/main/desktop-updates/homebrew/layout.ts'
 import { CATALOG_VERSION } from '../src/main/catalog/editing-migration'
 import {
   desktopChanges,
@@ -21,9 +21,9 @@ import {
   type DesktopFeed,
   type DesktopTarget,
   type QualifiedArchive,
-} from '../src/main/desktop-releases.ts'
-import { bundledHistory } from '../src/main/desktop-update-store'
-import { DesktopUpdates } from '../src/main/desktop-updates'
+} from '../src/main/desktop-updates/discovery/releases.ts'
+import { bundledHistory } from '../src/main/desktop-updates/store'
+import { DesktopUpdates } from '../src/main/desktop-updates/coordinator'
 import type { UpdateView } from '../src/shared/desktop-updates'
 import { SETTINGS_VERSION } from '../src/shared/edits'
 import { skyModelNotice } from '../src/shared/sky-model-license'

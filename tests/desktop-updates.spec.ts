@@ -4,10 +4,13 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock } from 'node:test'
-import { maxDesktopFeedBytes, verifyDesktopFeed } from '../src/main/desktop-releases'
-import { bazziteRuntime, selectDesktopUpdate } from '../src/main/desktop-update-runtime'
-import { desktopUpdateSource, fetchDesktopFeed } from '../src/main/desktop-update-source'
-import { DesktopUpdates, type DesktopUpdateOptions } from '../src/main/desktop-updates'
+import {
+  maxDesktopFeedBytes,
+  verifyDesktopFeed,
+} from '../src/main/desktop-updates/discovery/releases'
+import { bazziteRuntime, selectDesktopUpdate } from '../src/main/desktop-updates/discovery/runtime'
+import { desktopUpdateSource, fetchDesktopFeed } from '../src/main/desktop-updates/discovery/source'
+import { DesktopUpdates, type DesktopUpdateOptions } from '../src/main/desktop-updates/coordinator'
 import { settingsFiles } from '../src/main/resource-settings'
 import type { UpdateView } from '../src/shared/desktop-updates'
 import { build, config, feed, highlights, linux, mac, signed } from './desktop-updates.helpers'

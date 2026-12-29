@@ -1,24 +1,24 @@
 import { app, dialog, MenuItem, shell, type BrowserWindow, type Menu } from 'electron'
 import { lstatSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { APP_NAME } from '../shared/app-identity'
-import type { UpdateView } from '../shared/desktop-updates'
-import { manualBrewCandidate, runningBrewCopy } from './desktop-update-brew'
+import { APP_NAME } from '../../shared/app-identity'
+import type { UpdateView } from '../../shared/desktop-updates'
+import { manualBrewCandidate, runningBrewCopy } from './homebrew/enrollment'
 import {
   admitBrewEditor,
   DetachedBrewOwner,
   supervisorRoot,
   verifySupervisor,
   type SupervisorPins,
-} from './desktop-update-brew-channel'
-import { BrewInstaller } from './desktop-update-brew-installer'
-import { brewLayout, brewTrial } from './desktop-update-brew-layout'
-import { brewApp, brewAppDirectory } from './desktop-update-brew-proof'
-import { trialRequest } from './desktop-update-brew-trial'
-import { verifySetupDownload } from './desktop-update-setup'
-import type { SetupTrust } from './desktop-update-setup-proof'
-import type { DesktopUpdateConfig } from './desktop-update-source'
-import { DesktopUpdates, type DesktopUpdateOptions } from './desktop-updates'
+} from './homebrew/channel'
+import { BrewInstaller } from './homebrew/installer'
+import { brewLayout, brewTrial } from './homebrew/layout'
+import { brewApp, brewAppDirectory } from './homebrew/proof'
+import { trialRequest } from './homebrew/trial'
+import { verifySetupDownload } from './setup/verify'
+import type { SetupTrust } from './setup/proof'
+import type { DesktopUpdateConfig } from './discovery/source'
+import { DesktopUpdates, type DesktopUpdateOptions } from './coordinator'
 
 declare const __IRODORI_DESKTOP_UPDATE_CONFIG__: DesktopUpdateConfig | null
 declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string | null

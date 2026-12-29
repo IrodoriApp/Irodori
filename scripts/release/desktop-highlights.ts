@@ -5,9 +5,9 @@ import {
   highlightsFile,
   validateDesktopHistory,
   type DesktopRelease,
-} from '../../src/main/desktop-releases.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
-import { trialBaseVersion, trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
+import { trialBaseVersion, trialVersions } from '../../src/main/desktop-updates/homebrew/layout.ts'
 
 // First release writing each format pair, newest change first, independent of platform.
 // The verification target checks the final pair against the application constants.

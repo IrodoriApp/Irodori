@@ -38,7 +38,7 @@ import {
   admitManagedUpdate,
   appUpdates,
   configureBrewTrial,
-} from './desktop-update-app'
+} from './desktop-updates/app'
 import { DisplayState } from './display-state'
 import { MutterOutputModes, usesMutterOutputModes } from './mutter-output-mode'
 import { connectDevelopmentSupervisor } from './development-lifecycle'

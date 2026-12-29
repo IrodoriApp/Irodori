@@ -22,9 +22,9 @@ import {
   verifyDesktopArchive,
   verifyDesktopFeed,
   type DesktopRelease,
-} from '../src/main/desktop-releases'
-import { desktopUpdateSource } from '../src/main/desktop-update-source'
-import { bundledHistory } from '../src/main/desktop-update-store'
+} from '../src/main/desktop-updates/discovery/releases'
+import { desktopUpdateSource } from '../src/main/desktop-updates/discovery/source'
+import { bundledHistory } from '../src/main/desktop-updates/store'
 import { SETTINGS_VERSION } from '../src/shared/edits'
 import { skyModelNotice } from '../src/shared/sky-model-license'
 import { fileHash, migrationEvidence } from './desktop-update-data.helpers'

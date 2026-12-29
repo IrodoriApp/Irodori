@@ -18,22 +18,22 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
-import { brewIdentity, brewUpgradePayload } from '../src/main/desktop-update-brew-proof'
-import { brewFeedName, desktopFeedEndpoint } from '../src/main/desktop-update-source'
+import { brewIdentity, brewUpgradePayload } from '../src/main/desktop-updates/homebrew/proof'
+import { brewFeedName, desktopFeedEndpoint } from '../src/main/desktop-updates/discovery/source'
 import {
   BrewInstaller,
   brewQuarantine,
   checkBrewSpace,
   type BrewPackage,
-} from '../src/main/desktop-update-brew-installer'
+} from '../src/main/desktop-updates/homebrew/installer'
 import {
   brewCommand,
   OfflineBrewOwner,
   type BrewSupervisor,
-} from '../src/main/desktop-update-brew-owner'
-import { brewArchiveName } from '../src/main/desktop-update-download'
-import { DesktopUpdateStore } from '../src/main/desktop-update-store'
-import { DesktopUpdates } from '../src/main/desktop-updates'
+} from '../src/main/desktop-updates/homebrew/owner'
+import { brewArchiveName } from '../src/main/desktop-updates/homebrew/download'
+import { DesktopUpdateStore } from '../src/main/desktop-updates/store'
+import { DesktopUpdates } from '../src/main/desktop-updates/coordinator'
 import { ShutdownCoordinator } from '../src/main/shutdown'
 import type { UpdateAction, UpdateView } from '../src/shared/desktop-updates'
 import {

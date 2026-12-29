@@ -5,22 +5,17 @@ import { realpath } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
-import { APP_NAME } from '../shared/app-identity'
-import { maxDesktopFeedBytes } from './desktop-releases'
-import { supervisorRoot, verifyAdmissionProtocol } from './desktop-update-brew-channel'
-import { verifyBrewRefresh } from './desktop-update-brew-feed'
-import { readBrewFile, supervisorEnvironment } from './desktop-update-brew-files'
-import { brewQuarantine } from './desktop-update-brew-installer'
-import { brewLayout } from './desktop-update-brew-layout'
-import { brewCommand } from './desktop-update-brew-owner'
-import {
-  brewAppDirectory,
-  eligibleBrewVersion,
-  tapDirectory,
-  verifyBrewIdentity,
-} from './desktop-update-brew-proof'
-import { prepareBrew } from './desktop-update-brew-runtime'
-import { superviseBrew } from './desktop-update-brew-supervisor'
+import { APP_NAME } from '../../../shared/app-identity'
+import { maxDesktopFeedBytes } from '../discovery/releases'
+import { supervisorRoot, verifyAdmissionProtocol } from './channel'
+import { verifyBrewRefresh } from './feed'
+import { readBrewFile, supervisorEnvironment } from './files'
+import { brewQuarantine } from './installer'
+import { brewLayout } from './layout'
+import { brewCommand } from './owner'
+import { brewAppDirectory, eligibleBrewVersion, tapDirectory, verifyBrewIdentity } from './proof'
+import { prepareBrew } from './runtime'
+import { superviseBrew } from './supervisor'
 
 declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string
 declare const __IRODORI_INVENTORY__: string

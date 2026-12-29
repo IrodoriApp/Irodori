@@ -10,19 +10,22 @@ import {
   desktopChanges,
   type DesktopBuild,
   type DesktopFeed,
-} from '../../src/main/desktop-releases.ts'
-import { checkPrefix } from '../../src/main/desktop-update-brew.ts'
-import { brewLayout } from '../../src/main/desktop-update-brew-layout.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
+import { checkPrefix } from '../../src/main/desktop-updates/homebrew/enrollment.ts'
+import { brewLayout } from '../../src/main/desktop-updates/homebrew/layout.ts'
 import {
   brewApp,
   brewAppDirectory,
   brewTap,
   brewToken,
   tapDirectory,
-} from '../../src/main/desktop-update-brew-proof.ts'
-import { verifyBrewRuntime } from '../../src/main/desktop-update-brew-runtime.ts'
-import { selectDesktopUpdate, supportsMacOS } from '../../src/main/desktop-update-runtime.ts'
-import { DesktopUpdateStore } from '../../src/main/desktop-update-store.ts'
+} from '../../src/main/desktop-updates/homebrew/proof.ts'
+import { verifyBrewRuntime } from '../../src/main/desktop-updates/homebrew/runtime.ts'
+import {
+  selectDesktopUpdate,
+  supportsMacOS,
+} from '../../src/main/desktop-updates/discovery/runtime.ts'
+import { DesktopUpdateStore } from '../../src/main/desktop-updates/store.ts'
 import { inventory } from './mac-brew-review.ts'
 
 async function exists(path: string) {

@@ -7,8 +7,8 @@ import {
   type DesktopBuild,
   type DesktopFeed,
   type DesktopTarget,
-} from '../src/main/desktop-releases'
-import type { DesktopUpdateConfig } from '../src/main/desktop-update-source'
+} from '../src/main/desktop-updates/discovery/releases'
+import type { DesktopUpdateConfig } from '../src/main/desktop-updates/discovery/source'
 import { skyModelNotice } from '../src/shared/sky-model-license'
 
 const changelog = readFileSync('CHANGELOG.md', 'utf8')

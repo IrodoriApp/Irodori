@@ -5,20 +5,20 @@ import { execFileSync } from 'node:child_process'
 import { createHash, verify } from 'node:crypto'
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { brewFeed } from '../../src/main/desktop-update-brew-feed.ts'
+import { brewFeed } from '../../src/main/desktop-updates/homebrew/feed.ts'
 import {
   compareStableVersions,
   highlightsFile,
   maxDesktopFeedBytes,
   verifyDesktopArchive,
   verifyDesktopFeed,
-} from '../../src/main/desktop-releases.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import {
   brewFile,
   readBrewFile,
   verifySupervisor,
-} from '../../src/main/desktop-update-brew-files.ts'
-import { brewTrial, trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
+} from '../../src/main/desktop-updates/homebrew/files.ts'
+import { brewTrial, trialVersions } from '../../src/main/desktop-updates/homebrew/layout.ts'
 import {
   brewApp,
   brewTap,
@@ -30,14 +30,17 @@ import {
   enrollmentKey,
   supervisorFiles,
   verifyBrewIdentity,
-} from '../../src/main/desktop-update-brew-proof.ts'
-import { brewRuntimePins, offlineCurl } from '../../src/main/desktop-update-brew-runtime-pins.ts'
-import { checkBrewArchive } from '../../src/main/desktop-update-download.ts'
+} from '../../src/main/desktop-updates/homebrew/proof.ts'
+import {
+  brewRuntimePins,
+  offlineCurl,
+} from '../../src/main/desktop-updates/homebrew/runtime-pins.ts'
+import { checkBrewArchive } from '../../src/main/desktop-updates/homebrew/download.ts'
 import {
   brewFeedName,
   desktopUpdateSource,
   type DesktopUpdateConfig,
-} from '../../src/main/desktop-update-source.ts'
+} from '../../src/main/desktop-updates/discovery/source.ts'
 import { desktopHistory, trialHistory } from './desktop-highlights.ts'
 import { pageFiles } from './desktop-pages.ts'
 

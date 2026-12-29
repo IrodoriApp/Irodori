@@ -1,7 +1,7 @@
 // Run in a trusted, owner-controlled Terminal. Never called by the app or CI.
 import { spawnSync } from 'node:child_process'
 import { createPublicKey } from 'node:crypto'
-import { supervisorEnvironment } from '../../src/main/desktop-update-brew-files.ts'
+import { supervisorEnvironment } from '../../src/main/desktop-updates/homebrew/files.ts'
 import type { ReleaseRole } from './mac-release-policy.ts'
 import {
   backupKeys,

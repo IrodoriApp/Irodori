@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, realpath, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { APP_NAME } from '../shared/app-identity'
-import { verifyDesktopArchive } from './desktop-releases'
+import { APP_NAME } from '../../../shared/app-identity'
+import { verifyDesktopArchive } from '../discovery/releases'
 import {
   brewFileIdentity,
   BrewEnrollment,
   inspectInstalledBrewCopy,
   readBrewFile,
-} from './desktop-update-brew'
+} from './enrollment'
 import {
   brewCache,
   brewLock,
@@ -18,12 +18,12 @@ import {
   privateDirectory,
   type BrewInstallationOwner,
   type BrewPackage,
-} from './desktop-update-brew-installer'
-import { brewApp, brewAppDirectory, brewTap, brewToken } from './desktop-update-brew-proof'
-import { brewArchiveName } from './desktop-update-download'
-import { restartLifetime, type Discovery } from './desktop-update-install'
-import { checkBrewRevision } from './desktop-update-store'
-import { settingsFiles } from './resource-settings'
+} from './installer'
+import { brewApp, brewAppDirectory, brewTap, brewToken } from './proof'
+import { brewArchiveName } from './download'
+import { restartLifetime, type Discovery } from '../install'
+import { checkBrewRevision } from '../store'
+import { settingsFiles } from '../../resource-settings'
 
 // The supervising process, not the editor, owns exit observation, its verified
 // Homebrew runtime and the independent app + receipt backup. No default

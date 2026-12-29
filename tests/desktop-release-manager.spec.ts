@@ -14,7 +14,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { desktopAsset } from '../src/main/desktop-releases.ts'
+import { desktopAsset } from '../src/main/desktop-updates/discovery/releases.ts'
 import { skyModelNotice } from '../src/shared/sky-model-license.ts'
 
 const script = resolve('scripts/release/desktop-release.ts')

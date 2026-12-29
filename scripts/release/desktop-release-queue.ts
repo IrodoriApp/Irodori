@@ -6,8 +6,8 @@ import { lstatSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { desktopAsset } from '../../src/main/desktop-releases.ts'
-import { readBrewFile } from '../../src/main/desktop-update-brew-files.ts'
+import { desktopAsset } from '../../src/main/desktop-updates/discovery/releases.ts'
+import { readBrewFile } from '../../src/main/desktop-updates/homebrew/files.ts'
 import { syncFile } from '../../src/main/export/files.ts'
 
 interface Request {

@@ -6,19 +6,19 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { desktopChanges, maxDesktopFeedBytes, verifyDesktopFeed } from './desktop-releases.ts'
-import { verifyBrewReview } from './desktop-update-brew-feed.ts'
-import { readBrewFile, supervisorEnvironment } from './desktop-update-brew-files.ts'
-import { trialVersions } from './desktop-update-brew-layout.ts'
-import { selectDesktopUpdate } from './desktop-update-runtime.ts'
+import { desktopChanges, maxDesktopFeedBytes, verifyDesktopFeed } from '../discovery/releases.ts'
+import { verifyBrewReview } from '../homebrew/feed.ts'
+import { readBrewFile, supervisorEnvironment } from '../homebrew/files.ts'
+import { trialVersions } from '../homebrew/layout.ts'
+import { selectDesktopUpdate } from '../discovery/runtime.ts'
 import {
   parseSetupReview,
   setupKeys,
   signedSetupPayload,
   verifySetupArchive,
   type SetupTrust,
-} from './desktop-update-setup-proof.ts'
-import { brewFeedName } from './desktop-update-source.ts'
+} from './proof.ts'
+import { brewFeedName } from '../discovery/source.ts'
 
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 

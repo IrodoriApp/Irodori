@@ -27,7 +27,7 @@ import {
   type Vault,
 } from '../scripts/release/mac-release-vault'
 import { signingArguments } from '../scripts/release/release-signature'
-import { readSetupTrust } from '../src/main/desktop-update-setup-proof'
+import { readSetupTrust } from '../src/main/desktop-updates/setup/proof'
 
 // No external provider, account or real key directory in these tests.
 const account = 'a'.repeat(26)

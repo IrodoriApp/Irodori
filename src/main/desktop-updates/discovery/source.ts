@@ -1,5 +1,5 @@
 import { createPublicKey } from 'node:crypto'
-import { maxDesktopFeedBytes } from './desktop-releases.ts'
+import { maxDesktopFeedBytes } from './releases.ts'
 
 export const desktopFeedEndpoint = 'https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed'
 export const brewFeedName = 'homebrew-v1.json'

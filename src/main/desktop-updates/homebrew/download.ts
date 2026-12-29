@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { BigIntStats } from 'node:fs'
 import { link, lstat, open, realpath, statfs, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from './desktop-releases.ts'
+import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from '../discovery/releases.ts'
 
 // GitHub's temporary asset URLs carry credentials. Follow exactly one hop for
 // this repository, and never surface the Location or a transport exception.

@@ -11,11 +11,11 @@ import {
   type DesktopBuild,
   type DesktopFeed,
   type QualifiedArchive,
-} from '../../src/main/desktop-releases.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import {
   desktopUpdateSource,
   type DesktopUpdateConfig,
-} from '../../src/main/desktop-update-source.ts'
+} from '../../src/main/desktop-updates/discovery/source.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
 import { desktopHistory, requireReleaseHistory } from './desktop-highlights.ts'
 import { stagePages } from './desktop-pages.ts'

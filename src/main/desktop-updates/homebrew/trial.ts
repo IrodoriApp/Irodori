@@ -4,11 +4,11 @@ import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { Readable } from 'node:stream'
-import { desktopAsset, maxDesktopFeedBytes } from './desktop-releases'
-import { brewFile, brewFileIdentity } from './desktop-update-brew'
-import { trialVersions } from './desktop-update-brew-layout'
-import { maxBrewArchiveBytes } from './desktop-update-download'
-import { brewFeedName, desktopFeedEndpoint } from './desktop-update-source'
+import { desktopAsset, maxDesktopFeedBytes } from '../discovery/releases'
+import { brewFile, brewFileIdentity } from './files'
+import { trialVersions } from './layout'
+import { maxBrewArchiveBytes } from './download'
+import { brewFeedName, desktopFeedEndpoint } from '../discovery/source'
 
 export function trialRequest(home: string, version: string): typeof fetch {
   const index = trialVersions.indexOf(version)

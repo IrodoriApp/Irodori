@@ -1,5 +1,5 @@
-import type { DesktopBuild } from './desktop-releases'
-import type { ShutdownOutcome } from './shutdown'
+import type { DesktopBuild } from './discovery/releases'
+import type { ShutdownOutcome } from '../shutdown'
 
 // Main-only capabilities. A signed v1 offer alone never authorizes replacement.
 export const restartLifetime = 120_000

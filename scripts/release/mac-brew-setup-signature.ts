@@ -5,8 +5,11 @@ import { execFileSync } from 'node:child_process'
 import { createHash, verify } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import { readBrewFile, supervisorEnvironment } from '../../src/main/desktop-update-brew-files.ts'
-import { eligibleBrewVersion } from '../../src/main/desktop-update-brew-proof.ts'
+import {
+  readBrewFile,
+  supervisorEnvironment,
+} from '../../src/main/desktop-updates/homebrew/files.ts'
+import { eligibleBrewVersion } from '../../src/main/desktop-updates/homebrew/proof.ts'
 import {
   parseSetupReview,
   readSetupTrust,
@@ -14,7 +17,7 @@ import {
   setupKeys,
   signedSetupPayload,
   verifySetupArchive,
-} from '../../src/main/desktop-update-setup-proof.ts'
+} from '../../src/main/desktop-updates/setup/proof.ts'
 import { releaseSignature, signingArguments } from './release-signature.ts'
 
 const { args, attended } = signingArguments(process.argv.slice(2), process.argv[2])

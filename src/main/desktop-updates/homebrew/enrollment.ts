@@ -13,26 +13,20 @@ import {
 import { dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { App } from 'electron'
-import { APP_NAME } from '../shared/app-identity.ts'
-import {
-  brewFile,
-  brewFileIdentity,
-  brewLock,
-  privateDirectory,
-  readBrewFile,
-} from './desktop-update-brew-files.ts'
-import { verifyBrewRefresh } from './desktop-update-brew-feed.ts'
-import { brewLayout } from './desktop-update-brew-layout.ts'
+import { APP_NAME } from '../../../shared/app-identity.ts'
+import { brewFile, brewFileIdentity, brewLock, privateDirectory, readBrewFile } from './files.ts'
+import { verifyBrewRefresh } from './feed.ts'
+import { brewLayout } from './layout.ts'
 import {
   compareStableVersions,
   desktopAsset,
   maxDesktopFeedBytes,
   type DesktopBuild,
-} from './desktop-releases.ts'
-import type { Discovery } from './desktop-update-install.ts'
-import { fetchBrewFeed } from './desktop-update-source.ts'
-import { checkBrewRevision } from './desktop-update-store.ts'
-import { supportsMacOS } from './desktop-update-runtime.ts'
+} from '../discovery/releases.ts'
+import type { Discovery } from '../install.ts'
+import { fetchBrewFeed } from '../discovery/source.ts'
+import { checkBrewRevision } from '../store.ts'
+import { supportsMacOS } from '../discovery/runtime.ts'
 import {
   brewApp,
   brewAppDirectory,
@@ -44,8 +38,8 @@ import {
   type SupervisorPins,
   tapDirectory,
   verifyBrewIdentity,
-} from './desktop-update-brew-proof.ts'
-import { settingsFiles } from './resource-settings.ts'
+} from './proof.ts'
+import { settingsFiles } from '../../resource-settings.ts'
 
 // Only the packaged main process constructs this context. Never locate a prefix via
 // PATH, run brew, load Ruby, or accept a path, PID or trust decision from a renderer.

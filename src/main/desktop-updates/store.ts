@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { skyModelNotice } from '../shared/sky-model-license.ts'
+import { skyModelNotice } from '../../shared/sky-model-license.ts'
 import {
   compareStableVersions,
   highlightsFile,
   maxDesktopFeedBytes,
   validateDesktopHistory,
   type DesktopRelease,
-} from './desktop-releases.ts'
-import { settingsFiles } from './resource-settings.ts'
-import type { Discovery } from './desktop-update-install.ts'
+} from './discovery/releases.ts'
+import { settingsFiles } from '../resource-settings.ts'
+import type { Discovery } from './install.ts'
 
 export async function checkBrewRevision(profile: string, discovery: Discovery) {
   const state = new DesktopUpdateStore(profile)

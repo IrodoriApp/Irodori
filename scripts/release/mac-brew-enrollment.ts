@@ -7,8 +7,8 @@ import {
   eligibleBrewVersion,
   enrollmentKey,
   verifyBrewIdentity,
-} from '../../src/main/desktop-update-brew-proof.ts'
-import { desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
+} from '../../src/main/desktop-updates/homebrew/proof.ts'
+import { desktopUpdateSource } from '../../src/main/desktop-updates/discovery/source.ts'
 import { releaseSignature, signingArguments } from './release-signature.ts'
 
 // Both hashes come from the same independently audited

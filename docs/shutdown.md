@@ -47,7 +47,7 @@ admission and drain services. Only a successful drain with valid consent
 permits the one-shot handoff callback. The return value `closing` alone never
 permits replacement. Public packages do not request this path.
 
-The [update coordinator](../src/main/desktop-updates.ts) also invalidates a
+The [update coordinator](../src/main/desktop-updates/coordinator.ts) also invalidates a
 restart on a quit request during verification. It checks the original editor
 document, active work (including a Console request) and the attempt deadlines.
 Stopping discovery during the service drain must not await the restart

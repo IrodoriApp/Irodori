@@ -5,15 +5,15 @@ import {
   compareStableVersions,
   verifyDesktopArchive,
   verifyDesktopFeed,
-} from '../../src/main/desktop-releases.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import {
   brewToken,
   brewUpgradePayload,
   eligibleBrewVersion,
   enrollmentKey,
   verifyBrewIdentity,
-} from '../../src/main/desktop-update-brew-proof.ts'
-import { desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
+} from '../../src/main/desktop-updates/homebrew/proof.ts'
+import { desktopUpdateSource } from '../../src/main/desktop-updates/discovery/source.ts'
 import { releaseSignature, signingArguments } from './release-signature.ts'
 
 // Stage one separately reviewed transition. Never infer an approved starting

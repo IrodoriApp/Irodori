@@ -18,8 +18,8 @@ import {
 import { dirname, join, relative } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { APP_NAME } from '../../src/shared/app-identity.ts'
-import { verifyDesktopArchive } from '../../src/main/desktop-releases.ts'
-import { inspectInstalledBrewCopy } from '../../src/main/desktop-update-brew.ts'
+import { verifyDesktopArchive } from '../../src/main/desktop-updates/discovery/releases.ts'
+import { inspectInstalledBrewCopy } from '../../src/main/desktop-updates/homebrew/enrollment.ts'
 import {
   brewCache,
   brewFile,
@@ -29,12 +29,12 @@ import {
   readBrewFile,
   supervisorEnvironment,
   verifySupervisor,
-} from '../../src/main/desktop-update-brew-files.ts'
-import { brewToken, supervisorFiles } from '../../src/main/desktop-update-brew-proof.ts'
-import { prepareBrew } from '../../src/main/desktop-update-brew-runtime.ts'
-import { offlineCurl } from '../../src/main/desktop-update-brew-runtime-pins.ts'
-import { brewArchiveName } from '../../src/main/desktop-update-download.ts'
-import { catalogLifetime } from '../../src/main/desktop-update-setup-proof.ts'
+} from '../../src/main/desktop-updates/homebrew/files.ts'
+import { brewToken, supervisorFiles } from '../../src/main/desktop-updates/homebrew/proof.ts'
+import { prepareBrew } from '../../src/main/desktop-updates/homebrew/runtime.ts'
+import { offlineCurl } from '../../src/main/desktop-updates/homebrew/runtime-pins.ts'
+import { brewArchiveName } from '../../src/main/desktop-updates/homebrew/download.ts'
+import { catalogLifetime } from '../../src/main/desktop-updates/setup/proof.ts'
 import { existingVersion, firstInstallPreflight } from './mac-brew-first-install.ts'
 import { bytes, contents, inventory, review } from './mac-brew-review.ts'
 

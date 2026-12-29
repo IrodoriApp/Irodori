@@ -19,12 +19,12 @@ import {
   desktopAsset,
   verifyDesktopArchive,
   type DesktopTarget,
-} from '../../src/main/desktop-releases.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import {
   brewFile,
   privateDirectory,
   readBrewFile,
-} from '../../src/main/desktop-update-brew-files.ts'
+} from '../../src/main/desktop-updates/homebrew/files.ts'
 import { hashFile } from '../../src/main/export/files.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
 import { desktopHistory } from './desktop-highlights.ts'

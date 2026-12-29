@@ -2,7 +2,7 @@
 // prefix, verifier, media directory, public policy, or release selection.
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { brewLayout, brewTrial } from '../../src/main/desktop-update-brew-layout'
+import { brewLayout, brewTrial } from '../../src/main/desktop-updates/homebrew/layout'
 import { installManagedCopy, requestSetupApproval } from './mac-brew-setup'
 
 declare const __IRODORI_SETUP_VERSION__: string

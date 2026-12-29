@@ -13,16 +13,16 @@ import {
 import { join } from 'node:path'
 import { verifyBrewBuild } from '../scripts/release/mac-brew-download'
 import { desktopHistory, trialHistory } from '../scripts/release/desktop-highlights'
-import { desktopAsset } from '../src/main/desktop-releases'
-import { brewTrial, trialVersions } from '../src/main/desktop-update-brew-layout'
-import { trialRequest } from '../src/main/desktop-update-brew-trial'
-import { stageBrewDownload } from '../src/main/desktop-update-download'
+import { desktopAsset } from '../src/main/desktop-updates/discovery/releases'
+import { brewTrial, trialVersions } from '../src/main/desktop-updates/homebrew/layout'
+import { trialRequest } from '../src/main/desktop-updates/homebrew/trial'
+import { stageBrewDownload } from '../src/main/desktop-updates/homebrew/download'
 import {
   brewFeedName,
   desktopFeedEndpoint,
   fetchBrewFeed,
   fetchDesktopFeed,
-} from '../src/main/desktop-update-source'
+} from '../src/main/desktop-updates/discovery/source'
 import { build, config, feed, signed } from './desktop-updates.helpers'
 
 const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex')

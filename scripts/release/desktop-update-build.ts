@@ -2,10 +2,13 @@
 // bridge must never acquire a partially configured installation owner.
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
-import { checkSupervisorPins, enrollmentKey } from '../../src/main/desktop-update-brew-proof.ts'
-import { readSetupTrust } from '../../src/main/desktop-update-setup-proof.ts'
-import { desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
+import { trialVersions } from '../../src/main/desktop-updates/homebrew/layout.ts'
+import {
+  checkSupervisorPins,
+  enrollmentKey,
+} from '../../src/main/desktop-updates/homebrew/proof.ts'
+import { readSetupTrust } from '../../src/main/desktop-updates/setup/proof.ts'
+import { desktopUpdateSource } from '../../src/main/desktop-updates/discovery/source.ts'
 
 export async function desktopUpdateBuild(env: NodeJS.ProcessEnv) {
   const {

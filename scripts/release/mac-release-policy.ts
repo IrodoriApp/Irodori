@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-import { readBrewFile } from '../../src/main/desktop-update-brew-files.ts'
+import { readBrewFile } from '../../src/main/desktop-updates/homebrew/files.ts'
 import {
   readSetupTrust,
   setupKeys,
   type SetupTrust,
-} from '../../src/main/desktop-update-setup-proof.ts'
+} from '../../src/main/desktop-updates/setup/proof.ts'
 
 export const roles = ['desktop', 'enrollment', 'setup'] as const
 export type ReleaseRole = (typeof roles)[number]

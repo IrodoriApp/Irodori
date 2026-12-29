@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, opendir, readlink, realpath, rmdir, statfs, unlink } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
-import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from './desktop-releases'
-import type { BrewEnrollment } from './desktop-update-brew'
+import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from '../discovery/releases'
+import type { BrewEnrollment } from './enrollment'
 import {
   brewCache,
   brewFile,
@@ -12,17 +12,17 @@ import {
   brewLock,
   privateDirectory,
   readBrewFile,
-} from './desktop-update-brew-files'
-import { brewToken, type SupervisorPins } from './desktop-update-brew-proof'
+} from './files'
+import { brewToken, type SupervisorPins } from './proof'
 import {
   brewArchiveFilename,
   brewArchiveName,
   maxBrewArchiveBytes,
   stageBrewDownload,
-} from './desktop-update-download'
-import type { Discovery, UpdateInstaller, VerifiedInstall } from './desktop-update-install'
-import { syncFile } from './export/files'
-import { settingsFiles } from './resource-settings'
+} from './download'
+import type { Discovery, UpdateInstaller, VerifiedInstall } from '../install'
+import { syncFile } from '../../export/files'
+import { settingsFiles } from '../../resource-settings'
 
 type Authorization = Awaited<ReturnType<BrewEnrollment['authorize']>>
 type Offer = Readonly<

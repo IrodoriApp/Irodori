@@ -5,29 +5,25 @@ import {
   type UpdateAction,
   type UpdateLink,
   type UpdateView,
-} from '../shared/desktop-updates'
+} from '../../shared/desktop-updates'
 import {
   restartLifetime,
   type UpdateHandoff,
   type UpdateInstaller,
   type VerifiedInstall,
-} from './desktop-update-install'
-import { skyModelNotice } from '../shared/sky-model-license'
+} from './install'
+import { skyModelNotice } from '../../shared/sky-model-license'
 import {
   compareStableVersions,
   desktopChanges,
   verifyDesktopFeed,
   type DesktopBuild,
   type DesktopRelease,
-} from './desktop-releases'
-import { desktopRuntime, selectDesktopUpdate } from './desktop-update-runtime'
-import type { verifySetupDownload } from './desktop-update-setup'
-import {
-  desktopUpdateSource,
-  fetchDesktopFeed,
-  type DesktopUpdateConfig,
-} from './desktop-update-source'
-import { bundledHistory, DesktopUpdateStore } from './desktop-update-store'
+} from './discovery/releases'
+import { desktopRuntime, selectDesktopUpdate } from './discovery/runtime'
+import type { verifySetupDownload } from './setup/verify'
+import { desktopUpdateSource, fetchDesktopFeed, type DesktopUpdateConfig } from './discovery/source'
+import { bundledHistory, DesktopUpdateStore } from './store'
 
 const hour = 60 * 60 * 1000
 const downloadIntentLifetime = 10 * 60_000

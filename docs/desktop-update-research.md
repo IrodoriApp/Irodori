@@ -78,7 +78,7 @@ tap is not live. No current public package can enroll.
    records an opt-in for this installation only. Use the same command to
    **Forget registration** without affecting the cask or application data.
 
-[Main](../src/main/desktop-update-brew.ts) checks the active desktop owner,
+[Main](../src/main/desktop-updates/homebrew/enrollment.ts) checks the active desktop owner,
 normal profile, direct Caskroom link, exact tap, explicit destination and
 single app-only receipt. It compares the recipe byte for byte with signed
 evidence and checks both the running process and the on-disk bundle against
@@ -104,7 +104,7 @@ The public entry does not provide one. Even a provisioned build with a registere
 copy and two signed identities needs a [separately approved transition](../scripts/release/README.md#homebrew-upgrade-authorization)
 for the exact discovery revision and starting version.
 
-- [The editor](../src/main/desktop-update-brew-installer.ts) checks metadata
+- [The editor](../src/main/desktop-updates/homebrew/installer.ts) checks metadata
   without transferring an app or changing the tap. Registered shared candidates
   [authenticate a second response](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
   and advance only the local recipe after a consented, verified download.
@@ -114,7 +114,7 @@ for the exact discovery revision and starting version.
   can recover a verified download, never restart consent. Unknown files or a
   pending installation lock prevent cleanup. The same-volume 6 GiB reserve is
   a qualification floor, not a measured production space bound.
-- [The installation owner](../src/main/desktop-update-brew-owner.ts) locks the
+- [The installation owner](../src/main/desktop-updates/homebrew/owner.ts) locks the
   attempt and subscribes to process exit before saves. It needs both the
   attempt-specific drain receipt and independent exit, within the original
   restart deadline. It rechecks the saved revision, registration, app, receipt,
@@ -129,7 +129,7 @@ for the exact discovery revision and starting version.
 handoff for a separately built, explicitly provisioned Mac pair. **No
 shipping installer.** [The private build](../scripts/release/README.md#private-homebrew-supervisor)
 pins one kit outside both app trees: worker Node, a self-contained
-[offline owner](../src/main/desktop-update-brew-supervisor.ts) and a
+[offline owner](../src/main/desktop-updates/homebrew/supervisor.ts) and a
 [native companion](../native/irodori-update-helper/README.md#apple-silicon-companion).
 The editor never evaluates the cask. After separate first-time setup the detached
 owner is the only caller of Homebrew; the companion never runs Homebrew. No

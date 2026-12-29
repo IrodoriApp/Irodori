@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
-import { DESKTOP_ID } from '../shared/desktop-identity.ts'
+import { DESKTOP_ID } from '../../../shared/desktop-identity.ts'
 
 // Defined only at build time. Never select a different installation
 // from a launch argument, a runtime environment variable or a profile file.

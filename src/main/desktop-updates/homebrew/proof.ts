@@ -1,16 +1,16 @@
 import { createHash, verify } from 'node:crypto'
 import { join } from 'node:path'
-import { APP_NAME } from '../shared/app-identity.ts'
+import { APP_NAME } from '../../../shared/app-identity.ts'
 import {
   compareStableVersions,
   desktopAsset,
   desktopFeedLifetime,
   type DesktopBuild,
-} from './desktop-releases.ts'
-import { brewBundleId, brewTrial, trialVersions } from './desktop-update-brew-layout.ts'
-import { checkBrewArchive } from './desktop-update-download.ts'
-import type { Discovery } from './desktop-update-install.ts'
-import { desktopPublicKey, type DesktopUpdateConfig } from './desktop-update-source.ts'
+} from '../discovery/releases.ts'
+import { brewBundleId, brewTrial, trialVersions } from './layout.ts'
+import { checkBrewArchive } from './download.ts'
+import type { Discovery } from '../install.ts'
+import { desktopPublicKey, type DesktopUpdateConfig } from '../discovery/source.ts'
 
 export const brewTap = 'vaclavklima/irodori'
 export const brewToken = 'irodori'

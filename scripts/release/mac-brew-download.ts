@@ -2,12 +2,15 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { lstat, mkdtemp, readFile, realpath, rm, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
-import { verifyDesktopFeed } from '../../src/main/desktop-releases.ts'
-import { checkBrewArchive, stageBrewDownload } from '../../src/main/desktop-update-download.ts'
+import { verifyDesktopFeed } from '../../src/main/desktop-updates/discovery/releases.ts'
+import {
+  checkBrewArchive,
+  stageBrewDownload,
+} from '../../src/main/desktop-updates/homebrew/download.ts'
 import {
   desktopUpdateSource,
   type DesktopUpdateConfig,
-} from '../../src/main/desktop-update-source.ts'
+} from '../../src/main/desktop-updates/discovery/source.ts'
 
 /** Qualify an explicit transport sample, not the next version to install. */
 export function verifyBrewBuild(bytes: Uint8Array, config: DesktopUpdateConfig, version: string) {

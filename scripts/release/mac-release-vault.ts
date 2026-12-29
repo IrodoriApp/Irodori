@@ -19,8 +19,8 @@ import {
   privateDirectory,
   readBrewFile,
   supervisorEnvironment,
-} from '../../src/main/desktop-update-brew-files.ts'
-import type { DesktopUpdateConfig } from '../../src/main/desktop-update-source.ts'
+} from '../../src/main/desktop-updates/homebrew/files.ts'
+import type { DesktopUpdateConfig } from '../../src/main/desktop-updates/discovery/source.ts'
 import { readReleasePolicy, releasePolicy, roles, type ReleaseRole } from './mac-release-policy.ts'
 
 export interface Vault {

@@ -16,9 +16,9 @@ import {
 import { createConnection, createServer } from 'node:net'
 import { dirname, join, relative, resolve } from 'node:path'
 import assert from 'node:assert/strict'
-import { superviseBrew } from '../src/main/desktop-update-brew-supervisor'
-import { frames } from '../src/main/desktop-update-brew-channel'
-import { brewQuarantine } from '../src/main/desktop-update-brew-installer'
+import { superviseBrew } from '../src/main/desktop-updates/homebrew/supervisor'
+import { frames } from '../src/main/desktop-updates/homebrew/channel'
+import { brewQuarantine } from '../src/main/desktop-updates/homebrew/installer'
 
 const root = resolve('../../../../..')
 assert.match(root, /\/irodori-supervisor-[A-Za-z0-9]{6}$/)

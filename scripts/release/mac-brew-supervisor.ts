@@ -8,9 +8,9 @@ import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { build } from 'esbuild'
-import { enrollmentKey, supervisorFiles } from '../../src/main/desktop-update-brew-proof.ts'
-import { offlineCurl } from '../../src/main/desktop-update-brew-runtime-pins.ts'
-import { desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
+import { enrollmentKey, supervisorFiles } from '../../src/main/desktop-updates/homebrew/proof.ts'
+import { offlineCurl } from '../../src/main/desktop-updates/homebrew/runtime-pins.ts'
+import { desktopUpdateSource } from '../../src/main/desktop-updates/discovery/source.ts'
 
 const [config, pin, output, mode] = process.argv.slice(2)
 const trial = mode === '--trial'
@@ -67,7 +67,7 @@ assert(
 await copyFile(join(target, 'release/irodori-brew'), join(destination, 'irodori-brew'))
 await copyFile('node_modules/node-darwin-arm64/bin/node', join(destination, 'node'))
 await build({
-  entryPoints: ['src/main/desktop-update-brew-worker.ts'],
+  entryPoints: ['src/main/desktop-updates/homebrew/worker.ts'],
   platform: 'node',
   bundle: true,
   target: 'node24',

@@ -6,14 +6,20 @@ import { createHash, verify } from 'node:crypto'
 import { constants, readFileSync } from 'node:fs'
 import { lstat, open, readFile, realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
-import { desktopAsset, desktopFeedLifetime } from '../../src/main/desktop-releases.ts'
+import {
+  desktopAsset,
+  desktopFeedLifetime,
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import {
   brewFile,
   readBrewFile,
   supervisorEnvironment,
-} from '../../src/main/desktop-update-brew-files.ts'
-import { codeRequirement, eligibleBrewVersion } from '../../src/main/desktop-update-brew-proof.ts'
-import { maxBrewArchiveBytes } from '../../src/main/desktop-update-download.ts'
+} from '../../src/main/desktop-updates/homebrew/files.ts'
+import {
+  codeRequirement,
+  eligibleBrewVersion,
+} from '../../src/main/desktop-updates/homebrew/proof.ts'
+import { maxBrewArchiveBytes } from '../../src/main/desktop-updates/homebrew/download.ts'
 import { readReleasePolicy } from './mac-release-policy.ts'
 import { releaseSignature, signingArguments } from './release-signature.ts'
 

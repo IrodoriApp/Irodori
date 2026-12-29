@@ -18,27 +18,27 @@ import {
   maxDesktopFeedBytes,
   verifyDesktopArchive,
   verifyDesktopFeed,
-} from '../../src/main/desktop-releases'
+} from '../../../src/main/desktop-updates/discovery/releases'
 import {
   brewFile,
   inspectInstalledBrewCopy,
   readBrewFile,
-} from '../../src/main/desktop-update-brew'
-import { verifyBrewRefresh } from '../../src/main/desktop-update-brew-feed'
+} from '../../../src/main/desktop-updates/homebrew/enrollment'
+import { verifyBrewRefresh } from '../../../src/main/desktop-updates/homebrew/feed'
 import {
   supervisorEnvironment,
   supervisorRoot,
   verifyAdmissionProtocol,
   verifySupervisor,
   type SupervisorPins,
-} from '../../src/main/desktop-update-brew-channel'
+} from '../../../src/main/desktop-updates/homebrew/channel'
 import {
   brewCache,
   brewLock,
   brewQuarantine,
   privateDirectory,
-} from '../../src/main/desktop-update-brew-installer'
-import { brewLayout, trialVersions } from '../../src/main/desktop-update-brew-layout'
+} from '../../../src/main/desktop-updates/homebrew/installer'
+import { brewLayout, trialVersions } from '../../../src/main/desktop-updates/homebrew/layout'
 import {
   brewApp,
   brewAppDirectory,
@@ -46,20 +46,20 @@ import {
   enrollmentKey,
   tapDirectory,
   verifyBrewIdentity,
-} from '../../src/main/desktop-update-brew-proof'
-import { trialRequest } from '../../src/main/desktop-update-brew-trial'
-import { maxBrewArchiveBytes } from '../../src/main/desktop-update-download'
+} from '../../../src/main/desktop-updates/homebrew/proof'
+import { trialRequest } from '../../../src/main/desktop-updates/homebrew/trial'
+import { maxBrewArchiveBytes } from '../../../src/main/desktop-updates/homebrew/download'
 import {
   desktopUpdateSource,
   fetchBrewFeed,
   fetchDesktopFeed,
   type DesktopUpdateConfig,
-} from '../../src/main/desktop-update-source'
-import { DesktopUpdateStore } from '../../src/main/desktop-update-store'
-import { editorEvidence } from '../../tests/desktop-update-data.helpers'
-import { firstInstallPreflight } from './mac-brew-first-install'
-import { inventory, review } from './mac-brew-review'
-import { setupCatalog } from './mac-brew-setup'
+} from '../../../src/main/desktop-updates/discovery/source'
+import { DesktopUpdateStore } from '../../../src/main/desktop-updates/store'
+import { editorEvidence } from '../../../tests/desktop-update-data.helpers'
+import { firstInstallPreflight } from '../mac-brew-first-install'
+import { inventory, review } from '../mac-brew-review'
+import { setupCatalog } from '../mac-brew-setup'
 import { brewCommit, catalog, hashedInputs, rubyDigest } from './mac-brew-trial-inputs'
 
 declare const __TRIAL_PINS__: { key: string; hashes: SupervisorPins; trial: true }

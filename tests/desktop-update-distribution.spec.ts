@@ -24,26 +24,26 @@ import { desktopUpdateBuild } from '../scripts/release/desktop-update-build'
 import { existingVersion, inspectFirstInstall } from '../scripts/release/mac-brew-first-install'
 import { inventory } from '../scripts/release/mac-brew-review'
 import { requestSetupApproval, setupCatalog } from '../scripts/release/mac-brew-setup'
-import { manualBrewCandidate } from '../src/main/desktop-update-brew'
-import { brewFeed, verifyBrewRefresh } from '../src/main/desktop-update-brew-feed'
-import { trialVersions } from '../src/main/desktop-update-brew-layout'
+import { manualBrewCandidate } from '../src/main/desktop-updates/homebrew/enrollment'
+import { brewFeed, verifyBrewRefresh } from '../src/main/desktop-updates/homebrew/feed'
+import { trialVersions } from '../src/main/desktop-updates/homebrew/layout'
 import {
   brewIdentity,
   eligibleBrewVersion,
   supervisorFiles,
   tapDirectory,
-} from '../src/main/desktop-update-brew-proof'
-import { verifyBrewRuntime } from '../src/main/desktop-update-brew-runtime'
-import { brewRuntimePins, rubyVersion } from '../src/main/desktop-update-brew-runtime-pins'
-import { verifySetupDownload } from '../src/main/desktop-update-setup'
+} from '../src/main/desktop-updates/homebrew/proof'
+import { verifyBrewRuntime } from '../src/main/desktop-updates/homebrew/runtime'
+import { brewRuntimePins, rubyVersion } from '../src/main/desktop-updates/homebrew/runtime-pins'
+import { verifySetupDownload } from '../src/main/desktop-updates/setup/verify'
 import {
   catalogLifetime,
   readSetupTrust,
   setupArchiveName,
   setupPayload,
-} from '../src/main/desktop-update-setup-proof'
-import { DesktopUpdateStore } from '../src/main/desktop-update-store'
-import { DesktopUpdates } from '../src/main/desktop-updates'
+} from '../src/main/desktop-updates/setup/proof'
+import { DesktopUpdateStore } from '../src/main/desktop-updates/store'
+import { DesktopUpdates } from '../src/main/desktop-updates/coordinator'
 import { der, dir, key, privateKey, seal, signedBundle } from './desktop-update-brew.helpers'
 import { build, config, feed, signed } from './desktop-updates.helpers'
 

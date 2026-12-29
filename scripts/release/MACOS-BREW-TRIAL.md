@@ -16,7 +16,7 @@ Homebrew tag `7.0.18` and at least 12 GiB free after setup:
 
 ```sh
 python3.12 scripts/release/linux-sources.py artifacts/desktop-distribution-inputs
-node scripts/release/mac-brew-trial.ts
+node scripts/release/rehearsal/mac-brew-trial.ts
 ```
 
 Leave all update build variables unset. Do not run another build or verification
@@ -26,7 +26,7 @@ Finish the session before that deadline. Rebuild with new keys if expired.
 Rebuild normally before using
 `out/` again; a trial build is not a development or public package.
 
-- The [builder](mac-brew-trial.ts) reads the pinned Homebrew Git objects
+- The [builder](rehearsal/mac-brew-trial.ts) reads the pinned Homebrew Git objects
   without copying the checkout, taps or configuration. It downloads Homebrew's
   signed macOS API catalog and the pinned arm64 Ruby 4.0.10 bottle via HTTPS.
   The editor transfers **local** ZIPs, not GitHub assets. The two disposable
@@ -37,7 +37,7 @@ Rebuild normally before using
   clearly marked trial entries. They do not represent releases or migrations.
   Each uses `io.github.vaclavklima.Irodori.BrewTrial`, the original main entry,
   and the same pinned standalone owner and native companion. The [private
-  wrapper](mac-brew-trial-package.py) shares the release seal and extraction
+  wrapper](rehearsal/mac-brew-trial-package.py) shares the release seal and extraction
   audits; the public wrapper rejects the private identity.
 - The editor expects the account's exact `~/IrodoriTrial` tree. It redirects
   the profile **before** the single-instance lock, rejects profile switches
@@ -50,7 +50,7 @@ Rebuild normally before using
   The ordinary publisher rejects these builds. Neither setup nor the editor
   accepts a runtime switch to select the trial. The trial does not use a
   public feed or the normal `/opt/homebrew` installation.
-- The [operator](mac-brew-trial-operator.ts) verifies the media, unpacks only
+- The [operator](rehearsal/mac-brew-trial-operator.ts) verifies the media, unpacks only
   the isolated Homebrew prerequisite on request and records the closed-store
   baseline. It cannot install a cask, stage a recipe, enroll or launch an
   editor. Do **not** mix this kit with the earlier command-line trial.

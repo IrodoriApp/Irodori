@@ -4,16 +4,16 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { once } from 'node:events'
 import { chmodSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BrewEnrollment } from '../src/main/desktop-update-brew'
-import { brewFeed } from '../src/main/desktop-update-brew-feed'
+import { BrewEnrollment } from '../src/main/desktop-updates/homebrew/enrollment'
+import { brewFeed } from '../src/main/desktop-updates/homebrew/feed'
 import {
   brewIdentity,
   brewUpgradePayload,
   type SupervisorPins,
-} from '../src/main/desktop-update-brew-proof'
-import { brewRuntimePins } from '../src/main/desktop-update-brew-runtime-pins'
-import type { DesktopBuild } from '../src/main/desktop-releases'
-import type { Discovery } from '../src/main/desktop-update-install'
+} from '../src/main/desktop-updates/homebrew/proof'
+import { brewRuntimePins } from '../src/main/desktop-updates/homebrew/runtime-pins'
+import type { DesktopBuild } from '../src/main/desktop-updates/discovery/releases'
+import type { Discovery } from '../src/main/desktop-updates/install'
 import { config } from './desktop-updates.helpers'
 
 export const version = '1.2.3'

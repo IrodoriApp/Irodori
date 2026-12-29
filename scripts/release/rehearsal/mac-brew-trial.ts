@@ -27,12 +27,18 @@ import {
   verifyDesktopFeed,
   type DesktopBuild,
   type DesktopFeed,
-} from '../../src/main/desktop-releases.ts'
-import { trialBaseVersion, trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
-import { catalogLifetime } from '../../src/main/desktop-update-setup-proof.ts'
-import { brewFeedName, desktopUpdateSource } from '../../src/main/desktop-update-source.ts'
-import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
-import { trialHistory } from './desktop-highlights.ts'
+} from '../../../src/main/desktop-updates/discovery/releases.ts'
+import {
+  trialBaseVersion,
+  trialVersions,
+} from '../../../src/main/desktop-updates/homebrew/layout.ts'
+import { catalogLifetime } from '../../../src/main/desktop-updates/setup/proof.ts'
+import {
+  brewFeedName,
+  desktopUpdateSource,
+} from '../../../src/main/desktop-updates/discovery/source.ts'
+import { skyModelNotice } from '../../../src/shared/sky-model-license.ts'
+import { trialHistory } from '../desktop-highlights.ts'
 import { brewCommit, catalog, hashedInputs, rubyDigest } from './mac-brew-trial-inputs.ts'
 
 const tools = 'scripts/release'
@@ -190,7 +196,7 @@ async function prepare(work: string, home: string) {
     assert(!existsSync(join(work, 'public')))
     run('python3.12', [
       '-B',
-      `${tools}/mac-brew-trial-package.py`,
+      join(import.meta.dirname, 'mac-brew-trial-package.py'),
       dist,
       cache,
       wrapped,
@@ -334,7 +340,7 @@ async function prepare(work: string, home: string) {
     rmSync(wrapped, { recursive: true })
   }
   await build({
-    entryPoints: [`${tools}/mac-brew-trial-operator.ts`],
+    entryPoints: [join(import.meta.dirname, 'mac-brew-trial-operator.ts')],
     outfile: join(home, 'operator.mjs'),
     define: {
       __IRODORI_BREW_TRIAL__: 'true',
@@ -361,7 +367,7 @@ async function prepare(work: string, home: string) {
 }
 
 assert(process.platform === 'darwin' && process.arch === 'arm64' && process.getuid!() > 0)
-assert.equal(process.argv.length, 2, 'Usage: node scripts/release/mac-brew-trial.ts')
+assert.equal(process.argv.length, 2, 'Usage: node scripts/release/rehearsal/mac-brew-trial.ts')
 assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, trialBaseVersion)
 assert(!existsSync('artifacts/verification/.invocation-lock'))
 const space = statfsSync(cache)

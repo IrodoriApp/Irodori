@@ -2,8 +2,8 @@
 // bytes. No network-provided path, URL, Ruby or key becomes an instruction.
 import { createHash, verify } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { maxDesktopFeedBytes, type DesktopBuild } from './desktop-releases.ts'
-import { brewTrial } from './desktop-update-brew-layout.ts'
+import { maxDesktopFeedBytes, type DesktopBuild } from '../discovery/releases.ts'
+import { brewTrial } from './layout.ts'
 import {
   brewTap,
   brewToken,
@@ -13,15 +13,15 @@ import {
   eligibleBrewVersion,
   verifyBrewIdentity,
   type SupervisorPins,
-} from './desktop-update-brew-proof.ts'
-import { brewRuntimePins } from './desktop-update-brew-runtime-pins.ts'
-import { checkBrewArchive } from './desktop-update-download.ts'
-import type { Discovery } from './desktop-update-install.ts'
+} from './proof.ts'
+import { brewRuntimePins } from './runtime-pins.ts'
+import { checkBrewArchive } from './download.ts'
+import type { Discovery } from '../install.ts'
 import {
   desktopPublicKey,
   desktopUpdateSource,
   type DesktopUpdateConfig,
-} from './desktop-update-source.ts'
+} from '../discovery/source.ts'
 
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 
