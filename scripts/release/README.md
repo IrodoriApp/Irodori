@@ -85,8 +85,10 @@ repository or install a worker. Only explicit exchange commands contact it.
    Treat these as untrusted data. Review the source independently **before**
    checking out or running anything. From the approved commit, start with
    the **same selection** as on the Mac; compare request digests. Build,
-   test and stage locally as above. `npm run release:resume -- send` uploads
-   only the staged Linux tarball, not the checkout, tests, logs or credentials.
+   test and stage locally as above. `npm run release:resume -- send` pins
+   the existing draft in the sender's own session before uploading only
+   the staged Linux tarball. The upload uses the draft ID, not the tag.
+   Resume from that session; a replacement draft is not a retry.
 3. **Mac, later:** inspect `npm run release:status -- queue`, compare the
    build record independently, then run
    `npm run release:resume -- fetch "$REVIEWED_LINUX_SHA256"`. The digest

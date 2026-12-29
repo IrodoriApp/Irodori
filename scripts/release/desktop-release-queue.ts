@@ -70,15 +70,15 @@ function checkAsset(
 
 // Keep gh diagnostics, authenticated URLs and arbitrary response bodies out
 // of release reports. Only the explicit queue subcommands reach this code.
-function gh(args: string[], cwd?: string, input?: string) {
+function gh(args: string[], options: { cwd?: string; input?: string; transfer?: boolean } = {}) {
   try {
     return execFileSync('gh', args, {
-      cwd,
-      input,
+      cwd: options.cwd,
+      input: options.input,
       env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
       stdio: ['pipe', 'pipe', 'pipe'],
       encoding: 'utf8',
-      timeout: args[0] === 'api' ? 30_000 : 30 * 60_000,
+      timeout: options.transfer ? 30 * 60_000 : 30_000,
       maxBuffer: 2 * 1024 ** 2,
     })
   } catch {
@@ -163,13 +163,6 @@ export function privateQueue(root: string) {
     return draft
   }
 
-  async function transferDraft(plan: Request) {
-    const { attempted, id } = await queueState(plan)
-    // The other build host normally has no local queue records.
-    assert(!attempted || id !== undefined, 'Resume queue to reconcile the private draft first.')
-    return find(plan, id)
-  }
-
   function byId(plan: Request, id: number) {
     const draft: Draft = JSON.parse(gh([...api, `${path}/releases/${id}`]))
     checkDraft(plan, draft, id)
@@ -184,17 +177,18 @@ export function privateQueue(root: string) {
       body: plan.request.toString().trim(),
     })
     const draft: Draft = JSON.parse(
-      gh([...api, '--method', 'POST', `${path}/releases`, '--input', '-'], undefined, body),
+      gh([...api, '--method', 'POST', `${path}/releases`, '--input', '-'], { input: body }),
     )
     checkDraft(plan, draft)
     return draft
   }
 
-  async function ensureDraft(plan: Request) {
+  async function ensureDraft(plan: Request, action: 'queue' | 'send') {
     const saved = await queueState(plan)
     if (saved.id !== undefined) return saved.id
 
     const listed = find(plan)
+    if (action === 'send') assert(listed, 'No matching private request.')
     assert(
       listed || !saved.attempted,
       'Draft creation already attempted. Inspect the private queue and retry later.',
@@ -228,22 +222,27 @@ export function privateQueue(root: string) {
   }
 
   async function result(plan: Request, archive: string, sha256: string) {
-    const asset = (await transferDraft(plan))?.assets[0]
+    const { attempted, id } = await queueState(plan)
+    assert(!attempted || id !== undefined, 'Resume queue to reconcile the private draft first.')
+    const asset = find(plan, id)?.assets[0]
     assert(asset, 'Linux result not available yet. Keep the existing session and resume later.')
     checkAsset(asset, archive, sha256)
     return {
       size: asset.size,
       async download(destination: string) {
-        gh([
-          'release',
-          'download',
-          tag(plan),
-          ...repository,
-          '--pattern',
-          archive,
-          '--output',
-          destination,
-        ])
+        gh(
+          [
+            'release',
+            'download',
+            tag(plan),
+            ...repository,
+            '--pattern',
+            archive,
+            '--output',
+            destination,
+          ],
+          { transfer: true },
+        )
       },
     }
   }
@@ -277,17 +276,31 @@ export function privateQueue(root: string) {
       }
     },
     async enqueue(plan: Request) {
-      const id = await ensureDraft(plan)
+      const id = await ensureDraft(plan, 'queue')
       await confirm(plan, id)
       console.log('Linux request saved in the private queue.')
     },
     async send(plan: Request, dir: string, item: Candidate) {
-      const draft = await transferDraft(plan)
+      const id = await ensureDraft(plan, 'send')
+      const draft = find(plan, id)
       assert(draft, 'No matching private request.')
-      // On an operator retry the listing may still show an empty draft.
-      if (!hasUpload(draft, item) && !hasUpload(byId(plan, draft.id), item))
-        gh(['release', 'upload', tag(plan), ...repository, item.archive], dir)
-      await confirm(plan, draft.id, item)
+      // Upload by the persisted ID. A tag lookup inside `gh release upload`
+      // could select a replacement draft between preflight and the write.
+      if (!hasUpload(draft, item) && !hasUpload(byId(plan, id), item))
+        gh(
+          [
+            ...api,
+            '--method',
+            'POST',
+            `https://uploads.github.com/${path}/releases/${id}/assets?name=${encodeURIComponent(item.archive)}`,
+            '--header',
+            'Content-Type: application/octet-stream',
+            '--input',
+            item.archive,
+          ],
+          { cwd: dir, transfer: true },
+        )
+      await confirm(plan, id, item)
       console.log('Linux archive in private staging. Compare the digest independently on the Mac.')
     },
   }

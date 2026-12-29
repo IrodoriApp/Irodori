@@ -261,11 +261,38 @@ test('private draft exchange resumes across separate sessions and an interrupted
   ok('resume', 'fetch', sha('Linux'))
   expect(ok('resume').match(/bytes verified/g)).toHaveLength(2)
   const calls = await readFile(join(root, 'calls'), 'utf8')
-  expect(calls.match(/POST/g)).toHaveLength(1)
+  expect(calls.match(/POST repos\//g)).toHaveLength(1)
   expect(calls).toContain('releases/123')
-  expect(calls.match(/release upload/g)).toHaveLength(1)
+  expect(calls.match(/uploads\.github\.com/g)).toHaveLength(1)
   expect(calls.match(/release download/g)).toHaveLength(2)
   expect(calls).not.toMatch(/--clobber|publish|--delete|\.zip|\.pem/)
+})
+
+test('a separate sender pins the draft before upload, including a lost upload response', async () => {
+  ok('start')
+  ok('resume', 'queue')
+  const file = join(root, 'drafts')
+  const [draft] = JSON.parse(await readFile(file, 'utf8'))
+  const sender = join(root, 'sender')
+  env.IRODORI_RELEASE_DIR = sender
+  ok('start')
+  const linux = await handoff('linux', 'Linux')
+  ok('resume', 'import', linux, sha('Linux'))
+  env.LOST_UPLOAD = '1'
+  expect(refuses('resume', 'send')).toContain('exchange failed')
+  delete env.LOST_UPLOAD
+  const uploaded = await readFile(file)
+  expect(JSON.parse(uploaded.toString())[0].assets).toHaveLength(1)
+  expect(await readFile(join(sender, 'queue-draft.json'))).toEqual(
+    await readFile(join(session, 'queue-draft.json')),
+  )
+  await writeFile(file, JSON.stringify([{ ...draft, id: draft.id + 1 }]))
+  expect(refuses('resume', 'send')).toContain('draft identity')
+  await writeFile(file, uploaded)
+  ok('resume', 'send')
+  const calls = await readFile(join(root, 'calls'), 'utf8')
+  expect(calls.match(/uploads\.github\.com/g)).toHaveLength(1)
+  expect(calls).not.toContain('release upload')
 })
 
 test('a lost create response and a stale queue across invocations never replay the POST', async () => {
@@ -364,10 +391,10 @@ test('a conflicting direct read after a write is never treated as delayed visibi
   env.WRONG_DIGEST = '1'
   expect(refuses('resume', 'send')).toContain('conflicting')
   const calls = await readFile(join(root, 'calls'), 'utf8')
-  expect(calls.match(/POST/g)).toHaveLength(1)
-  expect(calls.match(/release upload/g)).toHaveLength(1)
+  expect(calls.match(/POST repos\//g)).toHaveLength(1)
+  expect(calls.match(/uploads\.github\.com/g)).toHaveLength(1)
   // One read for the failed create and each preflight, one after upload.
-  expect(calls.match(/releases\/123\b/g)).toHaveLength(4)
+  expect(calls.match(/releases\/123$/gm)).toHaveLength(4)
 })
 
 test('queue rejects public destinations, modified requests and ambiguous drafts before uploading', async () => {

@@ -25,7 +25,29 @@ const json = (value) => console.log(JSON.stringify(value))
 if (command === 'gh') {
   appendFileSync(join(root, 'calls'), args.join(' ') + '\n')
   const drafts = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
-  if (args[0] === 'api') {
+  if (args[5]?.startsWith('https://uploads.github.com/')) {
+    const [draft] = drafts
+    assert.deepEqual(args, [
+      ...api,
+      '--method',
+      'POST',
+      `https://uploads.github.com/repos/${repo}/releases/${draft.id}/assets?name=${archive}`,
+      '--header',
+      'Content-Type: application/octet-stream',
+      '--input',
+      archive,
+    ])
+    const pin = JSON.parse(readFileSync('../queue-draft.json', 'utf8'))
+    assert.equal(pin.repository, repo)
+    assert.equal(pin.id, draft.id)
+    const data = readFileSync(archive)
+    writeFileSync(join(root, 'uploaded'), data, { flag: 'wx' })
+    const digest = 'sha256:' + createHash('sha256').update(data).digest('hex')
+    if (process.env.STALE_LIST) writeFileSync(stale, JSON.stringify(drafts))
+    draft.assets.push({ name: archive, state: 'uploaded', digest, size: data.length })
+    writeFileSync(file, JSON.stringify(drafts))
+    if (process.env.LOST_UPLOAD) process.exit(1)
+  } else if (args[0] === 'api') {
     assert.deepEqual(args.slice(0, 3), api)
     if (args[3] === `repos/${repo}`) {
       json({
@@ -77,14 +99,6 @@ if (command === 'gh') {
       if (process.env.LOST_RESPONSE) process.exit(1)
       json(draft)
     }
-  } else if (args[1] === 'upload') {
-    assert.deepEqual(args, ['release', 'upload', tag, ...target, archive])
-    const data = readFileSync(archive)
-    writeFileSync(join(root, 'uploaded'), data, { flag: 'wx' })
-    const digest = 'sha256:' + createHash('sha256').update(data).digest('hex')
-    if (process.env.STALE_LIST) writeFileSync(stale, JSON.stringify(drafts))
-    drafts[0].assets.push({ name: archive, state: 'uploaded', digest, size: data.length })
-    writeFileSync(file, JSON.stringify(drafts))
   } else {
     const output = args.pop()
     assert.deepEqual(args, [
