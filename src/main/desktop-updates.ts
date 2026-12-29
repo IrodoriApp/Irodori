@@ -330,21 +330,24 @@ export class DesktopUpdates {
         // v1 is never authority to install. A separate local signed proof
         // must match these exact bytes, including skipped migration warnings.
         const { revision, issuedAt, expiresAt } = feed
-        install = await this.options.installer
-          .inspect(build, { installed, digest, revision, issuedAt, expiresAt }, signal)
-          .catch(() => undefined)
+        // A managed profile cannot start the shared ZIP at the manual path.
+        failure = 'Could not verify the Homebrew update. Keep editing and check again later.'
+        install = await this.options.installer.inspect(
+          build,
+          { installed, digest, revision, issuedAt, expiresAt },
+          signal,
+        )
         signal.throwIfAborted()
         if (this.stopped) return
         if (
-          install &&
-          (!Number.isSafeInteger(install.issuedAt) ||
-            !Number.isSafeInteger(install.expiresAt) ||
-            install.expiresAt > feed.expiresAt ||
-            install.issuedAt < feed.issuedAt ||
-            install.issuedAt > this.now() ||
-            install.expiresAt <= this.now())
+          !Number.isSafeInteger(install.issuedAt) ||
+          !Number.isSafeInteger(install.expiresAt) ||
+          install.expiresAt > feed.expiresAt ||
+          install.issuedAt < feed.issuedAt ||
+          install.issuedAt > this.now() ||
+          install.expiresAt <= this.now()
         )
-          install = undefined
+          throw new Error(failure)
       }
       this.active = {
         build,
@@ -404,7 +407,7 @@ export class DesktopUpdates {
 
   openLink(id: string, link: UpdateLink) {
     const build = this.requireOffer(id)
-    if (this.active?.install) throw new Error('Review the managed update instead.')
+    if (this.managed) throw new Error('Review the managed update instead.')
     if (link !== 'release' && link !== 'download') throw new Error('Invalid update link.')
     return this.options.openExternal(link === 'release' ? build.releaseUrl : build.url)
   }

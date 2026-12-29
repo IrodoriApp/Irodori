@@ -394,7 +394,11 @@ test.describe('registered Apple Silicon handoff', () => {
         expect((await inspect()).ready).toBe(true)
         response = Buffer.from('not a signed refresh')
         await app.check()
-        expect(view.offer?.install).toBeUndefined()
+        expect(view).toMatchObject({ status: 'failed', offer: null })
+        expect(view.message).toContain('Homebrew')
+        response = wire
+        await app.check()
+        expect(view.offer?.install?.phase).toBe('ready')
         expect(t.events).toEqual(['fetch'])
       } finally {
         await app.stop()

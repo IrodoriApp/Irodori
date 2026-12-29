@@ -431,6 +431,23 @@ test('quiet checks wait for startup, respect the last attempt across restarts an
   }
 })
 
+test('a failed managed check never offers manual ZIP installation or opens a browser', async () => {
+  const app = await launch({
+    installer: {
+      inspect: async () => {
+        throw Error('Missing or unverified registration')
+      },
+    },
+  })
+  await app.check()
+  expect(view).toMatchObject({ status: 'failed', offer: null })
+  expect(view.message).toContain('Homebrew')
+  expect(() =>
+    app.openLink(createHash('sha256').update(response).digest('hex'), 'download'),
+  ).toThrow()
+  expect(links).toEqual([])
+})
+
 test('one-click consent is scoped to one uninterrupted routine transfer and a short final drain', async () => {
   for (const reason of [
     'routine',
