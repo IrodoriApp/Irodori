@@ -594,8 +594,8 @@ test(
         expect(registeredFixtureSource(join(profile, 'folder-library-v1'), reopened!.id)).toBe(file)
         // Opening another file in the same folder keeps the JPEG active.
         if (file === heic) await restarted.getByTestId(`photo-card-${reopened!.id}`).click()
-        // Registration precedes the Editor's source switch. Do not start a
-        // competing cold statistics request until this exact photo is presented.
+        // The SDR primary can appear before the native editing request, which
+        // would preempt a cold statistics request. Wait for the same frame.
         await expect
           .poll(
             () =>
@@ -604,7 +604,12 @@ test(
               ),
             { timeout: 60000 },
           )
-          .toMatchObject({ photoId: reopened!.id, revision: 0, stage: 'presented' })
+          .toMatchObject({
+            photoId: reopened!.id,
+            revision: 0,
+            stage: 'presented',
+            timings: { nativeEditingReadyMs: expect.any(Number) },
+          })
         const stats = await restarted.evaluate(
           (id) => window.irodori.getPhotoStatistics(id, 0, { domain: 'content-hdr' }),
           reopened!.id,

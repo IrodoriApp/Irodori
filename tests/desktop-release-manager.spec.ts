@@ -225,6 +225,7 @@ test('reject links, unrelated files, mismatched requests and unselected platform
 })
 
 test('private draft exchange resumes across separate sessions and an interrupted download', async () => {
+  env.STALE_LIST = '1'
   ok('start')
   const mac = await handoff('darwin', 'Mac')
   ok('resume', 'import', mac, sha('Mac'))
@@ -236,7 +237,10 @@ test('private draft exchange resumes across separate sessions and an interrupted
   ok('start')
   const linux = await handoff('linux', 'Linux')
   ok('resume', 'import', linux, sha('Linux'))
+  const pending = await readFile(join(root, 'drafts'))
   ok('resume', 'send')
+  // Even an explicit retry can encounter a stale, empty asset list.
+  await writeFile(join(root, 'stale-list'), pending, { flag: 'wx' })
   ok('resume', 'send')
   delete env.IRODORI_RELEASE_DIR
   expect(ok('status', 'queue')).toContain('uploaded, review required')
@@ -253,9 +257,49 @@ test('private draft exchange resumes across separate sessions and an interrupted
   expect(ok('resume').match(/bytes verified/g)).toHaveLength(2)
   const calls = await readFile(join(root, 'calls'), 'utf8')
   expect(calls.match(/POST/g)).toHaveLength(1)
+  expect(calls).toContain('releases/123')
   expect(calls.match(/release upload/g)).toHaveLength(1)
   expect(calls.match(/release download/g)).toHaveLength(2)
   expect(calls).not.toMatch(/--clobber|publish|--delete|\.zip|\.pem/)
+})
+
+test('a lost create response stops without replay and a later queue retry reuses the draft', async () => {
+  ok('start')
+  env.LOST_RESPONSE = '1'
+  expect(refuses('resume', 'queue')).toContain('exchange failed')
+  delete env.LOST_RESPONSE
+  expect(ok('status', 'queue')).toContain('Linux pending')
+  ok('resume', 'queue')
+  expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
+})
+
+test('a permanently stale list stops after bounded reads without creating a second draft', async () => {
+  ok('start')
+  env.STALE_LIST = 'always'
+  expect(refuses('resume', 'queue')).toContain('Inspect the private draft')
+  const calls = await readFile(join(root, 'calls'), 'utf8')
+  expect(calls.match(/POST/g)).toHaveLength(1)
+  expect(calls.match(/releases\/123\b/g)).toHaveLength(5)
+  expect(calls.match(/releases\?per_page/g)).toHaveLength(6)
+})
+
+test('a conflicting direct read after a write is never treated as delayed visibility', async () => {
+  ok('start')
+  env.WRONG_ID = '1'
+  expect(refuses('resume', 'queue')).toContain('draft identity')
+  delete env.WRONG_ID
+  const linux = await handoff('linux', 'Linux')
+  ok('resume', 'import', linux, sha('Linux'))
+  env.WRONG_BODY = '1'
+  expect(refuses('resume', 'send')).toContain('differs')
+  delete env.WRONG_BODY
+  env.WRONG_DIGEST = '1'
+  expect(refuses('resume', 'send')).toContain('conflicting')
+  const calls = await readFile(join(root, 'calls'), 'utf8')
+  expect(calls.match(/POST/g)).toHaveLength(1)
+  expect(calls.match(/release upload/g)).toHaveLength(1)
+  // One read for the failed create and each preflight, one after upload.
+  expect(calls.match(/releases\/123\b/g)).toHaveLength(4)
 })
 
 test('queue rejects public destinations, modified requests and ambiguous drafts before uploading', async () => {

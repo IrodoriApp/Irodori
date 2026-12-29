@@ -34,7 +34,10 @@ const executable = join(target, 'release', name)
 const binary = await readFile(executable)
 const linkage = execFileSync(mac ? 'otool' : 'readelf', [mac ? '-L' : '-d', executable], {
   encoding: 'utf8',
+  env: { ...process.env, LC_ALL: 'C' },
 })
+if (!mac && (!/\(FLAGS_1\).*\bPIE\b/.test(linkage) || /\bTEXTREL\b/.test(linkage)))
+  throw new Error('The Linux HEIC adapter must be a PIE without text relocations.')
 if (
   binary.includes(cargoHome) ||
   binary.includes(process.cwd()) ||

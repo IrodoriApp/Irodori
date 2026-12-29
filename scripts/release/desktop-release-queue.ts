@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { basename } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { desktopAsset } from '../../src/main/desktop-releases.ts'
 
 interface Request {
@@ -11,14 +12,52 @@ interface Request {
 }
 
 interface Draft {
+  id: number
   tag_name: string
   draft: boolean
   body: string
   assets: { name: string; size: number; digest: string; state: string }[]
 }
 
+interface Candidate {
+  archive: string
+  size: number
+  sha256: string
+}
+
 const prefix = 'irodori-linux-v'
 const tag = (plan: Request) => prefix + plan.version
+
+function checkDraft(plan: Request, draft: Draft) {
+  assert(
+    Number.isSafeInteger(draft.id) &&
+      draft.id > 0 &&
+      draft.draft === true &&
+      draft.tag_name === tag(plan),
+    'Invalid private draft identity.',
+  )
+  assert(
+    draft.body.trim() === plan.request.toString().trim(),
+    'Queued request differs from the local plan. Check the commit and platform selection.',
+  )
+  assert(
+    Array.isArray(draft.assets) && draft.assets.length <= 1,
+    'Unexpected private queue assets.',
+  )
+}
+
+function checkAsset(
+  asset: Draft['assets'][number],
+  archive: string,
+  sha256: string,
+  size?: number,
+) {
+  assert(
+    asset.state === 'uploaded' && asset.name === archive && asset.digest === `sha256:${sha256}`,
+    'Incomplete or conflicting Linux upload. Do not replace it.',
+  )
+  if (size !== undefined) assert(asset.size === size, 'Wrong upload size.')
+}
 
 // Keep gh diagnostics, authenticated URLs and arbitrary response bodies out
 // of release reports. Only the explicit queue subcommands reach this code.
@@ -30,7 +69,7 @@ function gh(args: string[], cwd?: string, input?: string) {
       env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
       stdio: ['pipe', 'pipe', 'pipe'],
       encoding: 'utf8',
-      timeout: 30 * 60_000,
+      timeout: args[0] === 'api' ? 30_000 : 30 * 60_000,
       maxBuffer: 2 * 1024 ** 2,
     })
   } catch {
@@ -79,23 +118,42 @@ export function privateQueue() {
 
   function find(plan: Request) {
     const draft = jobs().find((entry) => entry.tag_name === tag(plan))
-    if (draft) {
-      assert(
-        draft.body.trim() === plan.request.toString().trim(),
-        'Queued request differs from the local plan. Check the commit and platform selection.',
-      )
-      assert(draft.assets.length <= 1, 'Unexpected private queue assets.')
-    }
+    if (draft) checkDraft(plan, draft)
     return draft
+  }
+
+  function byId(plan: Request, id: number) {
+    const draft: Draft = JSON.parse(gh([...api, `${path}/releases/${id}`]))
+    checkDraft(plan, draft)
+    assert(draft.id === id, 'Conflicting private draft identity. Inspect the queue.')
+    return draft
+  }
+
+  function hasUpload(draft: Draft, item: Candidate) {
+    if (!draft.assets.length) return false
+    checkAsset(draft.assets[0], item.archive, item.sha256, item.size)
+    return true
+  }
+
+  // The releases list can lag a successful POST or upload. Require the exact
+  // draft by ID and a unique listing. Retry missing data only, never a write.
+  async function confirm(plan: Request, id: number, item?: Candidate) {
+    for (const wait of [0, 250, 750, 1500, 3000]) {
+      if (wait) await delay(wait)
+      const direct = byId(plan, id)
+      const confirmed = !item || hasUpload(direct, item)
+      const listed = find(plan)
+      if (!listed) continue
+      assert(listed.id === id, 'Conflicting private draft identity. Inspect the queue.')
+      if ((!item || hasUpload(listed, item)) && confirmed) return
+    }
+    throw Error('Could not confirm the write. Inspect the private draft before retrying.')
   }
 
   function result(plan: Request, archive: string, sha256: string) {
     const asset = find(plan)?.assets[0]
     assert(asset, 'Linux result not available yet. Keep the existing session and resume later.')
-    assert(
-      asset.state === 'uploaded' && asset.name === archive && asset.digest === `sha256:${sha256}`,
-      'Incomplete or conflicting Linux upload. Do not replace it.',
-    )
+    checkAsset(asset, archive, sha256)
     return {
       size: asset.size,
       async download(destination: string) {
@@ -140,7 +198,7 @@ export function privateQueue() {
         console.log(`${version} · ${commit} · ${selection} · Linux ${state}`)
       }
     },
-    enqueue(plan: Request) {
+    async enqueue(plan: Request) {
       if (!find(plan)) {
         const body = JSON.stringify({
           draft: true,
@@ -148,17 +206,21 @@ export function privateQueue() {
           name: tag(plan),
           body: plan.request.toString().trim(),
         })
-        gh([...api, '--method', 'POST', `${path}/releases`, '--input', '-'], undefined, body)
-        assert(find(plan), 'Could not confirm the private request. Inspect the queue.')
+        const created: Draft = JSON.parse(
+          gh([...api, '--method', 'POST', `${path}/releases`, '--input', '-'], undefined, body),
+        )
+        checkDraft(plan, created)
+        await confirm(plan, created.id)
       }
       console.log('Linux request saved in the private queue.')
     },
-    send(plan: Request, dir: string, item: { archive: string; size: number; sha256: string }) {
+    async send(plan: Request, dir: string, item: Candidate) {
       const draft = find(plan)
       assert(draft, 'No matching private request.')
-      if (!draft.assets.length)
+      // On an operator retry the listing may still show an empty draft.
+      if (!hasUpload(draft, item) && !hasUpload(byId(plan, draft.id), item))
         gh(['release', 'upload', tag(plan), ...repository, item.archive], dir)
-      assert(result(plan, item.archive, item.sha256).size === item.size, 'Wrong upload size.')
+      await confirm(plan, draft.id, item)
       console.log('Linux archive in private staging. Compare the digest independently on the Mac.')
     },
   }

@@ -295,12 +295,12 @@ async function main() {
     await accept(root, plan, record, (dest) => copyFile(path, dest, constants.COPYFILE_EXCL))
   } else if (step === 'queue' && args.length === 1) {
     assert(plan.targets.includes('linux'), 'No Linux build requested.')
-    privateQueue().enqueue(plan)
+    await privateQueue().enqueue(plan)
   } else if (step === 'send' && args.length === 1) {
     const dir = join(root, 'linux')
     const { record: item } = await candidate(dir, plan, true)
     assert(item.platform === 'linux', 'Expected a Linux candidate.')
-    privateQueue().send(plan, dir, item)
+    await privateQueue().send(plan, dir, item)
   } else if (step === 'fetch' && args.length === 2) {
     assert(plan.targets.includes('linux') && hex(input), usage)
     const queue = privateQueue()

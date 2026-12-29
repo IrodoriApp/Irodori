@@ -14,6 +14,12 @@ import { stageDesktopHighlights } from './release/desktop-highlights.ts'
 
 const root = resolve('.'),
   require = createRequire(import.meta.url)
+const offlineDownloader = {
+  async download() {
+    throw new Error('Missing or invalid Electron ZIP. Refresh the Electron cache online first.')
+  },
+}
+
 if (!['darwin', 'linux'].includes(process.platform))
   throw new Error('Local packaging currently supports macOS and Linux hosts.')
 const [option, directory, ...extra] = process.argv.slice(2)
@@ -183,6 +189,11 @@ try {
     platform: process.platform,
     arch: process.arch,
     electronVersion: require('electron/package.json').version,
+    // Match setup:electron. Even a cache hit otherwise fetches SHASUMS256.txt.
+    download: {
+      checksums: require('electron/checksums.json'),
+      downloader: process.env.npm_config_offline === 'true' ? offlineDownloader : undefined,
+    },
     icon: resolve(
       process.platform === 'darwin'
         ? 'assets/app/icons/generated/irodori.icns'

@@ -1,12 +1,20 @@
 // Isolated CLI doubles. No network, builds, real credentials or editor launches.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 
 const [command, ...args] = process.argv.slice(2)
 const root = process.env.HOME
 const file = join(root, 'drafts')
+const stale = join(root, 'stale-list')
 const archive = 'Irodori-9.8.7-linux-x64.tar.zst'
 const tag = 'irodori-linux-v9.8.7'
 const repo = 'VaclavKlima/fixture-queue'
@@ -28,8 +36,19 @@ if (command === 'gh') {
         archived: false,
         permissions: { push: true },
       })
-    } else if (args[3] === `repos/${repo}/releases?per_page=100`) json(drafts)
-    else {
+    } else if (args[3] === `repos/${repo}/releases?per_page=100`) {
+      if (existsSync(stale)) {
+        json(JSON.parse(readFileSync(stale, 'utf8')))
+        if (process.env.STALE_LIST !== 'always') unlinkSync(stale)
+      } else json(drafts)
+    } else if (args[3] === `repos/${repo}/releases/123`) {
+      const [draft] = drafts
+      if (process.env.WRONG_ID) draft.id++
+      if (process.env.WRONG_BODY) draft.body = 'another request'
+      if (process.env.WRONG_DIGEST && draft.assets.length)
+        draft.assets[0].digest = 'sha256:' + '0'.repeat(64)
+      json(draft)
+    } else {
       assert.deepEqual(args.slice(3), [
         '--method',
         'POST',
@@ -41,13 +60,18 @@ if (command === 'gh') {
       assert.equal(request.draft, true)
       assert.equal(request.tag_name, tag)
       assert.equal(JSON.parse(request.body).version, '9.8.7')
-      writeFileSync(file, JSON.stringify([{ ...request, assets: [] }]), { flag: 'wx' })
+      const draft = { ...request, id: 123, assets: [] }
+      if (process.env.STALE_LIST) writeFileSync(stale, JSON.stringify(drafts))
+      writeFileSync(file, JSON.stringify([draft]), { flag: 'wx' })
+      if (process.env.LOST_RESPONSE) process.exit(1)
+      json(draft)
     }
   } else if (args[1] === 'upload') {
     assert.deepEqual(args, ['release', 'upload', tag, ...target, archive])
     const data = readFileSync(archive)
     writeFileSync(join(root, 'uploaded'), data, { flag: 'wx' })
     const digest = 'sha256:' + createHash('sha256').update(data).digest('hex')
+    if (process.env.STALE_LIST) writeFileSync(stale, JSON.stringify(drafts))
     drafts[0].assets.push({ name: archive, state: 'uploaded', digest, size: data.length })
     writeFileSync(file, JSON.stringify(drafts))
   } else {

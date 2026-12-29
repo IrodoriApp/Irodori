@@ -46,8 +46,9 @@ The harness supplies the next version, not Homebrew or LaunchServices.
 For [resumable release preparation](../scripts/release/README.md#resumable-release-preparation),
 run `npm run verify -- --target desktop-release-manager --target desktop-releases --target verification`.
 The explicit Node target uses disposable Git commits, synthetic archives and
-local command doubles. It checks independent platform progress, retries,
-source drift, tampering and interrupted private transfers. It never contacts
+local command doubles. It checks independent platform progress, delayed draft
+and asset visibility, lost write responses, conflicting IDs, source drift,
+tampering and interrupted private transfers. It never contacts
 GitHub, builds a real package or authorizes signing. Real Bazzite packaging
 and hosted exchange require [separate verification](https://github.com/VaclavKlima/Irodori/issues/265).
 
@@ -239,7 +240,10 @@ rendition**, not to the other encoder's rounding pattern. See the
 
 `desktop-package --foreground` verifies isolated offline startup, real RAW import,
 Maximum and Custom HDR Q100 against an independent SDR export, reopening the
-published HDR file after restart, and absence of retired presentation assets. Package
+exported HDR JPEG and HEIC after restart, and absence of retired presentation assets.
+Before requesting HDR statistics, wait for the exact photo and revision to
+report both `presented` and `nativeEditingReadyMs`. The SDR primary alone
+can appear before the editing request that would cancel statistics. Package
 only the selected native mask/codec hosts and current workers; independent scalar
 references, experiment code and toolchains stay outside production bundles.
 

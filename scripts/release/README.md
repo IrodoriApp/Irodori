@@ -32,8 +32,13 @@ changes the feed, invokes the release signer or publishes a download.
 Follow the [Mac](#apple-silicon-download) or [Bazzite](#bazzite-download)
 prerequisites, including installed dependencies, native helpers, cached
 Electron and Cargo inputs and the [verified source cache](#matching-source-audit).
-On Linux also install GNU tar and `zstd`. In place of the package and
-archive commands below, run:
+On Linux also install GNU tar and `zstd`. The manager sets npm and Cargo
+offline. Electron Packager checks the cached ZIP against the checksums in
+the locked Electron package, without fetching a separate checksum file.
+If the ZIP is missing or invalid, run `npm run setup:electron` online
+after a fresh `npm ci` on that host. An already extracted Electron
+installation can cause setup to skip the cache check. In place of the
+package and archive commands below, run:
 
 ```sh
 npm run release:resume -- build "$SOURCE_CACHE"
@@ -90,10 +95,14 @@ repository or install a worker. Only explicit exchange commands contact it.
    bytes before accepting them. It never unpacks or runs a returned file.
    Run `npm run release:resume` to recheck both candidates.
 
-Use one operator at a time per version. After an uncertain transfer, inspect
-the draft before retrying. Never publish the draft or replace a conflicting,
-partial or duplicate upload automatically. Retire completed drafts manually
-after preserving the reviewed artifacts; keep fewer than 100 in the queue.
+Use one operator at a time per version. After creation or upload, the
+manager checks the draft by ID and in the queue. If the list lags, it
+repeats only the reads, up to five attempts. It never repeats a write
+automatically. If confirmation fails, inspect the draft **before** retrying;
+the original write may already have succeeded. Never publish the draft or
+replace a conflicting, partial or duplicate upload automatically. Retire
+completed drafts manually after preserving the reviewed artifacts; keep
+fewer than 100 in the queue.
 Without GitHub, privately transfer just the staged `linux/` directory to a
 new owner-only directory (mode `0700`, regular files, no links) and use
 `npm run release:resume -- import "$RETURN_DIRECTORY" "$REVIEWED_LINUX_SHA256"`.
@@ -181,7 +190,8 @@ Normal local packaging still uses `npm run package:desktop`.
    provider download, which is not part of this desktop distribution.
    Prepare the two codec archives from the [native prerequisites](../../docs/install.md#native-prerequisites).
    Install the system libheif headers and HEVC decoder and encoder plugins for qualification.
-   Verify `readelf -d resources/app/out/main/heic/irodori-heic` needs `libheif.so.1`;
+   Verify `readelf -d resources/app/out/main/heic/irodori-heic` reports `PIE`,
+   needs `libheif.so.1` and has no `TEXTREL` entry;
    also check that a decoder-only installation permits import but disables HEIC export.
 2. With the documented compilers and `patch` on `PATH`, run
    `sh scripts/release/build-linux-helpers.sh /absolute/path/to/codec-archives`.
