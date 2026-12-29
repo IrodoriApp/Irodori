@@ -49,9 +49,11 @@ run `npm run verify -- --target desktop-release-manager --target desktop-release
 local command doubles. It checks independent platform progress, delayed draft
 and asset visibility, lost responses across CLI invocations, conflicting IDs,
 source drift, tampering and interrupted private transfers. A stale list after
-a retry must not cause another draft creation attempt. The manager tests
+a retry must not cause another draft creation attempt. An independent sender
+must pin the same draft before upload and refuse a replacement on retry. The manager tests
 never contact GitHub, build a real package or sign anything. `desktop-releases`
-does sign synthetic feeds with disposable test keys. Real Bazzite packaging
+does sign synthetic feeds with disposable test keys and checks trial rejection
+at ordinary signing and Pages staging. Real Bazzite packaging
 and hosted exchange require [separate verification](https://github.com/VaclavKlima/Irodori/issues/265).
 
 The explicit Node target `desktop-update-helper` builds the [offline Rust
@@ -86,7 +88,8 @@ npm run verify -- --target desktop-update-handoff --target desktop-update-enroll
 On an active Apple Silicon desktop with over 6 GiB free, the explicit
 `desktop-update-handoff` target uses the [registration fixture](#homebrew-registration),
 ephemeral signing keys, local streams and a private cache. It verifies
-transition signing, cancellation, discard, cache restoration, expiry,
+transition signing, cancellation, discard, interrupted transfer recovery,
+refusal of replacement files and unknown residue, cache restoration, expiry,
 confirmed saves, an exclusive watcher, real non-GUI process exit and
 refusal on changed trust or uncertain installation. The cask operation
 is simulated, including a false success with the old receipt. No host
@@ -104,14 +107,16 @@ the locked dependencies cached, and an Apple SDK supporting macOS 26.
 `desktop-update-supervisor` builds both the private native executable and
 a separate non-GUI rehearsal. It runs the detached owner against ephemeral
 signed fixtures, real process exit and Unix peer checks, APFS clones and
-exchanges, a temporary profile, and simulated cask and launch results.
+exchanges, a temporary profile, and simulated cask and launch results. It
+interrupts final retirement on either side of the installation lock unlink
+and checks that an unexplained or substituted lock still blocks recovery.
 The ZIP and refusal fixtures use quarantine; the locally compiled process
 used for admission and health does not request Gatekeeper approval.
 No installed app, host cask, real photo library, external download or
 LaunchServices call is part of this target. See the [limits and separate
 disk trial](desktop-update-research.md#evidence-and-limits).
 
-For the [HEIC-enabled native Setup trial](../scripts/release/MACOS-BREW-TRIAL.md)
+For the [HEIC-enabled native Setup trial](../scripts/release/rehearsal/README.md)
 add `--target desktop-update-distribution --target heic --target native-hdr-mask-capability --target export-encoder-selection`
 to the command above. The transfer target covers the exact local discovery,
 signed refresh metadata and archive paths,

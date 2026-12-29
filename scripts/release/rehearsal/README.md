@@ -10,7 +10,7 @@ needed in that account. The private prefix is a Homebrew Tier 3 configuration.
 
 ## Prepare without launching
 
-From the integrated 0.3.14 checkout with [native prerequisites](../../docs/install.md#native-prerequisites),
+From the integrated 0.3.14 checkout with [native prerequisites](../../../docs/install.md#native-prerequisites),
 Python 3.12, Node 24, cached npm/Electron and locked Cargo inputs, local
 Homebrew tag `7.0.18` and at least 12 GiB free after setup:
 
@@ -26,7 +26,7 @@ Finish the session before that deadline. Rebuild with new keys if expired.
 Rebuild normally before using
 `out/` again; a trial build is not a development or public package.
 
-- The [builder](rehearsal/mac-brew-trial.ts) reads the pinned Homebrew Git objects
+- The [builder](mac-brew-trial.ts) reads the pinned Homebrew Git objects
   without copying the checkout, taps or configuration. It downloads Homebrew's
   signed macOS API catalog and the pinned arm64 Ruby 4.0.10 bottle via HTTPS.
   The editor transfers **local** ZIPs, not GitHub assets. The two disposable
@@ -37,20 +37,20 @@ Rebuild normally before using
   clearly marked trial entries. They do not represent releases or migrations.
   Each uses `io.github.vaclavklima.Irodori.BrewTrial`, the original main entry,
   and the same pinned standalone owner and native companion. The [private
-  wrapper](rehearsal/mac-brew-trial-package.py) shares the release seal and extraction
+  wrapper](mac-brew-trial-package.py) shares the release seal and extraction
   audits; the public wrapper rejects the private identity.
 - The editor expects the account's exact `~/IrodoriTrial` tree. It redirects
   the profile **before** the single-instance lock, rejects profile switches
   and runs no public update transport. Only the exact next signed announcement,
-  [refresh evidence](MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
+  [refresh evidence](../MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
   and ZIP are available. The final editor sees only its current announcement.
-- The [native Setup app](MACOS-BREW-DISTRIBUTION.md#private-setup-app)
+- The [native Setup app](../MACOS-BREW-DISTRIBUTION.md#private-setup-app)
   uses the same verifier, confirmation, install and receipt checks as the
   private shared candidate, compiled for the trial identity and paths.
   The ordinary publisher rejects these builds. Neither setup nor the editor
   accepts a runtime switch to select the trial. The trial does not use a
   public feed or the normal `/opt/homebrew` installation.
-- The [operator](rehearsal/mac-brew-trial-operator.ts) verifies the media, unpacks only
+- The [operator](mac-brew-trial-operator.ts) verifies the media, unpacks only
   the isolated Homebrew prerequisite on request and records the closed-store
   baseline. It cannot install a cask, stage a recipe, enroll or launch an
   editor. Do **not** mix this kit with the earlier command-line trial.
@@ -127,7 +127,7 @@ Rebuild normally before using
 timeouts or ambiguity.** Do not remove quarantine, change security settings,
 use `sudo`, run another upgrade, reopen an older editor or remove recovery
 files. Save any open work. Preserve both trees, profile, logs and journal for
-[manual review](../../docs/desktop-update-research.md#private-homebrew-supervisor).
+[manual review](../../../docs/desktop-update-research.md#private-homebrew-supervisor).
 The inventory compares contents, types, link targets and executable status;
 quarantine is required on all non-links. This is not a production publisher
 or runtime audit, network isolation, or proof of HTTPS delivery.
@@ -136,6 +136,14 @@ After review, quit all trial processes. Verify only the known trial files
 are present, record retained sizes and free space, and remove the disposable
 account's trial tree and the exact transferred and build archives. Never
 delete a user profile, normal prefix, manual copy or unrelated shared file.
+
+---
+
+## Historical evidence
+
+The reports below describe earlier kits. They are not additional steps in
+the [current operator handoff](#operator-handoff--only-after-separate-approval)
+or evidence of [public release readiness](../MACOS-BREW-DISTRIBUTION.md#public-release-gates).
 
 ## Native Setup preparation — December 26, 2026
 
@@ -150,7 +158,7 @@ and runtime preparation refused the build account without creating a prefix
 or profile. The default editor build contained no trial root, registration,
 supervisor or Homebrew metadata endpoint.
 
-The [16-target background selection](../../docs/testing.md#homebrew-supervisor)
+The [16-target background selection](../../../docs/testing.md#homebrew-supervisor)
 passed all ten stages in 165.74 s, with 1,311 tests passed, zero failures
 and 36 Linux-only `native-raw-executable` skips (exit 2). The hidden editor
 restarts use a simulated installer. The following session tested the actual
@@ -199,7 +207,7 @@ After review, the disposable tree (5,007,932 KiB) and the single handoff
 tar (2,737,224 KiB) were removed. Free space increased by 4.79 GiB and
 2.67 GiB respectively. No cask or tap was added to the host Homebrew.
 These **local** transfers used disposable keys and unchanged storage
-formats. [Public distribution, migration and recovery](MACOS-BREW-DISTRIBUTION.md#public-release-gates)
+formats. [Public distribution, migration and recovery](../MACOS-BREW-DISTRIBUTION.md#public-release-gates)
 remain unqualified.
 
 ## Disk rehearsal — December 20, 2026
@@ -226,7 +234,7 @@ quarantine on non-links, arm64 identity, strict seal, supervisor admission
 file and real cask receipt. These are command timings under concurrent
 machine load, **not** click-to-ready measurements. No Standard-account
 setup, registration, editor launch, migration or supervisor-driven restart
-was attempted on these packages. The [background targets](../../docs/testing.md#homebrew-supervisor)
+was attempted on these packages. The [background targets](../../../docs/testing.md#homebrew-supervisor)
 tested the hidden editor and the detached transaction separately (1,258
 passed, 0 failed, 36 Linux-only RAW skips in 181.79 s). The final build
 also remaps Rust paths and bounds the trial ZIP stream; the transfer test

@@ -1,5 +1,25 @@
 # Desktop downloads
 
+## Choose a workflow
+
+- **Prepare a normal download:** [start or resume](#start-or-resume), then
+  [build on each selected host](#prepare-a-candidate-on-its-own-host).
+  The [private queue](#optional-private-github-exchange) is optional. Stop
+  after verifying the candidates; [publication](#publication-boundary)
+  needs separate approval.
+- **Prepare signed discovery:** [qualify the inventory](#prepare-and-qualify),
+  [provision a manual build](#provision-a-release-build), then
+  [sign and verify](#sign-verify-then-publish). For attended signing or a
+  replacement signing Mac, use the [key runbook](MACOS-RELEASE-KEYS.md).
+- **Work on private Mac installation:** use the [Setup and shared candidate
+  runbook](MACOS-BREW-DISTRIBUTION.md), not the normal download commands.
+  The [isolated rehearsal](rehearsal/README.md) is a separate build with
+  disposable keys and local transfers. Never distribute it.
+
+See the [updater architecture](../../docs/desktop-update-research.md),
+[historical evidence](../../docs/desktop-update-research.md#evidence-and-limits)
+and [outstanding public release requirements](MACOS-BREW-DISTRIBUTION.md#public-release-gates).
+
 ## Resumable release preparation
 
 The [release manager](desktop-release.ts) prepares **private, manual-install
@@ -98,10 +118,10 @@ repository or install a worker. Only explicit exchange commands contact it.
    Run `npm run release:resume` to recheck both candidates.
 
 Use **one originating session per version** and one operator at a time.
-Before creating a draft, `queue` saves `queue-attempt.json` with the
-repository and request digest.
-It saves the ID of a new or existing draft in `queue-draft.json`. Keep both
-records in that session. A second checkout cannot see a local attempt.
+Keep `queue-attempt.json` (repository and request digest) and `queue-draft.json`
+(the same identity plus the draft ID) **on each host**. Only `queue` can
+create a draft. `send` can only adopt an existing matching draft. Neither
+host can see the other’s local records.
 
 After creation or upload the manager verifies the draft by ID and in the
 queue, retrying only missing reads for up to five attempts. If confirmation fails,
@@ -110,7 +130,9 @@ write.** Repeat `npm run release:resume -- queue` in the same session:
 it will not create another draft. If the response was lost it needs one
 exact matching listing to recover the ID. If no draft appears, even after
 an interruption before sending, use the private file handoff below rather
-than deleting the records or starting another queue request.
+than deleting the records or starting another queue request. For an
+uncertain upload, inspect the pinned draft before resuming `send` from
+the original Linux session. Do not retry against a replacement draft.
 
 Never publish the draft or replace a conflicting, partial or duplicate
 upload automatically. Retire completed drafts manually after preserving
@@ -261,7 +283,8 @@ synthetic archive checks, **not** release qualification.
 The examples use offline signing by default. For owner-approved signing on
 an online Mac, see [1Password setup, backup and recovery](MACOS-RELEASE-KEYS.md).
 Only signing commands accept the opt-in flag; builds and verifiers never
-need vault access.
+need vault access. Both signing methods, verification and Pages staging
+reject history containing the reserved trial versions `0.251.1`–`0.251.3`.
 
 ### Prepare and qualify
 
@@ -354,9 +377,9 @@ discovery feed can authorize a Homebrew installation.
 **Local preparation only.** [Enrollment](../../docs/desktop-update-research.md#homebrew-enrollment)
 is separate from v1 discovery and never authorizes an upgrade. For a future
 Apple Silicon release newer than 0.3.14, verify a second, independent Ed25519
-SPKI DER public key out of band. Set `IRODORI_HOMEBREW_PUBLIC_KEY` to its absolute
-path alongside `IRODORI_DESKTOP_UPDATE_CONFIG` **only at build time**. No pin
-means no registration command. Reusing any discovery pin is refused.
+SPKI DER public key out of band. Use it only with the [complete shared
+candidate inputs](MACOS-BREW-DISTRIBUTION.md#prepare-one-shared-candidate).
+An enrollment-only build or reuse of a discovery pin is refused.
 
 After qualifying the actual ZIP, independently review the SHA-256 and the
 40-hex `CDHash` printed by `codesign --display --verbose=3 --arch arm64` on
@@ -396,9 +419,10 @@ The [offline signer](mac-brew-upgrade.ts) verifies discovery, both identities,
 the target recipe and local archive. It writes a new 64-byte Ed25519 signature
 over the [reconstructed transition](../../src/main/desktop-updates/homebrew/proof.ts),
 not a command or a new feed. Any discovery refresh changes the digest; review
-and re-sign each approved pair. A missing or mismatched signature leaves
-discovery manual. This does not provision a supervisor, run Homebrew, authorize
-a restart or publish anything.
+and re-sign each approved pair. The publisher includes these signatures in
+the signed refresh. A detached signature alone cannot authorize an upgrade.
+If verification fails, a managed editor offers neither installation nor a
+manual ZIP. Check again after correcting the evidence.
 
 ### Private Homebrew supervisor
 
@@ -414,9 +438,10 @@ native `irodori-brew` executable, `owner.lock`, a curl config disabling
 all protocols and a `pins.json` review output. It does not install, enroll,
 launch or trust anything. Verify all three code hashes independently. Both
 private editors must use the same reviewed pins: pass the absolute path of
-`pins.json` as `IRODORI_PRIVATE_BREW_SUPERVISOR` **at build time only**, in
-addition to both registration inputs. This also embeds `homebrew-admission.json`
-under `out/main` for the signed replacement check. The public Mac wrapper
+`pins.json` as `IRODORI_PRIVATE_BREW_SUPERVISOR` **at build time only**,
+with both registration inputs and `IRODORI_PRIVATE_BREW_SHARED=1`. The
+build embeds `homebrew-admission.json` including discovery policy under
+`out/main` for the signed replacement check. The public Mac wrapper
 rejects such a build. Never distribute it or use end-user profiles for tests.
 
 The private entry requires the exact managed paths, a separately provisioned
@@ -438,7 +463,7 @@ review; see [recovery](../../docs/desktop-update-research.md#private-homebrew-su
 The [public release gate](https://github.com/VaclavKlima/Irodori/issues/224)
 remains closed. This staging recipe is not authorization for an attended run.
 
-For the [isolated packaged editor trial](MACOS-BREW-TRIAL.md), use the
+For the [isolated packaged editor trial](rehearsal/README.md), use the
 separate builder. Do not mix its trial-only companion, paths, local inputs or
 synthetic versions with this procedure or the release inventory below.
 

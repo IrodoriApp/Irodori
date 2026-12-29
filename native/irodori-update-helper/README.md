@@ -41,7 +41,7 @@ files](src/control.rs) with the selector. It does not link the simulated OS,
 fixture commands, fault injection or rehearsal entry. The separate
 `brew-rehearsal` example substitutes a temporary root and test dispatch.
 
-The [private packaged trial](../../scripts/release/MACOS-BREW-TRIAL.md)
+The [private packaged trial](../../scripts/release/rehearsal/README.md)
 builds `--features mac-trial --bin irodori-brew` instead. It uses the same
 real dispatch and admission, but pins the `IrodoriTrial` subtree of the
 account home, its local prefix and the `.BrewTrial` bundle identifier.
@@ -57,6 +57,10 @@ No runtime relocation switch or simulated dispatch is available in that binary.
   operator-initiated reconciliation, not a second installer. Neither
   accepts a path, command, package URL or verification key. Unknown state
   fails closed. Never use a fixture binary against an installation.
+- The native lease covers the entire cleanup. `transaction.completed`
+  survives until the exact profile lock removal is durable. `admit`,
+  `cleanup` and `recover` can finish this step without replaying a switch.
+  A lock without its journal or terminal proof is never cleared automatically.
 
 See the [protocol and recovery limits](../../docs/desktop-update-research.md#private-homebrew-supervisor)
 and [focused tests](../../docs/testing.md#homebrew-supervisor).

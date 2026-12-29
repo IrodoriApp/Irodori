@@ -14,8 +14,23 @@ include offline notes but not online checks or enrollment. All require
 manual upgrades. No live feed, production key, public cask or in-app
 installation is enabled by this work.
 
+For current instructions, see the [release workflows](../scripts/release/README.md#choose-a-workflow)
+and [verification targets](testing.md#desktop-updates). For prior experiments,
+see [evidence and limits](#evidence-and-limits). The [public Mac release
+requirements](../scripts/release/MACOS-BREW-DISTRIBUTION.md#public-release-gates)
+remain open.
+
 ## What is maintained
 
+- **Build modes** are checked by the [same policy](../scripts/release/desktop-update-build.ts)
+  during compilation and packaging. Manual builds optionally check signed
+  discovery. The offline Setup bridge verifies local files only. The shared
+  candidate requires discovery, enrollment and supervisor pins. The private
+  trial requires trial pins, an isolated identity and a reserved version.
+- **Main-process modules** live under [desktop-updates](../src/main/desktop-updates/).
+  `app.ts` connects Electron to the coordinator. `discovery/` owns signed
+  release data and compatibility; `homebrew/` owns managed installation
+  and the detached worker; `setup/` verifies the first-install download.
 - **Release tooling** derives cumulative highlights and migration warnings
   from the [changelog](../CHANGELOG.md). Only numbered releases enter
   offline notes and the [signed v1 inventory](../scripts/release/README.md#signed-desktop-metadata-v1).
@@ -105,14 +120,19 @@ copy and two signed identities needs a [separately approved transition](../scrip
 for the exact discovery revision and starting version.
 
 - [The editor](../src/main/desktop-updates/homebrew/installer.ts) checks metadata
-  without transferring an app or changing the tap. Registered shared candidates
+  without transferring an app or changing the tap. Both managed modes
   [authenticate a second response](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
   and advance only the local recipe after a consented, verified download.
+  Failed verification offers a retry, not a ZIP that managed startup would reject.
   An explicit action stages one ZIP under the profile’s
   private `homebrew-cache/downloads`. The size, SHA-256, file identity, cask
   shortcut and quarantine must agree after offline `brew fetch`. A fresh check
-  can recover a verified download, never restart consent. Unknown files or a
-  pending installation lock prevent cleanup. The same-volume 6 GiB reserve is
+  can recover a verified download, never restart consent. Before transfer,
+  `pending.json` records the private temporary filename and file and directory
+  identities. After interruption a fresh check can reclaim just that partial
+  file or its matching published link. A new download still requires consent.
+  Unknown files, legacy unrecorded transfers or a pending installation lock
+  prevent cleanup. The same-volume 6 GiB reserve is
   a qualification floor, not a measured production space bound.
 - [The installation owner](../src/main/desktop-updates/homebrew/owner.ts) locks the
   attempt and subscribes to process exit before saves. It needs both the
@@ -157,8 +177,12 @@ service is installed.
    HDR and system HEIC capability checks on the Mac. Until
    then, keep both copies and do not advance registration or What’s New.
 4. Persist `Healthy` before committing the new local binding. Retire only
-   the recorded ZIP, shortcut, pending record and inactive trees. A later
-   normal start can retry **terminal cleanup only**. Never restore an old
+   the recorded ZIP, shortcut, pending record and inactive trees. The native
+   owner renames the terminal journal to `transaction.completed` under its
+   lease, removes the matching installation lock and flushes the profile
+   directory before removing that proof. A later normal start can retry
+   **terminal cleanup only**, including either side of the lock removal.
+   A bare or replaced lock requires review. Never restore an old
    executable after a grant, even if the new editor exits immediately.
 
 **Recovery is conservative.** A verified refusal or observed candidate exit
@@ -207,7 +231,14 @@ not claims about the released app.
    retry interrupted cleanup without touching running, unrelated or user
    files. Migration backups are not disposable installer files.
 
+---
+
 ## Evidence and limits
+
+These are historical results, not current installation instructions. See the
+[private rehearsal runbook](../scripts/release/rehearsal/README.md) for the
+isolated test account and [distribution evidence](../scripts/release/MACOS-BREW-DISTRIBUTION.md#local-evidence--december-26-2026)
+for the separate packaging and signing trials.
 
 December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
 
@@ -249,14 +280,14 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   unquarantined** non-GUI process completed the health exchange. This is not
   evidence of Gatekeeper acceptance or a successful packaged editor restart.
 - [Integrated trial preparation #251](https://github.com/VaclavKlima/Irodori/issues/251)
-  brings the three private changes onto `563d69d`. The [trial kit](../scripts/release/MACOS-BREW-TRIAL.md)
+  brings the three private changes onto `563d69d`. The [trial kit](../scripts/release/rehearsal/README.md)
   uses the actual editor and native supervisor with a separate bundle ID,
   isolated paths, three synthetic versions of the same HEIC-enabled tree
   and two signed **local** transfers. No signing key is retained. The
-  ordinary Mac wrapper rejects these packages. The [disk rehearsal](../scripts/release/MACOS-BREW-TRIAL.md#disk-rehearsal--december-20-2026)
+  ordinary Mac wrapper rejects these packages. The [disk rehearsal](../scripts/release/rehearsal/README.md#disk-rehearsal--december-20-2026)
   installed the first editor and completed both real Homebrew upgrades
   with verified receipts and quarantine. It did not launch an editor.
-- [Attended supervisor trial](../scripts/release/MACOS-BREW-TRIAL.md#attended-trial--december-26-2026):
+- [Attended supervisor trial](../scripts/release/rehearsal/README.md#attended-trial--december-26-2026):
   after initial Gatekeeper approval, both packaged **local** updates
   (0.251.1 → 0.251.2 → 0.251.3) reopened without another macOS security
   prompt. The operator confirmed What’s New opened automatically both times.
@@ -282,7 +313,7 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   exercised first install and a local cask upgrade with two full-size ZIPs.
   A separate registered fixture exercised signed discovery through automatic
   tap publication. This rehearsal did not exercise the native confirmation.
-- [Attended native Setup and automatic refresh #259](../scripts/release/MACOS-BREW-TRIAL.md#attended-native-setup-and-automatic-refresh--december-26-2026)
+- [Attended native Setup and automatic refresh #259](../scripts/release/rehearsal/README.md#attended-native-setup-and-automatic-refresh--december-26-2026)
   verified Cancel, Install and separate registration in a Standard account.
   After initial Gatekeeper approval, both **local** updates refreshed the cask
   and reopened the editor without manual intervention or another prompt.

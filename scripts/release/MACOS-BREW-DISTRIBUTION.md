@@ -5,7 +5,22 @@ and [setup and refresh #258](https://github.com/VaclavKlima/Irodori/issues/258)
 do not enable distribution. The existing [manual ZIP](../../docs/install.md#macos-download)
 and Linux download are unchanged. Mac releases through 0.3.14 cannot enroll.
 Do not rebuild a public tag for deployment, publish these candidates, or add
-a live tap. The [offline trial](MACOS-BREW-TRIAL.md) is a different channel.
+a live tap. The [offline trial](rehearsal/README.md) is a different channel.
+
+## Operator sequence
+
+1. Review the [public rollout requirements](#public-release-gates) and
+   [trust and recovery procedure](#trust-and-keys) first.
+2. To bootstrap a manual installation, [authenticate the manual bridge](#authenticate-the-first-manual-download).
+   The bridge is offline and cannot register a Homebrew copy.
+3. For managed builds, [prepare the shared ZIP](#prepare-one-shared-candidate)
+   and [review, sign and stage](#sign-and-stage) the matching files.
+4. For a first installation, [review the destination](#first-install-review)
+   and [authenticate Setup](#authenticate-setup-before-opening). For an
+   already registered installation, use [authenticated refresh](#authenticated-tap-refresh).
+
+[Historical rehearsal results](#local-evidence--december-26-2026) are not
+instructions or approval to launch, install or publish.
 
 The [publisher](mac-brew-distribution.ts) stages three separate trees. The
 first two are previews of the intended GitHub repositories, **not** a single
@@ -503,7 +518,7 @@ channel for delivering the verifier or publisher identity.
 ### Recipient workflow for an approved private trial
 
 This section describes the **shared** candidate. For a separate Standard
-account without its own `/opt/homebrew`, use only the [offline Setup trial](MACOS-BREW-TRIAL.md).
+account without its own `/opt/homebrew`, use only the [offline Setup trial](rehearsal/README.md).
 Do not grant access to another user's Homebrew installation.
 
 1. Use only a designated Apple Silicon test account with local APFS, the
@@ -546,7 +561,9 @@ for an archive. The bounded JSON is only a container: the [verifier](../../src/m
 checks the independent signed review, target identity, exact discovery
 digest and lifetime, supervisor and runtime pins, file hashes and detached
 authorization from the installed identity. No stale recipe fallback for a
-failed refresh. A valid discovery alone can still show manual instructions.
+failed refresh. A managed installation reports a verification failure and
+allows another check, never a manual download into an incompatible profile.
+Ordinary manual installations still use the v1 ZIP instructions.
 
 Only after a user action and ZIP verification does the editor recheck
 registration, saved revision and tap identity, acquire the installation
@@ -581,7 +598,12 @@ still requires the following before a public rollout:
    migration, interruption, recovery and bounded cleanup. No silent install
    on quit. No release, live service or launch is authorized by staging.
 
+---
+
 ## Local evidence — December 26, 2026
+
+Historical results only. Return to the [operator sequence](#operator-sequence)
+for current commands. These results predate the final cleanup and retry fixes.
 
 Apple M4 Pro, macOS 27.2.1 (26B131), Gatekeeper enabled. Local integration
 `95b5d1b` combines `57899c2` (0.3.14) and `5be5c2a` (updater and trial).
