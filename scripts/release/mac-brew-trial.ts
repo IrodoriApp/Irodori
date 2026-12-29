@@ -119,13 +119,15 @@ async function prepare(work: string, home: string) {
   runtime(inputs)
   const inventory = join(home, 'mac-brew-inventory.py')
   copyFileSync(`${tools}/mac-brew-inventory.py`, inventory)
-  // Compile the actual publisher and Setup packager for the isolated identity.
+  // Compile all four release entry points for the isolated identity.
   // The unbundled release tools must continue to reject all trial versions.
   const publisher = join(work, 'mac-brew-distribution.mjs')
   const packager = join(work, 'mac-brew-setup-package.mjs')
   copyFileSync(`${tools}/mac-brew-inventory.py`, join(work, 'mac-brew-inventory.py'))
   await build({
-    entryPoints: [`${tools}/mac-brew-distribution.ts`, `${tools}/mac-brew-setup-package.ts`],
+    entryPoints: ['distribution', 'setup-package', 'enrollment', 'upgrade'].map(
+      (name) => `${tools}/mac-brew-${name}.ts`,
+    ),
     outdir: work,
     outExtension: { '.js': '.mjs' },
     define: { __IRODORI_BREW_TRIAL__: 'true' },
@@ -249,7 +251,7 @@ async function prepare(work: string, home: string) {
     const tap = join(inputs, version)
     run(
       process.execPath,
-      [`${tools}/mac-brew-enrollment.ts`, config, pin, version, sha256, cdhash, tap],
+      [join(work, 'mac-brew-enrollment.mjs'), config, pin, version, sha256, cdhash, tap],
       pem(enrollment.privateKey),
     )
     const issuedAt = Date.now()
@@ -274,7 +276,7 @@ async function prepare(work: string, home: string) {
       run(
         process.execPath,
         [
-          `${tools}/mac-brew-upgrade.ts`,
+          join(work, 'mac-brew-upgrade.mjs'),
           config,
           pin,
           path,
@@ -347,7 +349,14 @@ async function prepare(work: string, home: string) {
   })
   const node = join(home, 'Irodori Setup.app/Contents/Resources/node')
   console.log(run(node, [join(home, 'operator.mjs'), 'check']))
-  for (const file of [publisher, packager, join(work, 'mac-brew-inventory.py')]) rmSync(file)
+  for (const file of [
+    publisher,
+    packager,
+    join(work, 'mac-brew-enrollment.mjs'),
+    join(work, 'mac-brew-upgrade.mjs'),
+    join(work, 'mac-brew-inventory.py'),
+  ])
+    rmSync(file)
   for (const dir of [supervisor, trust]) rmSync(dir, { recursive: true })
 }
 

@@ -25,7 +25,6 @@ import {
   privateDirectory,
   readBrewFile,
 } from '../../src/main/desktop-update-brew-files.ts'
-import { trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
 import { hashFile } from '../../src/main/export/files.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
 import { desktopHistory } from './desktop-highlights.ts'
@@ -90,7 +89,6 @@ function prepare(commit: string, selection: string) {
   )
   const changelog = source('CHANGELOG.md')
   const history = desktopHistory(changelog, version)
-  assert(!history.some((entry) => trialVersions.includes(entry.version)), 'Private trial version.')
   const tag = `refs/tags/v${version}`
   if (git('tag', '--list', `v${version}`).trim())
     assert(git('rev-parse', `${tag}^{commit}`).trim() === commit, 'Existing tag points elsewhere.')

@@ -24,7 +24,7 @@ if (!output || args.length !== 8)
   throw new Error(
     'Usage: node scripts/release/mac-brew-upgrade.ts DESKTOP.json PUBLIC.der FEED TAP ARCHIVES FROM TO NEW_FILE < PRIVATE.pem',
   )
-if (attended && (!eligibleBrewVersion(installed) || !eligibleBrewVersion(target)))
+if (!eligibleBrewVersion(installed) || !eligibleBrewVersion(target))
   throw Error('Not a managed upgrade.')
 const discovery = JSON.parse(await readFile(config, 'utf8'))
 const { keys, minimumRevision } = desktopUpdateSource(discovery)

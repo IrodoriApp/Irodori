@@ -27,6 +27,11 @@ function plain(markdown: string) {
     .trim()
 }
 
+export function requireReleaseHistory(history: DesktopRelease[]) {
+  if (history.some(({ version }) => trialVersions.includes(version)))
+    throw Error('Trial versions cannot enter the release history.')
+}
+
 export function desktopHistory(changelog: string, through: string): DesktopRelease[] {
   const history: DesktopRelease[] = []
   for (const section of changelog.split(/^## /m).slice(1)) {
@@ -53,6 +58,7 @@ export function desktopHistory(changelog: string, through: string): DesktopRelea
       throw new Error(`Missing desktop changelog entry for ${version}.`)
   }
   validateDesktopHistory(history)
+  requireReleaseHistory(history)
   return history
 }
 

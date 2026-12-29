@@ -12,13 +12,12 @@ import {
   type DesktopFeed,
   type QualifiedArchive,
 } from '../../src/main/desktop-releases.ts'
-import { trialVersions } from '../../src/main/desktop-update-brew-layout.ts'
 import {
   desktopUpdateSource,
   type DesktopUpdateConfig,
 } from '../../src/main/desktop-update-source.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
-import { desktopHistory } from './desktop-highlights.ts'
+import { desktopHistory, requireReleaseHistory } from './desktop-highlights.ts'
 import { stagePages } from './desktop-pages.ts'
 import { releaseSignature, signingArguments } from './release-signature.ts'
 
@@ -102,8 +101,6 @@ if (action === 'config') {
 } else if (action === 'sign') {
   const { keys } = desktopUpdateSource(await publicConfig(1, [keyPath]))
   const feed = await prepareFeed(input)
-  if (attended && feed.history.some((entry) => trialVersions.includes(entry.version)))
-    throw Error('Trial versions cannot enter the signed release history.')
   const payload = Buffer.from(JSON.stringify(feed))
   const summary = feed.builds.map(
     (b) =>
@@ -128,6 +125,7 @@ if (action === 'config') {
   const { keys, minimumRevision } = desktopUpdateSource(config)
   const bytes = await readFile(input)
   const feed = verifyDesktopFeed(bytes, keys, minimumRevision)
+  requireReleaseHistory(feed.history)
   for (const build of feed.builds)
     await verifyDesktopArchive(join(destination, basename(build.url)), build)
   if (action === 'stage-pages') {

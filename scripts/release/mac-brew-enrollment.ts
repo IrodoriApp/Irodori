@@ -23,7 +23,7 @@ const discovery = JSON.parse(readFileSync(config, 'utf8'))
 desktopUpdateSource(discovery)
 const key = readFileSync(pin, 'base64')
 const publicKey = enrollmentKey(key, discovery)
-if (attended && !eligibleBrewVersion(version)) throw Error('Not a managed release version.')
+if (!eligibleBrewVersion(version)) throw Error('Not a managed release version.')
 const { cask, payload } = brewIdentity(version, sha256, cdhash)
 const signature = await releaseSignature(
   attended,
