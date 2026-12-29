@@ -7,10 +7,10 @@ import { installLauncher } from './desktop-launcher.mjs'
 import { stageRawSources } from './desktop-raw-sources.mjs'
 import { hostRuntimeFile, stageRuntimeNotices } from './desktop-runtime.mjs'
 import { highlightsFile } from '../src/main/desktop-releases.ts'
-import { trialId, trialVersions } from '../src/main/desktop-update-brew-layout.ts'
-import { readSetupTrust } from '../src/main/desktop-update-setup-proof.ts'
+import { trialId } from '../src/main/desktop-update-brew-layout.ts'
 import { DESKTOP_ID } from '../src/shared/desktop-identity.ts'
 import { stageDesktopHighlights } from './release/desktop-highlights.ts'
+import { desktopUpdateBuild } from './release/desktop-update-build.ts'
 
 const root = resolve('.'),
   require = createRequire(import.meta.url)
@@ -48,17 +48,23 @@ const admission = await lstat(marker).catch((error) => {
   if (error.code !== 'ENOENT') throw error
 })
 if (admission && !admission.isFile()) throw Error('Invalid supervisor admission marker.')
-const protocol = admission && JSON.parse(await readFile(marker, 'utf8'))
-const trial = protocol?.trial === true
-const bridge = process.env.IRODORI_PRIVATE_SETUP_BRIDGE
+const { admission: expected, setupTrust: trust } = await desktopUpdateBuild(process.env)
+if (admission || expected) {
+  if (
+    !macCandidate ||
+    !admission ||
+    !expected ||
+    (await readFile(marker, 'utf8')) !== JSON.stringify(expected)
+  )
+    throw Error('Rebuild the private Mac candidate with the reviewed admission and discovery pins.')
+}
 const bridgeMarker = 'out/main/setup-bridge.json'
 const setup = await lstat(bridgeMarker).catch((error) => {
   if (error.code !== 'ENOENT') throw error
 })
-if (bridge || setup) {
-  if (!macCandidate || !bridge || !setup?.isFile() || admission || trialVersion !== undefined)
+if (trust || setup) {
+  if (!macCandidate || !trust || !setup?.isFile() || admission)
     throw Error('A Setup bridge is a separate private Mac candidate only.')
-  const trust = await readSetupTrust(resolve(bridge))
   const main = await readFile('out/main/index.js', 'utf8')
   if (
     (await readFile(bridgeMarker, 'utf8')) !== JSON.stringify(trust) ||
@@ -68,13 +74,6 @@ if (bridge || setup) {
   )
     throw Error('Rebuild with the reviewed Setup bridge keys.')
 }
-if (protocol?.discovery && !macCandidate)
-  throw Error('A managed ZIP is a private Mac candidate only.')
-if (trial && !protocol.discovery) throw Error('Missing private trial discovery policy.')
-if (trial ? !macCandidate || !trialVersions.includes(trialVersion) : trialVersion !== undefined)
-  throw Error(
-    'A private trial requires the matching trial build and a new Mac candidate directory.',
-  )
 const stageRoot = join(root, 'artifacts/packaging')
 await mkdir(stageRoot, { recursive: true })
 let output = join(root, 'dist')

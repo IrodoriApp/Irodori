@@ -1,11 +1,20 @@
 import { expect } from '@playwright/test'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { once } from 'node:events'
 import { chmodSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BrewEnrollment } from '../src/main/desktop-update-brew'
-import { brewIdentity } from '../src/main/desktop-update-brew-proof'
+import { brewFeed } from '../src/main/desktop-update-brew-feed'
+import {
+  brewIdentity,
+  brewUpgradePayload,
+  type SupervisorPins,
+} from '../src/main/desktop-update-brew-proof'
+import { brewRuntimePins } from '../src/main/desktop-update-brew-runtime-pins'
+import type { DesktopBuild } from '../src/main/desktop-releases'
+import type { Discovery } from '../src/main/desktop-update-install'
+import { config } from './desktop-updates.helpers'
 
 export const version = '1.2.3'
 export const archive = 'ab'.repeat(32)
@@ -14,6 +23,50 @@ export const der = publicKey.export({ type: 'spki', format: 'der' })
 export const key = der.toString('base64')
 export const seal = (bytes: Buffer) => Buffer.concat([sign(null, bytes, privateKey), bytes])
 export const dir = (path: string) => mkdirSync(path, { mode: 0o700, recursive: true })
+
+export const fixturePins = {
+  node: 'ab'.repeat(32),
+  'owner.mjs': 'cd'.repeat(32),
+  'irodori-brew': 'ef'.repeat(32),
+}
+
+export function signedRefresh(
+  f: BrewFixture,
+  discovery: Discovery,
+  build: DesktopBuild,
+  to: ReturnType<typeof brewIdentity>,
+  hashes: SupervisorPins = fixturePins,
+) {
+  const { version: next, url, sha256, size } = build
+  const data = brewUpgradePayload(discovery, build, f.source, to, Date.now())
+  const files = new Map([
+    [`Identities/${next}.signed`, seal(to.payload)],
+    ['Casks/irodori.rb', Buffer.from(to.cask)],
+    [`Upgrades/${version}-${next}.sig`, sign(null, data, privateKey)],
+  ])
+  const { revision, issuedAt, expiresAt, digest } = discovery
+  const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+  const proof = seal(
+    Buffer.from(
+      JSON.stringify({
+        schema: 'irodori-brew-first-install-v1',
+        tap: 'vaclavklima/irodori',
+        version: next,
+        discovery: { revision, issuedAt, expiresAt, digest },
+        config,
+        url,
+        sha256,
+        size,
+        cdhash: to.cdhash,
+        inventory: `9:${sha256}`,
+        supervisor: { key, hashes },
+        runtime: brewRuntimePins,
+        files: Object.fromEntries([...files].map(([name, data]) => [name, sha(data)])),
+      }),
+    ),
+  )
+  return brewFeed(proof, next, files)
+}
 
 // Use a disposable, ad-hoc signed non-GUI process. No Homebrew command,
 // installed editor, LaunchServices, profile, or connection to a feed is needed.
@@ -91,7 +144,7 @@ function setup(root: string) {
   function publish(v: string, hash = cdhash, digest = archive) {
     const identity = brewIdentity(v, digest, hash)
     writeFileSync(recipe, identity.cask)
-    writeFileSync(join(identities, `${v}.signed`), seal(identity.payload))
+    writeFileSync(join(identities, `${v}.signed`), seal(identity.payload), { mode: 0o600 })
     return identity
   }
   const source = publish(version)

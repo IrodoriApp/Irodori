@@ -2,66 +2,27 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, type UserConfig } from 'electron-vite'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { cp, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { checkSupervisorPins, enrollmentKey } from './src/main/desktop-update-brew-proof'
-import { readSetupTrust } from './src/main/desktop-update-setup-proof'
-import { desktopUpdateSource } from './src/main/desktop-update-source'
+import { desktopUpdateBuild } from './scripts/release/desktop-update-build'
 import { nativeEncoderPath } from './src/main/export/encoder'
 import { nativeCpuExecutable } from './src/main/native-cpu-executable'
 import { prepareNativeRawExecutable } from './src/main/native-raw-executable'
 
 export default defineConfig(async ({ command }): Promise<UserConfig> => {
   const nonce = command === 'serve' ? randomBytes(18).toString('base64') : undefined
-  // Release engineering supplies only a reviewed public configuration at build time.
-  const input = command === 'build' && process.env.IRODORI_DESKTOP_UPDATE_CONFIG
-  const updateConfig = input ? JSON.parse(readFileSync(input, 'utf8')) : null
-  if (input) desktopUpdateSource(updateConfig)
-  const brewInput = command === 'build' && process.env.IRODORI_HOMEBREW_PUBLIC_KEY
-  const brewKey = brewInput ? readFileSync(brewInput, 'base64') : null
-  if (brewKey !== null) {
-    if (process.platform !== 'darwin' || process.arch !== 'arm64')
-      throw new Error('Homebrew enrollment requires an Apple Silicon build.')
-    enrollmentKey(brewKey, updateConfig)
-  }
-  // An enrollment pin alone must never activate the private supervisor.
-  const supervisor = command === 'build' && process.env.IRODORI_PRIVATE_BREW_SUPERVISOR
-  const pins = supervisor ? JSON.parse(readFileSync(supervisor, 'utf8')) : null
-  const trial = pins?.trial === true
-  if (supervisor) {
-    if (!brewKey || pins?.key !== brewKey || Object.keys(pins).length !== (trial ? 3 : 2))
-      throw new Error('Expected the independently reviewed private supervisor pins.')
-    checkSupervisorPins(pins.hashes)
-  }
-  const shared = command === 'build' && process.env.IRODORI_PRIVATE_BREW_SHARED
-  if (shared && (shared !== '1' || !pins || trial))
-    throw new Error('A shared ZIP candidate requires the non-trial supervisor.')
-  // This transitional editor verifies local downloads only. Loading its
-  // discovery pin must not start online checks or enable enrollment.
-  const bridge = command === 'build' && process.env.IRODORI_PRIVATE_SETUP_BRIDGE
-  if (
-    bridge &&
-    (process.platform !== 'darwin' ||
-      process.arch !== 'arm64' ||
-      input ||
-      brewInput ||
-      supervisor ||
-      shared ||
-      process.env.IRODORI_PRIVATE_BREW_TRIAL_VERSION)
+  const { setupTrust, config, admission } = await desktopUpdateBuild(
+    command === 'build' ? process.env : {},
   )
-    throw new Error('The offline Setup bridge requires a separate manual Apple Silicon build.')
-  const setupTrust = bridge ? await readSetupTrust(resolve(bridge)) : null
 
   return {
     main: {
       define: {
         __IRODORI_PRIVATE_SETUP_BRIDGE__: JSON.stringify(setupTrust),
-        __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(updateConfig),
-        __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(brewKey),
-        __IRODORI_PRIVATE_BREW_SUPERVISOR__: JSON.stringify(pins?.hashes ?? null),
-        __IRODORI_PRIVATE_BREW_SHARED__: JSON.stringify(!!shared),
-        __IRODORI_BREW_TRIAL__: JSON.stringify(trial),
+        __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(config),
+        __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(admission?.key ?? null),
+        __IRODORI_PRIVATE_BREW_SUPERVISOR__: JSON.stringify(admission?.hashes ?? null),
+        __IRODORI_BREW_TRIAL__: JSON.stringify(admission?.trial === true),
       },
       plugins: [
         {
@@ -73,16 +34,10 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
               })
             // Covered by the app's resource seal. A signed manual ZIP
             // without the matching pre-data admission gate cannot relaunch.
-            if (pins)
-              await writeFile(
-                'out/main/homebrew-admission.json',
-                JSON.stringify({
-                  protocol: 1,
-                  ...pins,
-                  ...((shared || trial) && { discovery: updateConfig }),
-                }),
-                { flag: 'wx' },
-              )
+            if (admission)
+              await writeFile('out/main/homebrew-admission.json', JSON.stringify(admission), {
+                flag: 'wx',
+              })
             const codecBundle = resolve('vendor/ultrahdr')
             const encoder = await nativeEncoderPath(codecBundle)
             if (process.platform === 'linux' && process.arch === 'x64') {

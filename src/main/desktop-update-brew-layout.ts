@@ -6,13 +6,7 @@ import { DESKTOP_ID } from '../shared/desktop-identity.ts'
 // Defined only at build time. Never select a different installation
 // from a launch argument, a runtime environment variable or a profile file.
 declare const __IRODORI_BREW_TRIAL__: boolean
-declare const __IRODORI_PRIVATE_BREW_SHARED__: boolean
 export const brewTrial = typeof __IRODORI_BREW_TRIAL__ !== 'undefined' && __IRODORI_BREW_TRIAL__
-export const sharedBrewCandidate =
-  typeof __IRODORI_PRIVATE_BREW_SHARED__ !== 'undefined' && __IRODORI_PRIVATE_BREW_SHARED__
-// The isolated trial exercises the same authenticated refresh as the shared
-// candidate, but it never permits the shared candidate's manual launch path.
-export const brewRefresh = sharedBrewCandidate || brewTrial
 export const trialId = `${DESKTOP_ID}.BrewTrial`
 export const trialBaseVersion = '0.3.14'
 export const trialVersions = ['0.251.1', '0.251.2', '0.251.3']

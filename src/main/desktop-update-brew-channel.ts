@@ -25,6 +25,7 @@ export async function verifyAdmissionProtocol(root: string, bundle: string, key:
     admission.protocol !== 1 ||
     admission.key !== key ||
     !admission.hashes ||
+    !admission.discovery ||
     admission.trial !== (brewTrial ? true : undefined)
   )
     throw Error('The installed editor does not support this supervisor.')

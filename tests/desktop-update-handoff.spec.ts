@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { createHash, randomUUID, sign, verify } from 'node:crypto'
+import { createHash, randomUUID, verify } from 'node:crypto'
 import { once } from 'node:events'
 import {
   existsSync,
@@ -19,8 +19,6 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { brewIdentity, brewUpgradePayload } from '../src/main/desktop-update-brew-proof'
-import { brewFeed } from '../src/main/desktop-update-brew-feed'
-import { brewRuntimePins } from '../src/main/desktop-update-brew-runtime-pins'
 import { brewFeedName, desktopFeedEndpoint } from '../src/main/desktop-update-source'
 import {
   BrewInstaller,
@@ -41,11 +39,12 @@ import type { UpdateAction, UpdateView } from '../src/shared/desktop-updates'
 import {
   der,
   dir,
-  key,
+  fixturePins,
   privateKey,
   publicKey,
   seal,
   signedBundle,
+  signedRefresh,
   version,
   withBrewCopy,
   type BrewFixture,
@@ -81,38 +80,7 @@ function listing() {
 
 function refreshFixture(f: BrewFixture, discovery: ReturnType<typeof listing>['discovery']) {
   const to = brewIdentity(next, target.sha256, 'ef'.repeat(20))
-  const data = brewUpgradePayload(discovery, target, f.source, to, Date.now())
-  const hashes = {
-    node: 'ab'.repeat(32),
-    'owner.mjs': 'cd'.repeat(32),
-    'irodori-brew': 'ef'.repeat(32),
-  }
-  const files = new Map([
-    [`Identities/${next}.signed`, seal(to.payload)],
-    ['Casks/irodori.rb', Buffer.from(to.cask)],
-    [`Upgrades/${version}-${next}.sig`, sign(null, data, privateKey)],
-  ])
-  const { revision, issuedAt, expiresAt, digest } = discovery
-  const proof = seal(
-    Buffer.from(
-      JSON.stringify({
-        schema: 'irodori-brew-first-install-v1',
-        tap: 'vaclavklima/irodori',
-        version: next,
-        discovery: { revision, issuedAt, expiresAt, digest },
-        config,
-        url: target.url,
-        sha256: target.sha256,
-        size: target.size,
-        cdhash: to.cdhash,
-        inventory: `9:${sha(zip)}`,
-        supervisor: { key, hashes },
-        runtime: brewRuntimePins,
-        files: Object.fromEntries([...files].map(([name, data]) => [name, sha(data)])),
-      }),
-    ),
-  )
-  return { to, hashes, wire: brewFeed(proof, next, files) }
+  return { to, hashes: fixturePins, wire: signedRefresh(f, discovery, target, to) }
 }
 
 test('the offline signer binds both identities, exact discovery bytes and the local ZIP', () => {
@@ -188,13 +156,13 @@ function prepare(f: BrewFixture) {
   const { bytes, discovery, value } = listing()
   const staged = join(root, 'new/Irodori.app')
   const to = f.publish(next, signedBundle(staged, next), target.sha256)
-  const proof = join(f.tap, 'Upgrades', `${version}-${next}.sig`)
+  const proof = join(f.tap, 'Upgrades', `${discovery.digest}.json`)
   dir(dirname(proof))
-  const approve = (offer = discovery) =>
-    writeFileSync(
-      proof,
-      sign(null, brewUpgradePayload(offer, target, f.source, to, Date.now()), privateKey),
-    )
+  let response = proof
+  const approve = (offer = discovery) => {
+    response = join(dirname(proof), `${offer.digest}.json`)
+    writeFileSync(response, signedRefresh(f, offer, target, to), { mode: 0o600 })
+  }
   approve()
   writeFileSync(
     join(root, 'release-highlights.json'),
@@ -276,7 +244,9 @@ function prepare(f: BrewFixture) {
     },
   }
   const owner = new OfflineBrewOwner(supervisor)
-  const installer = new BrewInstaller(f.registration, owner, async (url, init) => {
+  const installer = new BrewInstaller(f.registration, owner, fixturePins, async (url, init) => {
+    if (url === new URL(brewFeedName, desktopFeedEndpoint).href)
+      return new Response(readFileSync(response))
     expect(url).toBe(target.url)
     expect(init?.credentials).toBe('omit')
     events.push('transfer')
@@ -335,23 +305,17 @@ test.describe('registered Apple Silicon handoff', () => {
       const requests: string[] = []
       const metadata = new URL(brewFeedName, desktopFeedEndpoint).href
       let response = wire
-      const installer = new BrewInstaller(
-        f.registration,
-        t.owner,
-        async (url, options) => {
-          requests.push(String(url))
-          expect(options?.credentials).toBe('omit')
-          if (url === metadata) {
-            expect(options?.redirect).toBe('error')
-            return new Response(response)
-          }
-          expect(url).toBe(target.url)
-          expect(readFileSync(f.recipe, 'utf8')).toBe(f.source.cask)
-          return new Response(zip, { headers: { 'Content-Length': String(zip.length) } })
-        },
-        undefined,
-        hashes,
-      )
+      const installer = new BrewInstaller(f.registration, t.owner, hashes, async (url, options) => {
+        requests.push(String(url))
+        expect(options?.credentials).toBe('omit')
+        if (url === metadata) {
+          expect(options?.redirect).toBe('error')
+          return new Response(response)
+        }
+        expect(url).toBe(target.url)
+        expect(readFileSync(f.recipe, 'utf8')).toBe(f.source.cask)
+        return new Response(zip, { headers: { 'Content-Length': String(zip.length) } })
+      })
       const inspect = () => installer.inspect(target, t.discovery)
       await expect(inspect()).rejects.toThrow()
       expect(requests).toEqual([])
@@ -421,7 +385,7 @@ test.describe('registered Apple Silicon handoff', () => {
               headers: { 'content-length': String(zip.length) },
             })
           : new Response(wire)
-      const installer = new BrewInstaller(f.registration, t.owner, request, undefined, hashes)
+      const installer = new BrewInstaller(f.registration, t.owner, hashes, request)
       const offer = await installer.inspect(target, t.discovery)
       const cancel = new AbortController()
       const download = () => offer.download(cancel.signal, () => {})
@@ -450,9 +414,13 @@ test.describe('registered Apple Silicon handoff', () => {
     await fixture(async (f, t) => {
       await expect(t.inspect()).rejects.toThrow()
       await t.enroll()
+      const { upgrades } = JSON.parse(readFileSync(t.proof, 'utf8'))
+      const pair = `Upgrades/${version}-${next}.sig`
+      writeFileSync(join(f.tap, pair), Buffer.from(upgrades[pair], 'base64'))
       unlinkSync(t.proof)
+      await expect(f.registration.authorize(target, t.discovery)).rejects.toThrow()
       await expect(t.inspect()).rejects.toThrow()
-      writeFileSync(t.proof, Buffer.alloc(64))
+      writeFileSync(t.proof, Buffer.alloc(64), { mode: 0o600 })
       await expect(t.inspect()).rejects.toThrow()
       t.approve()
       await expect(

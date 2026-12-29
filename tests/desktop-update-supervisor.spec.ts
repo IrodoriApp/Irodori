@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { build as bundle } from 'esbuild'
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash, sign } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import {
   chmodSync,
@@ -29,13 +29,13 @@ import {
   type SupervisorPins,
 } from '../src/main/desktop-update-brew-channel'
 import { BrewInstaller } from '../src/main/desktop-update-brew-installer'
-import { brewUpgradePayload } from '../src/main/desktop-update-brew-proof'
+import { brewFeedName, desktopFeedEndpoint } from '../src/main/desktop-update-source'
 import { DesktopUpdateStore } from '../src/main/desktop-update-store'
 import {
   dir,
   key,
-  privateKey,
   signedBundle,
+  signedRefresh,
   version,
   withBrewCopy,
   type BrewFixture,
@@ -113,12 +113,9 @@ async function prepare(root: string, f: BrewFixture, scenario: Scenario) {
     issuedAt: Date.now() - 1_000,
     expiresAt: Date.now() + 600_000,
   }
-  const proof = join(f.tap, 'Upgrades', `${version}-${next}.sig`)
+  const proof = join(f.tap, 'Upgrades', `${discovery.digest}.json`)
   dir(dirname(proof))
-  writeFileSync(
-    proof,
-    sign(null, brewUpgradePayload(discovery, target, f.source, to, Date.now()), privateKey),
-  )
+  const refresh = signedRefresh(f, discovery, target, to, pins)
   const { digest, revision, expiresAt } = discovery
   await new DesktopUpdateStore(f.profile).save({
     lastLaunch: version,
@@ -129,11 +126,11 @@ async function prepare(root: string, f: BrewFixture, scenario: Scenario) {
     () => true,
   )
   const owner = new DetachedBrewOwner(kit, () => verifySupervisor(kit, pins))
-  const installer = new BrewInstaller(
-    f.registration,
-    owner,
-    async () => new Response(zip, { headers: { 'Content-Length': String(zip.length) } }),
-  )
+  const installer = new BrewInstaller(f.registration, owner, pins, async (url) => {
+    if (url === new URL(brewFeedName, desktopFeedEndpoint).href) return new Response(refresh)
+    expect(url).toBe(target.url)
+    return new Response(zip, { headers: { 'Content-Length': String(zip.length) } })
+  })
   const offer = await installer.inspect(target, discovery)
   const download = () => offer.download(new AbortController().signal, () => {})
   const restart = () =>

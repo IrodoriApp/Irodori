@@ -88,7 +88,6 @@ async function main() {
         await brewQuarantine(path)
         const key = __IRODORI_HOMEBREW_PUBLIC_KEY__
         const admission = await verifyAdmissionProtocol(root, path, key)
-        if (!admission.discovery) throw Error('Missing managed editor admission policy.')
         if (!eligibleBrewVersion(discovery.installed) || !/^[a-f0-9]{64}$/.test(discovery.digest))
           throw Error('Invalid signed inventory request.')
         const tap = join(prefix, tapDirectory)

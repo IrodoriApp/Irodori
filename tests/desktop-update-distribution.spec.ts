@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { desktopHistory } from '../scripts/release/desktop-highlights'
+import { desktopUpdateBuild } from '../scripts/release/desktop-update-build'
 import { existingVersion, inspectFirstInstall } from '../scripts/release/mac-brew-first-install'
 import { inventory } from '../scripts/release/mac-brew-review'
 import { requestSetupApproval, setupCatalog } from '../scripts/release/mac-brew-setup'
@@ -216,6 +217,53 @@ test('first-install planning is read-only and respects version, OS, migration, c
 
 test.describe('offline Apple Silicon distribution', () => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64', 'Apple Silicon only.')
+
+  test('only shared and isolated trial builds may embed a supervisor, always with discovery', async () => {
+    const desktop = join(root, 'desktop.json')
+    const enrollment = join(root, 'enrollment.der')
+    const supervisor = join(root, 'pins.json')
+    writeFileSync(desktop, JSON.stringify(config))
+    writeFileSync(enrollment, der)
+    writeFileSync(
+      join(root, 'setup.der'),
+      generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }),
+    )
+    const hashes = Object.fromEntries(supervisorFiles.map((name) => [name, 'ab'.repeat(32)]))
+    writeFileSync(supervisor, JSON.stringify({ key, hashes }))
+    const manual = { IRODORI_DESKTOP_UPDATE_CONFIG: desktop }
+    const bridge = { IRODORI_PRIVATE_SETUP_BRIDGE: root }
+    const pins = {
+      ...manual,
+      IRODORI_HOMEBREW_PUBLIC_KEY: enrollment,
+      IRODORI_PRIVATE_BREW_SUPERVISOR: supervisor,
+    }
+    const shared = { ...pins, IRODORI_PRIVATE_BREW_SHARED: '1' }
+    const trial = { ...pins, IRODORI_PRIVATE_BREW_TRIAL_VERSION: trialVersions[0] }
+    expect(await desktopUpdateBuild({})).toEqual({
+      config: null,
+      admission: null,
+      setupTrust: null,
+    })
+    expect(await desktopUpdateBuild(manual)).toEqual({ config, admission: null, setupTrust: null })
+    expect(await desktopUpdateBuild(bridge)).toMatchObject({
+      config: null,
+      admission: null,
+      setupTrust: { enrollment: key },
+    })
+    const admission = { protocol: 1, discovery: config, key, hashes }
+    expect((await desktopUpdateBuild(shared)).admission).toEqual(admission)
+    for (const env of [
+      pins,
+      trial,
+      { ...manual, ...bridge },
+      { ...manual, IRODORI_HOMEBREW_PUBLIC_KEY: enrollment },
+    ])
+      await expect(desktopUpdateBuild(env)).rejects.toThrow()
+    writeFileSync(supervisor, JSON.stringify({ key, hashes, trial: true }))
+    expect((await desktopUpdateBuild(trial)).admission).toEqual({ ...admission, trial: true })
+    for (const env of [pins, shared, { ...trial, IRODORI_PRIVATE_BREW_SHARED: '1' }])
+      await expect(desktopUpdateBuild(env)).rejects.toThrow()
+  })
 
   test('runtime inventory covers ignored libraries, link targets and modes without executing brew', async () => {
     const prefix = join(root, 'prefix')

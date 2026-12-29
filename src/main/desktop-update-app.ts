@@ -12,7 +12,7 @@ import {
   type SupervisorPins,
 } from './desktop-update-brew-channel'
 import { BrewInstaller } from './desktop-update-brew-installer'
-import { brewLayout, brewRefresh, brewTrial } from './desktop-update-brew-layout'
+import { brewLayout, brewTrial } from './desktop-update-brew-layout'
 import { brewApp, brewAppDirectory } from './desktop-update-brew-proof'
 import { trialRequest } from './desktop-update-brew-trial'
 import { verifySetupDownload } from './desktop-update-setup'
@@ -23,7 +23,6 @@ import { DesktopUpdates, type DesktopUpdateOptions } from './desktop-updates'
 declare const __IRODORI_DESKTOP_UPDATE_CONFIG__: DesktopUpdateConfig | null
 declare const __IRODORI_HOMEBREW_PUBLIC_KEY__: string | null
 declare const __IRODORI_PRIVATE_BREW_SUPERVISOR__: SupervisorPins | null
-declare const __IRODORI_PRIVATE_BREW_SHARED__: boolean
 declare const __IRODORI_PRIVATE_SETUP_BRIDGE__: SetupTrust | null
 
 // Do this before configureAppIdentity creates a profile or Chromium takes
@@ -219,7 +218,7 @@ export function addBrewEnrollment(menu: Menu, available: () => BrowserWindow | n
 export async function admitManagedUpdate() {
   if (!__IRODORI_PRIVATE_BREW_SUPERVISOR__) return
   if (
-    __IRODORI_PRIVATE_BREW_SHARED__ &&
+    !brewTrial &&
     app.isPackaged &&
     !app.commandLine.hasSwitch('user-data-dir') &&
     app.getPath('exe') === process.execPath &&
@@ -238,9 +237,9 @@ export async function admitManagedUpdate() {
   return new BrewInstaller(
     enrollment,
     new DetachedBrewOwner(root, verify),
+    pins,
     localRequest(),
     healthy,
-    brewRefresh ? pins : undefined,
   )
 }
 

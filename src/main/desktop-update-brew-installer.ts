@@ -402,7 +402,7 @@ class PendingArchive {
     request: typeof fetch,
     owner: BrewInstallationOwner,
     recheck: () => Promise<void>,
-    refresh?: () => Promise<void>,
+    refresh: () => Promise<void>,
   ) {
     const { build, discovery } = this.offer
     requireMatch(!(await exists(brewLock(this.offer.profile))))
@@ -445,7 +445,7 @@ class PendingArchive {
       signal.throwIfAborted()
       // Only after consent and an authenticated archive. A check must never
       // advance a cask visible to other Homebrew commands on the machine.
-      await refresh?.()
+      await refresh()
       signal.throwIfAborted()
       await owner.fetch(Object.freeze({ ...this.offer, archive, archiveId }), signal)
       const mark = await brewQuarantine(archive)
@@ -479,9 +479,9 @@ export class BrewInstaller implements UpdateInstaller {
   constructor(
     private readonly enrollment: BrewEnrollment,
     private readonly owner: BrewInstallationOwner,
+    private readonly refreshPins: SupervisorPins,
     private readonly request = fetch,
     readonly healthy?: () => Promise<void>,
-    private readonly refreshPins?: SupervisorPins,
   ) {}
 
   async inspect(
@@ -492,16 +492,14 @@ export class BrewInstaller implements UpdateInstaller {
     const build = Object.freeze(structuredClone(selected))
     Object.freeze(build.requirements)
     const discovery = Object.freeze({ ...envelope })
-    const refresh =
-      this.refreshPins &&
-      (await this.enrollment.prepareRefresh(
-        build,
-        discovery,
-        this.refreshPins,
-        signal,
-        this.request,
-      ))
-    const copy = refresh?.copy ?? (await this.enrollment.authorize(build, discovery))
+    const refresh = await this.enrollment.prepareRefresh(
+      build,
+      discovery,
+      this.refreshPins,
+      signal,
+      this.request,
+    )
+    const { copy } = refresh
     signal.throwIfAborted()
     const cache = new PendingArchive({ ...copy, build, discovery })
     let ready = await cache.inspect()
@@ -509,7 +507,7 @@ export class BrewInstaller implements UpdateInstaller {
       const current = await this.enrollment.authorize(build, discovery)
       requireMatch(current.id === copy.id && Date.now() < copy.expiresAt)
     }
-    if (ready && refresh) await recheck()
+    if (ready) await recheck()
     return {
       get ready() {
         return ready
@@ -517,15 +515,9 @@ export class BrewInstaller implements UpdateInstaller {
       issuedAt: discovery.issuedAt,
       expiresAt: copy.expiresAt,
       download: async (signal, progress) => {
-        if (refresh) await refresh.check(signal)
-        else await recheck()
-        ready = await cache.download(
-          signal,
-          progress,
-          this.request,
-          this.owner,
-          recheck,
-          refresh && (() => refresh.publish(signal)),
+        await refresh.check(signal)
+        ready = await cache.download(signal, progress, this.request, this.owner, recheck, () =>
+          refresh.publish(signal),
         )
         return ready
       },
