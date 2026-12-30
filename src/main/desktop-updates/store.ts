@@ -1,14 +1,29 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { skyModelNotice } from '../shared/sky-model-license'
+import { isDeepStrictEqual } from 'node:util'
+import { skyModelNotice } from '../../shared/sky-model-license.ts'
 import {
   compareStableVersions,
   highlightsFile,
   maxDesktopFeedBytes,
   validateDesktopHistory,
   type DesktopRelease,
-} from './desktop-releases'
-import { settingsFiles } from './resource-settings'
+} from './discovery/releases.ts'
+import { settingsFiles } from '../resource-settings.ts'
+import type { Discovery } from './install.ts'
+
+export async function checkBrewRevision(profile: string, discovery: Discovery) {
+  const state = new DesktopUpdateStore(profile)
+  await state.open()
+  const { trusted, lastLaunch } = state.current
+  if (
+    lastLaunch !== discovery.installed ||
+    trusted?.revision !== discovery.revision ||
+    trusted.digest !== discovery.digest ||
+    trusted.expiresAt !== discovery.expiresAt
+  )
+    throw Error('Homebrew installation evidence changed.')
+}
 
 interface UpdateState {
   schema: 1
@@ -86,6 +101,14 @@ export class DesktopUpdateStore {
       // Never reset a damaged rollback barrier or opt-out to fresh-install defaults.
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
+  }
+
+  // Verification spans the file picker, hashing and a native review sheet.
+  // Don't overwrite or rely on a profile replaced while the sheet was open.
+  async checkCurrent() {
+    await this.drain()
+    const saved = JSON.parse(await settingsFiles.read(this.path, 4096))
+    if (!isDeepStrictEqual(saved, this.state)) throw Error('Desktop update settings changed.')
   }
 
   save(change: Partial<UpdateState>) {

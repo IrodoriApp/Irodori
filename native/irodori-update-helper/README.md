@@ -1,7 +1,7 @@
-# Offline update transaction fixture
+# Desktop update transaction
 
-This is the disposable transaction model for #226 and the Bazzite selector
-research in #223. **Do not ship it.** The only entry point is `--fixture-v1`.
+The default binary is the disposable transaction model for #226 and the Bazzite
+selector research in #223. **Do not ship it.** Its only entry is `--fixture-v1`.
 It makes no network requests and has no Electron integration or real installer. See
 [desktop update research](../../docs/desktop-update-research.md) for the
 delivery decisions.
@@ -31,3 +31,36 @@ target tests the same policy, not Windows support.
   Discard and interrupted cleanup may remove only verified inactive files.
   Unknown residue or a running copy stops cleanup. Ten successive upgrades
   are compared with clean installations, including file contents and modes.
+
+## Apple Silicon companion
+
+`--features mac-supervisor --bin irodori-brew` builds the private macOS
+companion only. It shares the [journal envelope, ticket, phases, rollback
+rule and guarded health challenge](src/lifecycle.rs) and [private control
+files](src/control.rs) with the selector. It does not link the simulated OS,
+fixture commands, fault injection or rehearsal entry. The separate
+`brew-rehearsal` example substitutes a temporary root and test dispatch.
+
+The [private packaged trial](../../scripts/release/rehearsal/README.md)
+builds `--features mac-trial --bin irodori-brew` instead. It uses the same
+real dispatch and admission, but pins the `IrodoriTrial` subtree of the
+account home, its local prefix and the `.BrewTrial` bundle identifier.
+No runtime relocation switch or simulated dispatch is available in that binary.
+
+- `watch` holds the native lease, observes the original process with
+  `EVFILT_PROC`, and owns the durable journal, backups, exact-URL launch
+  and restoration. Only the detached owner runs the approved cask operation.
+- `admit` is a child of the editor. The private socket binds the peer to
+  the expected helper and editor process. The grant is never a launch
+  argument. A second ordinary launch cannot substitute for the candidate.
+- `cleanup` retries only terminal retirement. `recover` is an independent,
+  operator-initiated reconciliation, not a second installer. Neither
+  accepts a path, command, package URL or verification key. Unknown state
+  fails closed. Never use a fixture binary against an installation.
+- The native lease covers the entire cleanup. `transaction.completed`
+  survives until the exact profile lock removal is durable. `admit`,
+  `cleanup` and `recover` can finish this step without replaying a switch.
+  A lock without its journal or terminal proof is never cleared automatically.
+
+See the [protocol and recovery limits](../../docs/desktop-update-research.md#private-homebrew-supervisor)
+and [focused tests](../../docs/testing.md#homebrew-supervisor).

@@ -1,6 +1,5 @@
-import { createHash, createPrivateKey, sign } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
   compareStableVersions,
@@ -12,13 +11,15 @@ import {
   type DesktopBuild,
   type DesktopFeed,
   type QualifiedArchive,
-} from '../../src/main/desktop-releases.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import {
   desktopUpdateSource,
   type DesktopUpdateConfig,
-} from '../../src/main/desktop-update-source.ts'
+} from '../../src/main/desktop-updates/discovery/source.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
-import { desktopHistory } from './desktop-highlights.ts'
+import { desktopHistory, requireReleaseHistory } from './desktop-highlights.ts'
+import { stagePages } from './desktop-pages.ts'
+import { releaseSignature, signingArguments } from './release-signature.ts'
 
 // Rebuild the entire supported inventory, not a diff against an untrusted public
 // feed. Only the maintainer's reviewed pins qualify files for signing.
@@ -63,21 +64,6 @@ async function prepareFeed(inventory: string): Promise<DesktopFeed> {
   return feed
 }
 
-// The archive directory also contains private qualification inputs. Never publish
-// that tree or re-read the feed from its source after verifying its signature.
-async function stagePages(root: string, bytes: Uint8Array) {
-  await mkdir(root)
-  await mkdir(join(root, 'updates'))
-  await writeFile(join(root, '.nojekyll'), '')
-  await writeFile(join(root, '.gitattributes'), 'updates/desktop-v1.signed binary\n')
-  await writeFile(
-    join(root, 'index.html'),
-    '<!doctype html><html lang="en"><meta charset="utf-8"><title>Irodori updates</title>' +
-      '<a href="https://github.com/VaclavKlima/Irodori#install-irodori">Download and install Irodori</a></html>\n',
-  )
-  await writeFile(join(root, 'updates', 'desktop-v1.signed'), bytes, { flag: 'wx' })
-}
-
 // Validate the exact public bytes using the same rules as the app. A DER
 // decoder alone can accept trailing data that must never enter a build.
 async function publicConfig(revision: number, paths: string[]): Promise<DesktopUpdateConfig> {
@@ -85,7 +71,8 @@ async function publicConfig(revision: number, paths: string[]): Promise<DesktopU
   return { minimumRevision: revision, publicKeys, installation: 'manual' }
 }
 
-const [action, input, keyPath, destination, ...extra] = process.argv.slice(2)
+const { args, attended } = signingArguments(process.argv.slice(2), process.argv[2])
+const [action, input, keyPath, destination, ...extra] = args
 if (
   !input ||
   !keyPath ||
@@ -115,11 +102,19 @@ if (action === 'config') {
   const { keys } = desktopUpdateSource(await publicConfig(1, [keyPath]))
   const feed = await prepareFeed(input)
   const payload = Buffer.from(JSON.stringify(feed))
-  // Read only from stdin. Never put private key material in the inventory, command line or package.
-  const privateKey = createPrivateKey(readFileSync(0))
-  if (privateKey.asymmetricKeyType !== 'ed25519')
-    throw new Error('Expected an Ed25519 signing key.')
-  const bytes = Buffer.concat([sign(null, payload, privateKey), payload])
+  const summary = feed.builds.map(
+    (b) =>
+      `${b.platform} ${b.version} from ${b.upgradeFrom} ${JSON.stringify(b.requirements)} ${b.sha256}`,
+  )
+  const signature = await releaseSignature(
+    attended,
+    'desktop',
+    payload,
+    keys[0],
+    `desktop revision ${feed.revision}, expires ${new Date(feed.expiresAt).toISOString()}\n${summary.join('\n')}`,
+    { revision: feed.revision },
+  )
+  const bytes = Buffer.concat([signature, payload])
   verifyDesktopFeed(bytes, keys, feed.revision)
   await writeFile(destination, bytes, { flag: 'wx' })
   console.log(`Signed desktop revision ${feed.revision} with ${feed.builds.length} builds.`)
@@ -130,6 +125,7 @@ if (action === 'config') {
   const { keys, minimumRevision } = desktopUpdateSource(config)
   const bytes = await readFile(input)
   const feed = verifyDesktopFeed(bytes, keys, minimumRevision)
+  requireReleaseHistory(feed.history)
   for (const build of feed.builds)
     await verifyDesktopArchive(join(destination, basename(build.url)), build)
   if (action === 'stage-pages') {

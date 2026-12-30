@@ -4,7 +4,21 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 publish = false
-description = "Offline desktop update transaction fixture"
+description = "Desktop update transaction and private Apple Silicon supervisor"
+
+[features]
+mac-supervisor = []
+mac-trial = ["mac-supervisor"]
+
+[[bin]]
+name = "irodori-brew"
+path = "src/brew/main.rs"
+required-features = ["mac-supervisor"]
+
+[[example]]
+name = "brew-rehearsal"
+path = "examples/brew-rehearsal.rs"
+required-features = ["mac-supervisor"]
 
 [dependencies]
 anyhow = "1"

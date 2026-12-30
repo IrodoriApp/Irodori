@@ -9,7 +9,7 @@ import {
   type ResourceMemoryObservation,
   type ResourceSettings,
   type UnknownGpuCapacityReason,
-} from '../shared/resource-policy'
+} from '../shared/resource-policy.ts'
 
 const SETTINGS_FILE = 'resource-settings.json'
 const SETTINGS_LIMIT = 4096
@@ -292,13 +292,16 @@ export class ResourceSettingsStore {
   private opening?: Promise<void>
   private tail: Promise<void> = Promise.resolve()
   private readonly path: string
+  private readonly userData: string
+  private readonly files: ResourceSettingsFiles
 
-  constructor(
-    private readonly userData: string,
-    private readonly files = settingsFiles,
-  ) {
+  // The read-only desktop release preflight imports settingsFiles directly
+  // under Node's type stripping, which does not transform parameter properties.
+  constructor(userData: string, files = settingsFiles) {
     if (!isAbsolute(userData))
       throw new Error('Resource settings require a trusted absolute profile path.')
+    this.userData = userData
+    this.files = files
     this.path = join(userData, SETTINGS_FILE)
   }
 

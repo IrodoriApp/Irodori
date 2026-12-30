@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-__SCRIPT_HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Verify a Mac download · Irodori</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #161616;
+        color: #f2f2f2;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 6vh 16px;
+      }
+      main {
+        max-width: 32rem;
+        margin: auto;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+      }
+      header span {
+        color: #e7c75c;
+        font-size: 1.6rem;
+      }
+      h1 {
+        font-size: clamp(1.5rem, 5vw, 2rem);
+        line-height: 1.2;
+        margin: 1.5rem 0 0;
+      }
+      p {
+        color: #c0c0c0;
+      }
+      section {
+        padding: 1.25rem;
+        background: #202020;
+        border: 1px solid #3d3d3d;
+        border-radius: 12px;
+        margin-top: 1.5rem;
+        overflow-wrap: anywhere;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+      }
+      small {
+        display: block;
+        color: #c0c0c0;
+        margin-top: 4px;
+      }
+      input,
+      progress {
+        width: 100%;
+        font: inherit;
+        accent-color: #e7c75c;
+        margin-top: 1.25rem;
+      }
+      input::file-selector-button,
+      button {
+        padding: 9px 14px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid #606060;
+        border-radius: 6px;
+      }
+      input::file-selector-button {
+        background: #e7c75c;
+        color: #251e08;
+        margin-right: 10px;
+      }
+      input:disabled {
+        opacity: 0.6;
+      }
+      :focus-visible {
+        outline: 2px solid #e7c75c;
+        outline-offset: 4px;
+      }
+      #result {
+        margin-bottom: 0;
+      }
+      [data-state='ok'] {
+        color: #afd0b7;
+      }
+      [data-state='error'] {
+        color: #f0a4a4;
+      }
+      footer {
+        margin-top: 1.25rem;
+        font-size: 0.875rem;
+        color: #acacac;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><span aria-hidden="true">彩</span> Irodori</header>
+      <h1>Verify your Mac download</h1>
+      <p>
+        Choose the original ZIP before opening it. Your browser checks the file on this Mac. Nothing
+        is uploaded or installed.
+      </p>
+      <section>
+        <label for="archive" id="filename">Irodori for Apple Silicon</label>
+        <small id="details">macOS 26 or later</small>
+        <input id="archive" type="file" accept=".zip" disabled />
+        <progress hidden aria-label="Checking ZIP"></progress>
+        <button type="button" hidden>Cancel</button>
+        <p id="result" role="status" aria-live="polite">
+          Not verified. Do not open the ZIP unless this checker loads and the file passes.
+        </p>
+      </section>
+      <footer>
+        Use only a checker obtained directly from a trusted source independent of the download. This
+        is not Apple notarization. Keep Gatekeeper enabled and respect macOS warnings.
+      </footer>
+    </main>
+    <script>
+      const input = document.querySelector('#archive')
+      const result = document.querySelector('#result')
+      const progress = document.querySelector('progress')
+      const cancel = document.querySelector('button')
+      const decode = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+      async function digest(bytes) {
+        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+        return Array.from(hash, (n) => n.toString(16).padStart(2, '0')).join('')
+      }
+      function show(text, state = '') {
+        result.dataset.state = state
+        result.textContent = text
+      }
+      function clear() {
+        input.value = ''
+        progress.hidden = cancel.hidden = true
+        show('Choose the ZIP to check it against the signed release.')
+      }
+      async function start() {
+        if (!isSecureContext || window !== window.top) throw Error()
+        const key = await crypto.subtle.importKey(
+          'spki',
+          decode('__PUBLIC_KEY__'),
+          'Ed25519',
+          false,
+          ['verify'],
+        )
+        const signed = decode('__SIGNED_RECORD__')
+        const body = signed.subarray(64)
+        if (
+          !(await crypto.subtle.verify('Ed25519', key, signed.subarray(0, 64), body)) ||
+          (await digest(body)) !== '__APPROVAL__'
+        )
+          throw Error()
+        const record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
+        const { version, size, chunkSize, chunks, issuedAt, expiresAt } = record
+        if (record.schema !== 'irodori-manual-bridge-macos-arm64-v1') throw Error()
+        const name = `Irodori-${version}-macos-arm64.zip`
+        document.querySelector('#filename').textContent = name
+        document.querySelector('#details').textContent =
+          `Apple Silicon · macOS 26+ · Check before ${new Date(expiresAt).toLocaleString()}`
+        let expired = false
+        function current() {
+          if (expired) return false
+          const now = Date.now()
+          if (issuedAt <= now && now < expiresAt) return true
+          expired = true
+          clear()
+          input.disabled = true
+          show('This check is out of date. Do not open the ZIP. Get a current checker.', 'error')
+          return false
+        }
+        if (!current()) return
+        clear()
+        input.disabled = false
+        setInterval(current, 1000)
+        window.addEventListener('pageshow', (event) => {
+          if (current() && event.persisted) clear()
+        })
+        cancel.onclick = () => {
+          clear()
+          input.focus()
+        }
+        input.onclick = clear
+        input.onchange = async () => {
+          const file = input.files[0]
+          if (!file || !current()) return
+          const active = () => input.files[0] === file && current()
+          try {
+            if (file.name !== name || file.size !== size) throw Error()
+            show('Checking the ZIP…')
+            progress.max = size
+            progress.value = 0
+            progress.hidden = cancel.hidden = false
+            for (let i = 0; i < chunks.length; i++) {
+              const start = i * chunkSize
+              const block = await file.slice(start, start + chunkSize).arrayBuffer()
+              if (!active()) return
+              const actual = await digest(block)
+              if (!active()) return
+              if (actual !== chunks[i]) throw Error()
+              progress.value += block.byteLength
+            }
+            if (progress.value !== size) throw Error()
+            show(
+              `Verified ${name}. Only this ZIP matched. If you replace it, verify it again before opening.`,
+              'ok',
+            )
+          } catch {
+            if (active())
+              show(
+                'Not verified. Do not open this file. Get the exact original ZIP and retry.',
+                'error',
+              )
+          } finally {
+            if (active()) progress.hidden = cancel.hidden = true
+          }
+        }
+      }
+      start().catch(() => {
+        input.disabled = true
+        show('Checker unavailable. Do not open the ZIP. Check the source and browser.', 'error')
+      })
+    </script>
+  </body>
+</html>

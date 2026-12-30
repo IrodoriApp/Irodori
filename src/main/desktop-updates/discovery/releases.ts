@@ -1,8 +1,8 @@
 import { createHash, KeyObject, verify } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
-import type { ReleaseNote } from '../shared/desktop-updates.ts'
-import { skyModelNotice } from '../shared/sky-model-license.ts'
+import type { ReleaseNote } from '../../../shared/desktop-updates.ts'
+import { skyModelNotice } from '../../../shared/sky-model-license.ts'
 
 export interface DesktopRelease extends ReleaseNote {
   catalogVersion: number
@@ -247,22 +247,35 @@ export function verifyDesktopFeed(
   return feed
 }
 
-/** The file path is local; the expected identity must come from the verified feed. */
-export async function verifyDesktopArchive(path: string, expected: DesktopBuild) {
+/** The expected identity must come from a trusted review or a verified signature. */
+export async function verifyDesktopArchive(
+  path: string,
+  expected: Pick<DesktopBuild, 'size' | 'sha256'>,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted()
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
-    const info = await file.stat()
-    if (!info.isFile() || info.size !== expected.size)
+    const info = await file.stat({ bigint: true })
+    if (!info.isFile() || info.size !== BigInt(expected.size))
       throw new Error('Desktop archive size mismatch.')
     const hash = createHash('sha256')
     let size = 0
     for await (const chunk of file.createReadStream({ autoClose: false })) {
+      signal?.throwIfAborted()
       size += chunk.length
       if (size > expected.size) throw new Error('Desktop archive size mismatch.')
       hash.update(chunk)
     }
-    if (size !== expected.size || hash.digest('hex') !== expected.sha256)
+    const finished = await file.stat({ bigint: true })
+    if (
+      size !== expected.size ||
+      finished.size !== info.size ||
+      finished.ctimeNs !== info.ctimeNs ||
+      hash.digest('hex') !== expected.sha256
+    )
       throw new Error('Desktop archive digest mismatch.')
+    return info
   } finally {
     await file.close()
   }

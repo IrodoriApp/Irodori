@@ -1,28 +1,8 @@
+pub use crate::lifecycle::{Phase, Ticket};
 use crate::package::{Build, Installation, Offer, PROTOCOL, hash, version_name};
-use crate::{control, fixture};
+use crate::{control, fixture, lifecycle};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Ticket {
-    pub installation: String,
-    pub profile: String,
-    pub offer: String,
-    pub attempt: String,
-    pub process: u64,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-pub enum Phase {
-    Removing,
-    Ready,
-    Switching(Ticket),
-    Launching(Ticket),
-    Restoring(Ticket),
-    Guarded(Ticket),
-    Healthy(Ticket),
-}
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -47,36 +27,13 @@ pub struct Journal {
 
 impl Journal {
     pub fn load() -> Result<Self> {
-        let bytes = control::read("journal")?;
-        let mut parts = bytes.splitn(3, |b| *b == b'\n');
-        ensure!(parts.next() == Some(b"IRODORI1"), "unknown journal");
-        let checksum = parts.next().context("missing checksum")?;
-        let record = parts.next().context("missing record")?;
-        ensure!(hash(record).as_bytes() == checksum, "damaged journal");
-        let journal: Self = serde_json::from_slice(record)?;
+        let journal: Self = lifecycle::decode(&control::read("journal")?)?;
         ensure!(
             journal.version == PROTOCOL
                 && journal.owner == hash(&control::read(fixture::ENROLLMENT)?),
             "wrong installation"
         );
-        // A valid but stale pre-migration snapshot must not turn a later
-        // launch denial into permission to reopen changed data on the old build.
-        if control::exists(control::GUARD)? {
-            let Some(Phase::Guarded(ticket) | Phase::Healthy(ticket)) =
-                journal.pending.as_ref().map(|p| &p.phase)
-            else {
-                bail!("conflicting data guard");
-            };
-            ensure!(
-                control::read(control::GUARD)? == serde_json::to_vec(ticket)?,
-                "wrong data guard"
-            );
-        } else {
-            ensure!(
-                !matches!(journal.phase(), Ok(Phase::Guarded(_))),
-                "missing data guard"
-            );
-        }
+        journal.phase().unwrap_or(&Phase::Ready).check_guard()?;
         Ok(journal)
     }
 
@@ -118,10 +75,7 @@ impl Journal {
     }
 
     pub fn save(&self) -> Result<()> {
-        let record = serde_json::to_string(self)?;
-        let bytes = format!("IRODORI1\n{}\n{record}", hash(record.as_bytes()));
-        ensure!(bytes.len() <= control::MAX_CONTROL, "oversize journal");
-        fixture::write_journal(bytes.as_bytes(), self.phase().ok())
+        fixture::write_journal(&lifecycle::encode(self)?, self.phase().ok())
     }
 
     pub fn phase(&self) -> Result<&Phase> {

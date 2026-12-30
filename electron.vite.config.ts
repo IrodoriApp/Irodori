@@ -1,29 +1,43 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'electron-vite'
+import { defineConfig, type UserConfig } from 'electron-vite'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { cp, mkdir } from 'node:fs/promises'
+import { cp, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { desktopUpdateSource } from './src/main/desktop-update-source'
+import { desktopUpdateBuild } from './scripts/release/desktop-update-build'
 import { nativeEncoderPath } from './src/main/export/encoder'
 import { nativeCpuExecutable } from './src/main/native-cpu-executable'
 import { prepareNativeRawExecutable } from './src/main/native-raw-executable'
 
-export default defineConfig(({ command }) => {
+export default defineConfig(async ({ command }): Promise<UserConfig> => {
   const nonce = command === 'serve' ? randomBytes(18).toString('base64') : undefined
-  // Release engineering supplies only a reviewed public configuration at build time.
-  const input = command === 'build' && process.env.IRODORI_DESKTOP_UPDATE_CONFIG
-  const updateConfig = input ? JSON.parse(readFileSync(input, 'utf8')) : null
-  if (input) desktopUpdateSource(updateConfig)
+  const { setupTrust, config, admission } = await desktopUpdateBuild(
+    command === 'build' ? process.env : {},
+  )
 
   return {
     main: {
-      define: { __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(updateConfig) },
+      define: {
+        __IRODORI_PRIVATE_SETUP_BRIDGE__: JSON.stringify(setupTrust),
+        __IRODORI_DESKTOP_UPDATE_CONFIG__: JSON.stringify(config),
+        __IRODORI_HOMEBREW_PUBLIC_KEY__: JSON.stringify(admission?.key ?? null),
+        __IRODORI_PRIVATE_BREW_SUPERVISOR__: JSON.stringify(admission?.hashes ?? null),
+        __IRODORI_BREW_TRIAL__: JSON.stringify(admission?.trial === true),
+      },
       plugins: [
         {
           name: 'irodori-opencv-runtime',
           async closeBundle() {
+            if (setupTrust)
+              await writeFile('out/main/setup-bridge.json', JSON.stringify(setupTrust), {
+                flag: 'wx',
+              })
+            // Covered by the app's resource seal. A signed manual ZIP
+            // without the matching pre-data admission gate cannot relaunch.
+            if (admission)
+              await writeFile('out/main/homebrew-admission.json', JSON.stringify(admission), {
+                flag: 'wx',
+              })
             const codecBundle = resolve('vendor/ultrahdr')
             const encoder = await nativeEncoderPath(codecBundle)
             if (process.platform === 'linux' && process.arch === 'x64') {

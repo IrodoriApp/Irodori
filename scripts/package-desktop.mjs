@@ -1,16 +1,25 @@
 import { packager } from '@electron/packager'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile, access } from 'node:fs/promises'
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile, access } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { installLauncher } from './desktop-launcher.mjs'
 import { stageRawSources } from './desktop-raw-sources.mjs'
 import { hostRuntimeFile, stageRuntimeNotices } from './desktop-runtime.mjs'
-import { highlightsFile } from '../src/main/desktop-releases.ts'
+import { highlightsFile } from '../src/main/desktop-updates/discovery/releases.ts'
+import { trialId } from '../src/main/desktop-updates/homebrew/layout.ts'
+import { DESKTOP_ID } from '../src/shared/desktop-identity.ts'
 import { stageDesktopHighlights } from './release/desktop-highlights.ts'
+import { desktopUpdateBuild } from './release/desktop-update-build.ts'
 
 const root = resolve('.'),
   require = createRequire(import.meta.url)
+const offlineDownloader = {
+  async download() {
+    throw new Error('Missing or invalid Electron ZIP. Refresh the Electron cache online first.')
+  },
+}
+
 if (!['darwin', 'linux'].includes(process.platform))
   throw new Error('Local packaging currently supports macOS and Linux hosts.')
 const [option, directory, ...extra] = process.argv.slice(2)
@@ -18,11 +27,13 @@ const linuxCandidate = option === '--linux-candidate'
 const macCandidate = option === '--mac-candidate'
 if (
   extra.length ||
-  (macCandidate ? !directory || directory.startsWith('--') : directory !== undefined) ||
+  (macCandidate && !directory) ||
+  (directory !== undefined &&
+    ((!macCandidate && !linuxCandidate) || directory.startsWith('--') || !directory)) ||
   (option !== undefined && !macCandidate && !linuxCandidate && option !== '--install-launcher')
 )
   throw new Error(
-    'Usage: npm run package:desktop -- [--install-launcher | --linux-candidate | --mac-candidate NEW_DIRECTORY]',
+    'Usage: npm run package:desktop -- [--install-launcher | --linux-candidate [NEW_DIRECTORY] | --mac-candidate NEW_DIRECTORY]',
   )
 if (macCandidate && (process.platform !== 'darwin' || process.arch !== 'arm64'))
   throw new Error('The Mac download candidate requires an Apple Silicon Mac.')
@@ -31,11 +42,43 @@ if (linuxCandidate && (process.platform !== 'linux' || process.arch !== 'x64'))
 if (option === '--install-launcher' && process.platform !== 'linux')
   throw new Error('Launcher installation requires Linux.')
 await access(join(root, 'out/main/index.js'))
+const trialVersion = process.env.IRODORI_PRIVATE_BREW_TRIAL_VERSION
+const marker = 'out/main/homebrew-admission.json'
+const admission = await lstat(marker).catch((error) => {
+  if (error.code !== 'ENOENT') throw error
+})
+if (admission && !admission.isFile()) throw Error('Invalid supervisor admission marker.')
+const { admission: expected, setupTrust: trust } = await desktopUpdateBuild(process.env)
+if (admission || expected) {
+  if (
+    !macCandidate ||
+    !admission ||
+    !expected ||
+    (await readFile(marker, 'utf8')) !== JSON.stringify(expected)
+  )
+    throw Error('Rebuild the private Mac candidate with the reviewed admission and discovery pins.')
+}
+const bridgeMarker = 'out/main/setup-bridge.json'
+const setup = await lstat(bridgeMarker).catch((error) => {
+  if (error.code !== 'ENOENT') throw error
+})
+if (trust || setup) {
+  if (!macCandidate || !trust || !setup?.isFile() || admission)
+    throw Error('A Setup bridge is a separate private Mac candidate only.')
+  const main = await readFile('out/main/index.js', 'utf8')
+  if (
+    (await readFile(bridgeMarker, 'utf8')) !== JSON.stringify(trust) ||
+    !['verify-irodori-setup', trust.publisher, trust.enrollment, ...trust.config.publicKeys].every(
+      (value) => main.includes(value),
+    )
+  )
+    throw Error('Rebuild with the reviewed Setup bridge keys.')
+}
 const stageRoot = join(root, 'artifacts/packaging')
 await mkdir(stageRoot, { recursive: true })
 let output = join(root, 'dist')
-if (linuxCandidate) output = await mkdtemp(join(stageRoot, 'linux-candidate-'))
-if (macCandidate) {
+if (linuxCandidate && !directory) output = await mkdtemp(join(stageRoot, 'linux-candidate-'))
+if (directory) {
   output = resolve(directory)
   await mkdir(output, { mode: 0o700 })
 }
@@ -49,7 +92,7 @@ try {
       {
         name: pkg.name,
         productName: pkg.productName,
-        version: pkg.version,
+        version: trialVersion ?? pkg.version,
         description: pkg.description,
         type: 'module',
         main: pkg.main,
@@ -70,7 +113,12 @@ try {
   await cp('out', join(stage, 'out'), { recursive: true })
   await cp('LICENSE', join(stage, 'LICENSE'))
   await cp('NOTICE', join(stage, 'NOTICE'))
-  const highlights = await stageDesktopHighlights(root, stage, pkg.version)
+  const highlights = await stageDesktopHighlights(
+    root,
+    stage,
+    trialVersion ?? pkg.version,
+    !!trialVersion,
+  )
   await stageRawSources(root, stage)
   await stageRuntimeNotices(root, stage, lock)
   if (linuxCandidate) {
@@ -135,11 +183,16 @@ try {
     out: output,
     name: 'Irodori',
     executableName: process.platform === 'darwin' ? 'Irodori' : 'irodori',
-    appBundleId: 'io.github.vaclavklima.Irodori',
+    appBundleId: trialVersion ? trialId : DESKTOP_ID,
     appCategoryType: 'public.app-category.photography',
     platform: process.platform,
     arch: process.arch,
     electronVersion: require('electron/package.json').version,
+    // Match setup:electron. Even a cache hit otherwise fetches SHASUMS256.txt.
+    download: {
+      checksums: require('electron/checksums.json'),
+      downloader: process.env.npm_config_offline === 'true' ? offlineDownloader : undefined,
+    },
     icon: resolve(
       process.platform === 'darwin'
         ? 'assets/app/icons/generated/irodori.icns'

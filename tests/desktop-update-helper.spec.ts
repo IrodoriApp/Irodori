@@ -10,8 +10,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { verifyDesktopFeed } from '../src/main/desktop-releases'
-import { selectDesktopUpdate } from '../src/main/desktop-update-runtime'
+import { verifyDesktopFeed } from '../src/main/desktop-updates/discovery/releases'
+import { selectDesktopUpdate } from '../src/main/desktop-updates/discovery/runtime'
 import {
   action,
   buildHelper,

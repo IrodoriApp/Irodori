@@ -4,10 +4,16 @@ import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { access, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { desktopHistory, stageDesktopHighlights } from '../scripts/release/desktop-highlights.ts'
+import {
+  desktopHistory,
+  stageDesktopHighlights,
+  trialHistory,
+} from '../scripts/release/desktop-highlights.ts'
+import { trialVersions } from '../src/main/desktop-updates/homebrew/layout.ts'
 import { CATALOG_VERSION } from '../src/main/catalog/editing-migration'
 import {
   desktopChanges,
+  desktopAsset,
   highlightsFile,
   maxDesktopFeedBytes,
   verifyDesktopArchive,
@@ -15,9 +21,9 @@ import {
   type DesktopFeed,
   type DesktopTarget,
   type QualifiedArchive,
-} from '../src/main/desktop-releases.ts'
-import { bundledHistory } from '../src/main/desktop-update-store'
-import { DesktopUpdates } from '../src/main/desktop-updates'
+} from '../src/main/desktop-updates/discovery/releases.ts'
+import { bundledHistory } from '../src/main/desktop-updates/store'
+import { DesktopUpdates } from '../src/main/desktop-updates/coordinator'
 import type { UpdateView } from '../src/shared/desktop-updates'
 import { SETTINGS_VERSION } from '../src/shared/edits'
 import { skyModelNotice } from '../src/shared/sky-model-license'
@@ -158,6 +164,38 @@ test('build pin generation rejects malformed keys, duplicates and invalid revisi
     expect(cli('config', revision, key, 'bad.json', ...additional).status).not.toBe(0)
     await expect(access(join(directory, 'bad.json'))).rejects.toThrow(/ENOENT/)
   }
+})
+
+test('ordinary signing and Pages staging both refuse reserved trial history', async () => {
+  const version = trialVersions[0]
+  const entry = await archive(version, mac)
+  const changelog = await readFile('CHANGELOG.md', 'utf8')
+  await writeFile(
+    join(directory, 'CHANGELOG.md'),
+    `## ${version} — Trial\n\n- Private.\n\n${changelog}`,
+  )
+  await expect(generate([entry])).rejects.toThrow(/trial/i)
+  await expect(access(join(directory, 'feed-1.signed'))).rejects.toThrow()
+
+  // A separately signed trial feed must not pass the public staging path.
+  const asset = desktopAsset(version, 'darwin')
+  const size = Buffer.byteLength(`fixture Irodori-${version}-macos-arm64.zip`)
+  const body = Buffer.from(
+    JSON.stringify({
+      schema: 'irodori-desktop-v1',
+      revision: 1,
+      issuedAt: Date.now() - 1000,
+      expiresAt: Date.now() + 60000,
+      history: trialHistory(changelog, version),
+      notice: skyModelNotice,
+      builds: [{ ...entry, ...asset, installation: 'manual', size }],
+    }),
+  )
+  const wire = Buffer.concat([sign(null, body, privateKey), body])
+  verifyDesktopFeed(wire, [publicKey], 1)
+  await writeFile(join(directory, 'trial.signed'), wire)
+  expect(cli('stage-pages', 'trial.signed', 'public.der', '.', 'pages').stderr).toMatch(/trial/i)
+  await expect(access(join(directory, 'pages'))).rejects.toThrow()
 })
 
 test('Pages staging excludes private inputs and preserves the exact signed bytes', async () => {

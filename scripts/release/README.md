@@ -1,5 +1,153 @@
 # Desktop downloads
 
+## Choose a workflow
+
+- **Prepare a normal download:** [start or resume](#start-or-resume), then
+  [build on each selected host](#prepare-a-candidate-on-its-own-host).
+  The [private queue](#optional-private-github-exchange) is optional. Stop
+  after verifying the candidates; [publication](#publication-boundary)
+  needs separate approval.
+- **Prepare signed discovery:** [qualify the inventory](#prepare-and-qualify),
+  [provision a manual build](#provision-a-release-build), then
+  [sign and verify](#sign-verify-then-publish). For attended signing or a
+  replacement signing Mac, use the [key runbook](MACOS-RELEASE-KEYS.md).
+- **Work on private Mac installation:** use the [Setup and shared candidate
+  runbook](MACOS-BREW-DISTRIBUTION.md), not the normal download commands.
+  The [isolated rehearsal](rehearsal/README.md) is a separate build with
+  disposable keys and local transfers. Never distribute it.
+
+See the [updater architecture](../../docs/desktop-update-research.md),
+[historical evidence](../../docs/desktop-update-research.md#evidence-and-limits)
+and [outstanding public release requirements](MACOS-BREW-DISTRIBUTION.md#public-release-gates).
+
+## Resumable release preparation
+
+The [release manager](desktop-release.ts) prepares **private, manual-install
+candidates**. The Mac can work while Bazzite is off and vice versa. Neither
+host needs inbound access, a background service, a self-hosted runner or
+signing credentials for these steps. No command here creates a public tag,
+changes the feed, invokes the release signer or publishes a download.
+
+### Start or resume
+
+1. Assign the stable version, review `package.json`, `package-lock.json`,
+   [notes and migrations](#prepare-and-qualify) and both platforms' source
+   links. Commit those changes first. Check that the **full commit** is the
+   reviewed one available to both hosts; fetch and check any existing tag
+   independently. Never reuse a published version for different source.
+2. From the clean checkout, run `npm run release` for both platforms, or
+   `npm run release -- mac` or `npm run release -- linux` for just one.
+   The command pins the commit, version, selection and notes digest in
+   `artifacts/release/request.json` and writes `release-notes.md` for review.
+   It does not bump versions, switch branches, build or connect to GitHub.
+3. Use `npm run release:status` to inspect the local session without hashing
+   large archives. Use `npm run release:resume` to verify the pinned checkout
+   and rehash the current candidates. Use the same checkout and session
+   when returning later. For multiple releases, set `IRODORI_RELEASE_DIR`
+   to a separate new path under a trusted, existing directory outside Git
+   **before** starting each session. Set it again when resuming.
+
+### Prepare a candidate on its own host
+
+Follow the [Mac](#apple-silicon-download) or [Bazzite](#bazzite-download)
+prerequisites, including installed dependencies, native helpers, cached
+Electron and Cargo inputs and the [verified source cache](#matching-source-audit).
+On Linux also install GNU tar and `zstd`. The manager sets npm and Cargo
+offline. Electron Packager checks the cached ZIP against the checksums in
+the locked Electron package, without fetching a separate checksum file.
+If the ZIP is missing or invalid, run `npm run setup:electron` online
+after a fresh `npm ci` on that host. An already extracted Electron
+installation can cause setup to skip the cache check. In place of the
+package and archive commands below, run:
+
+```sh
+npm run release:resume -- build "$SOURCE_CACHE"
+```
+
+This builds **only the local platform** and re-extracts and audits the
+archive. It uses the ordinary package entry without update configuration.
+The Mac wrapper still applies the existing ad-hoc code seal. It does not
+produce a managed, Setup, bridge or trial build. Do not run another build
+concurrently. The result is under `build-darwin/download` or
+`build-linux/download` in the session. Test the relocated executable in
+`unpacked/` using the respective platform instructions below. Do not use
+the packager's temporary paths after the build finishes.
+
+Record the **commit, platform, version, tested archive SHA-256 and test
+results independently** of the exchange. Compare the digest with the
+actual ZIP or tarball (`shasum -a 256` or `sha256sum`). Only after review:
+
+```sh
+npm run release:resume -- stage "$REVIEWED_SHA256"
+```
+
+This copies the recorded archive and receipt into `darwin/` or `linux/`.
+It does not certify the test results. A matching retry is safe; a conflicting
+candidate stops. Failed steps do not replace completed ones. After an abrupt
+stop, first confirm no workers remain before inspecting a stale verification
+lock or removing an abandoned `.preparing-*` directory. Do not edit the
+receipts or overwrite a staged candidate. For a replacement, start a
+separate reviewed session.
+
+### Optional private GitHub exchange
+
+Use only after owner approval. On each host use an authenticated `gh` CLI
+with write access to **a separate, owner-only, initialized private repository**
+on GitHub.com. Set `IRODORI_RELEASE_QUEUE=VaclavKlima/REPO` with its exact
+name and export it. Keep Actions, collaborators and public access off. Never
+use the application repository or a fork. The tool does not provision this
+repository or install a worker. Only explicit exchange commands contact it.
+
+1. **Mac:** `npm run release:resume -- queue` records the Linux request as
+   a private draft. Keep a separate copy of the approved commit and request
+   digest. Mac preparation can continue independently.
+2. **Bazzite, later:** `npm run release:status -- queue` lists requests.
+   Treat these as untrusted data. Review the source independently **before**
+   checking out or running anything. From the approved commit, start with
+   the **same selection** as on the Mac; compare request digests. Build,
+   test and stage locally as above. `npm run release:resume -- send` pins
+   the existing draft in the sender's own session before uploading only
+   the staged Linux tarball. The upload uses the draft ID, not the tag.
+   Resume from that session; a replacement draft is not a retry.
+3. **Mac, later:** inspect `npm run release:status -- queue`, compare the
+   build record independently, then run
+   `npm run release:resume -- fetch "$REVIEWED_LINUX_SHA256"`. The digest
+   must come from the trusted test record, **not** from GitHub. The manager
+   checks the request, name, size and digest and rehashes the downloaded
+   bytes before accepting them. It never unpacks or runs a returned file.
+   Run `npm run release:resume` to recheck both candidates.
+
+Use **one originating session per version** and one operator at a time.
+Keep `queue-attempt.json` (repository and request digest) and `queue-draft.json`
+(the same identity plus the draft ID) **on each host**. Only `queue` can
+create a draft. `send` can only adopt an existing matching draft. Neither
+host can see the other’s local records.
+
+After creation or upload the manager verifies the draft by ID and in the
+queue, retrying only missing reads for up to five attempts. If confirmation fails,
+inspect the private repository. **An empty list does not prove a failed
+write.** Repeat `npm run release:resume -- queue` in the same session:
+it will not create another draft. If the response was lost it needs one
+exact matching listing to recover the ID. If no draft appears, even after
+an interruption before sending, use the private file handoff below rather
+than deleting the records or starting another queue request. For an
+uncertain upload, inspect the pinned draft before resuming `send` from
+the original Linux session. Do not retry against a replacement draft.
+
+Never publish the draft or replace a conflicting, partial or duplicate
+upload automatically. Retire completed drafts manually after preserving
+the reviewed artifacts; keep fewer than 100 in the queue.
+Without GitHub, privately transfer just the staged `linux/` directory to a
+new owner-only directory (mode `0700`, regular files, no links) and use
+`npm run release:resume -- import "$RETURN_DIRECTORY" "$REVIEWED_LINUX_SHA256"`.
+
+**Stop at private staging.** Complete the [distribution checklist](../../docs/licensing.md#requirements-before-distributing-an-application-binary),
+companion source and checksum preparation, release approval and
+[signed inventory procedure](#signed-desktop-metadata-v1) separately.
+Retain previous compatible downloads when only one platform ships. A late
+platform must preserve the original tag and assets. Signing remains an
+[attended owner action on the Mac](MACOS-RELEASE-KEYS.md#sign-a-reviewed-release).
+
 ## Apple Silicon download
 
 Start with the exact application tag on an Apple Silicon Mac. Follow the [native prerequisites](../../docs/install.md#native-prerequisites), including the checked-in C++ HDR codec. Do not modify the tagged app sources or reuse a development launch. The following commands need Python 3.11+ (`python3.12` here), curl, and the Xcode command line tools. For an approved discovery build, set the [reviewed public configuration](#provision-a-release-build) on the packaging command only.
@@ -76,7 +224,8 @@ Normal local packaging still uses `npm run package:desktop`.
    provider download, which is not part of this desktop distribution.
    Prepare the two codec archives from the [native prerequisites](../../docs/install.md#native-prerequisites).
    Install the system libheif headers and HEVC decoder and encoder plugins for qualification.
-   Verify `readelf -d resources/app/out/main/heic/irodori-heic` needs `libheif.so.1`;
+   Verify `readelf -d resources/app/out/main/heic/irodori-heic` reports `PIE`,
+   needs `libheif.so.1` and has no `TEXTREL` entry;
    also check that a decoder-only installation permits import but disables HEIC export.
 2. With the documented compilers and `patch` on `PATH`, run
    `sh scripts/release/build-linux-helpers.sh /absolute/path/to/codec-archives`.
@@ -127,9 +276,15 @@ do not remove model chunks, bypass a failing hash, or move an existing tag.
 
 [Release metadata #221](https://github.com/VaclavKlima/Irodori/issues/221) is local tooling,
 not an updater or permission to publish. Existing downloads require a manual upgrade.
-The [verification contract](../../src/main/desktop-releases.ts) needs no Electron, network,
+The [verification contract](../../src/main/desktop-updates/discovery/releases.ts) needs no Electron, network,
 user profile or library. Run `npm run verify -- --target desktop-releases` for disposable-key,
 synthetic archive checks, **not** release qualification.
+
+The examples use offline signing by default. For owner-approved signing on
+an online Mac, see [1Password setup, backup and recovery](MACOS-RELEASE-KEYS.md).
+Only signing commands accept the opt-in flag; builds and verifiers never
+need vault access. Both signing methods, verification and Pages staging
+reject history containing the reserved trial versions `0.251.1`–`0.251.3`.
 
 ### Prepare and qualify
 
@@ -207,6 +362,110 @@ Use the same JSON for verification and staging: this enforces the app’s actual
 accepted pins and revision floor. A single DER instead of JSON verifies that
 one signer with a floor of 1, not the complete release policy. Without a config
 the app remains offline. Never distribute a build made with a rehearsal key.
+
+The [offline manual bridge](MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge)
+uses its own private packaging command, **not** this online configuration.
+It checks later Setup downloads inside Irodori without enabling enrollment.
+The [first-download checker](MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download)
+must come from an independently trusted source, not the ZIP, tap or Pages.
+For the [private shared ZIP, tap, Setup app and authenticated refresh](MACOS-BREW-DISTRIBUTION.md),
+use the separate preparation workflow. Neither the public wrapper nor the
+discovery feed can authorize a Homebrew installation.
+
+### Homebrew registration files
+
+**Local preparation only.** [Enrollment](../../docs/desktop-update-research.md#homebrew-enrollment)
+is separate from v1 discovery and never authorizes an upgrade. For a future
+Apple Silicon release newer than 0.3.14, verify a second, independent Ed25519
+SPKI DER public key out of band. Use it only with the [complete shared
+candidate inputs](MACOS-BREW-DISTRIBUTION.md#prepare-one-shared-candidate).
+An enrollment-only build or reuse of a discovery pin is refused.
+
+After qualifying the actual ZIP, independently review the SHA-256 and the
+40-hex `CDHash` printed by `codesign --display --verbose=3 --arch arm64` on
+its extracted, strictly verified app. Sign those values for the same stable
+version from protected offline storage, not a local Homebrew receipt:
+
+```sh
+node scripts/release/mac-brew-enrollment.ts /trusted/desktop.json /trusted/enrollment.der \
+  "$VERSION" "$ZIP_SHA256" "$ARM64_CDHASH" /staging/new-registration < /secure/enrollment-private.pem
+```
+
+The [signer](mac-brew-enrollment.ts) self-verifies before writing a fresh
+directory. It does not measure, qualify, publish or install the archive.
+`Casks/irodori.rb` is the complete app-only recipe for the versioned GitHub
+ZIP. `Identities/VERSION.signed` contains the 64-byte signature followed by
+the exact UTF-8 identity including the recipe and installed code hash. Keep
+prior signed identities when advancing the recipe. A release identity is
+immutable; it says nothing about update freshness or restart consent.
+Never publish the staging directory automatically, sign with a discovery
+key, or treat a matching ad-hoc seal as Apple notarization.
+
+### Homebrew upgrade authorization
+
+**Private qualification only.** Review the source and target identities,
+the complete discovery history (especially migration warnings), and the
+qualified ZIP before signing. Use a fresh staging tap containing both
+`Identities` files and the target `Casks/irodori.rb`. Create its `Upgrades`
+directory and sign one explicitly supported starting version at a time:
+
+```sh
+node scripts/release/mac-brew-upgrade.ts /trusted/desktop.json /trusted/enrollment.der \
+  /private/desktop-v1.signed /staging/tap /private "$FROM" "$TO" \
+  "/staging/tap/Upgrades/$FROM-$TO.sig" < /secure/enrollment-private.pem
+```
+
+The [offline signer](mac-brew-upgrade.ts) verifies discovery, both identities,
+the target recipe and local archive. It writes a new 64-byte Ed25519 signature
+over the [reconstructed transition](../../src/main/desktop-updates/homebrew/proof.ts),
+not a command or a new feed. Any discovery refresh changes the digest; review
+and re-sign each approved pair. The publisher includes these signatures in
+the signed refresh. A detached signature alone cannot authorize an upgrade.
+If verification fails, a managed editor offers neither installation nor a
+manual ZIP. Check again after correcting the evidence.
+
+### Private Homebrew supervisor
+
+For **isolated qualification only**, on Apple Silicon with the locked Rust
+dependencies cached, stage a fresh kit outside the app:
+
+```sh
+node scripts/release/mac-brew-supervisor.ts /trusted/desktop.json /trusted/enrollment.der /staging/new-kit
+```
+
+The [builder](mac-brew-supervisor.ts) stages worker Node, `owner.mjs`, the
+native `irodori-brew` executable, `owner.lock`, a curl config disabling
+all protocols and a `pins.json` review output. It does not install, enroll,
+launch or trust anything. Verify all three code hashes independently. Both
+private editors must use the same reviewed pins: pass the absolute path of
+`pins.json` as `IRODORI_PRIVATE_BREW_SUPERVISOR` **at build time only**,
+with both registration inputs and `IRODORI_PRIVATE_BREW_SHARED=1`. The
+build embeds `homebrew-admission.json` including discovery policy under
+`out/main` for the signed replacement check. The public Mac wrapper
+rejects such a build. Never distribute it or use end-user profiles for tests.
+
+The private entry requires the exact managed paths, a separately provisioned
+`homebrew-supervisor` directory (0700) in the profile, the pinned kit, and an
+explicitly trusted single cask in the kit's `xdg/homebrew/trust.json`. No
+automatic provisioning or trust changes in the editor. The [separate installer](MACOS-BREW-DISTRIBUTION.md#private-setup-app)
+provisions the shared candidate only on confirmation. The worker checks the
+[pinned Homebrew and Ruby trees](MACOS-BREW-DISTRIBUTION.md#runtime-inventory),
+environment files, Gatekeeper status and fixed paths. Prepopulate the private Homebrew API cache
+for the OS. Git transports and curl protocols are disabled for the cask;
+Homebrew retains its extraction sandbox. This is not system-wide network
+isolation or a full audit of Homebrew and its dependencies.
+
+Only a reviewed operator, with the editor closed and the independent kit
+verified against the original build pins, may request `./node owner.mjs --recover`
+from the kit in a clean environment. This may reopen an already installed
+candidate. It never issues another upgrade. Preserve uncertain state for
+review; see [recovery](../../docs/desktop-update-research.md#private-homebrew-supervisor).
+The [public release gate](https://github.com/VaclavKlima/Irodori/issues/224)
+remains closed. This staging recipe is not authorization for an attended run.
+
+For the [isolated packaged editor trial](rehearsal/README.md), use the
+separate builder. Do not mix its trial-only companion, paths, local inputs or
+synthetic versions with this procedure or the release inventory below.
 
 ### Sign, verify, then publish
 

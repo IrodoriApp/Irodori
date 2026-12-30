@@ -5,8 +5,9 @@ import {
   highlightsFile,
   validateDesktopHistory,
   type DesktopRelease,
-} from '../../src/main/desktop-releases.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
+import { trialBaseVersion, trialVersions } from '../../src/main/desktop-updates/homebrew/layout.ts'
 
 // First release writing each format pair, newest change first, independent of platform.
 // The verification target checks the final pair against the application constants.
@@ -24,6 +25,11 @@ function plain(markdown: string) {
     .replace(/\*\*|`/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+export function requireReleaseHistory(history: DesktopRelease[]) {
+  if (history.some(({ version }) => trialVersions.includes(version)))
+    throw Error('Trial versions cannot enter the release history.')
 }
 
 export function desktopHistory(changelog: string, through: string): DesktopRelease[] {
@@ -52,11 +58,40 @@ export function desktopHistory(changelog: string, through: string): DesktopRelea
       throw new Error(`Missing desktop changelog entry for ${version}.`)
   }
   validateDesktopHistory(history)
+  requireReleaseHistory(history)
   return history
 }
 
-export async function stageDesktopHighlights(root: string, stage: string, version: string) {
-  const history = desktopHistory(await readFile(join(root, 'CHANGELOG.md'), 'utf8'), version)
+// Synthetic notes belong only to the independently signed, offline trial.
+// The public signer always calls desktopHistory on the real changelog.
+export function trialHistory(changelog: string, version: string) {
+  const index = trialVersions.indexOf(version)
+  if (index < 0) throw Error('Unknown trial version.')
+  const base = desktopHistory(changelog, trialBaseVersion)
+  const history = [...base]
+  for (const [step, number] of trialVersions.slice(0, index + 1).entries()) {
+    history.push({
+      ...base.at(-1)!,
+      version: number,
+      title: `Private Homebrew trial ${step + 1} of 3`,
+      highlight: step
+        ? `Check the restored photograph, edits and workspace after restart ${step}.`
+        : 'Use only the supplied copies of the test photos.',
+      migrationWarning: null,
+    })
+  }
+  validateDesktopHistory(history)
+  return history
+}
+
+export async function stageDesktopHighlights(
+  root: string,
+  stage: string,
+  version: string,
+  trial = false,
+) {
+  const changelog = await readFile(join(root, 'CHANGELOG.md'), 'utf8')
+  const history = trial ? trialHistory(changelog, version) : desktopHistory(changelog, version)
   const offline = JSON.stringify({ schema: 1, notice: skyModelNotice, history })
   await writeFile(join(stage, highlightsFile), offline)
   return offline

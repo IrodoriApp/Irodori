@@ -19,7 +19,7 @@ import {
   desktopChanges,
   highlightsFile,
   type DesktopFeed,
-} from '../../src/main/desktop-releases.ts'
+} from '../../src/main/desktop-updates/discovery/releases.ts'
 import { desktopHistory } from './desktop-highlights.ts'
 
 const legacy = '0.3.6'

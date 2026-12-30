@@ -32,7 +32,13 @@ import {
 import { validatePhotoDiagnosticsRequest } from '../shared/photo-diagnostics'
 import { configureAppIdentity } from './app-identity'
 import { configureDesktopIdentity, desktopIcon } from './desktop-identity'
-import { appUpdates } from './desktop-update-app'
+import {
+  addBrewEnrollment,
+  addSetupVerification,
+  admitManagedUpdate,
+  appUpdates,
+  configureBrewTrial,
+} from './desktop-updates/app'
 import { DisplayState } from './display-state'
 import { MutterOutputModes, usesMutterOutputModes } from './mutter-output-mode'
 import { connectDevelopmentSupervisor } from './development-lifecycle'
@@ -66,6 +72,7 @@ import { createAppWindow, notifyWhileAway, showMainWindow } from './window-prese
 
 const importDevices = new ImportDevices()
 
+configureBrewTrial()
 configureAppIdentity(app)
 configureDesktopIdentity()
 app.enableSandbox()
@@ -551,26 +558,32 @@ function createWindow(): void {
 app
   .whenReady()
   .then(async () => {
+    const managedUpdate = await admitManagedUpdate()
     if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)
       developmentSupervisor = connectDevelopmentSupervisor(requestQuit)
-    Menu.setApplicationMenu(
+    const menu =
       process.platform === 'darwin'
         ? Menu.buildFromTemplate([
             { role: 'appMenu' },
             { role: 'editMenu' },
             { role: 'windowMenu' },
           ])
-        : null,
-    )
-
+        : null
     resourceService = new ResourceService(app.getPath('userData'))
     await resourceService.open()
 
     const service = appUpdates((view) => {
       if (mainWindow && !mainWindow.webContents.isDestroyed())
         mainWindow.webContents.send('updates:changed', view)
-    })
+    }, managedUpdate)
     updates = service
+    if (menu) {
+      const available = () =>
+        !quitPending && !picking && workspaceDocument && mainWindow?.isFocused() ? mainWindow : null
+      addBrewEnrollment(menu, available)
+      await addSetupVerification(menu, service, available, pickPhotoPaths)
+    }
+    Menu.setApplicationMenu(menu)
     handleLibraryRequest('updates:start', (event) => {
       trusted(event)
       return service.start(async () => {
@@ -580,6 +593,7 @@ app
           !workspaceDocument ||
           workspaceDocument !== event.senderFrame ||
           !encoder?.hdrAvailable ||
+          (process.platform === 'darwin' && !encoder.heic.available) ||
           !nativeCpu ||
           quitPending
         )

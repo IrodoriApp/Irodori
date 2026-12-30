@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 import { machine } from 'node:os'
 import { promisify } from 'node:util'
-import { compareStableVersions, type DesktopBuild, type DesktopFeed } from './desktop-releases'
-import { settingsFiles } from './resource-settings'
+import { compareStableVersions, type DesktopBuild, type DesktopFeed } from './releases.ts'
+import { settingsFiles } from '../../resource-settings.ts'
 
 export type DesktopRuntime =
   | { platform: 'darwin'; arch: 'arm64'; productVersion: string }
@@ -12,6 +12,12 @@ export type DesktopRuntime =
 function productVersion(value: string) {
   if (!/^[1-9]\d{0,8}(?:\.(?:0|[1-9]\d{0,8})){1,2}$/.test(value)) return null
   return value.split('.').length === 2 ? `${value}.0` : value
+}
+
+export function supportsMacOS(installed: string, minimum: string) {
+  const actual = productVersion(installed)
+  const required = productVersion(minimum)
+  return !!actual && !!required && compareStableVersions(actual, required) >= 0
 }
 
 // Inspect the providers actually mapped into this process. Do not infer exported
@@ -76,11 +82,8 @@ export async function desktopRuntime(signal: AbortSignal): Promise<DesktopRuntim
 
 function supports(build: DesktopBuild, runtime: DesktopRuntime) {
   if (build.arch !== runtime.arch || build.platform !== runtime.platform) return false
-  if (build.platform === 'darwin' && runtime.platform === 'darwin') {
-    const installed = productVersion(runtime.productVersion)
-    const required = productVersion(build.requirements.minimumMacOS)
-    return installed && required && compareStableVersions(installed, required) >= 0
-  }
+  if (build.platform === 'darwin' && runtime.platform === 'darwin')
+    return supportsMacOS(runtime.productVersion, build.requirements.minimumMacOS)
   if (build.platform !== 'linux' || runtime.platform !== 'linux') return false
   const requirements = build.requirements
   return (

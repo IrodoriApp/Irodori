@@ -4,10 +4,13 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock } from 'node:test'
-import { maxDesktopFeedBytes, verifyDesktopFeed } from '../src/main/desktop-releases'
-import { bazziteRuntime, selectDesktopUpdate } from '../src/main/desktop-update-runtime'
-import { desktopUpdateSource, fetchDesktopFeed } from '../src/main/desktop-update-source'
-import { DesktopUpdates, type DesktopUpdateOptions } from '../src/main/desktop-updates'
+import {
+  maxDesktopFeedBytes,
+  verifyDesktopFeed,
+} from '../src/main/desktop-updates/discovery/releases'
+import { bazziteRuntime, selectDesktopUpdate } from '../src/main/desktop-updates/discovery/runtime'
+import { desktopUpdateSource, fetchDesktopFeed } from '../src/main/desktop-updates/discovery/source'
+import { DesktopUpdates, type DesktopUpdateOptions } from '../src/main/desktop-updates/coordinator'
 import { settingsFiles } from '../src/main/resource-settings'
 import type { UpdateView } from '../src/shared/desktop-updates'
 import { build, config, feed, highlights, linux, mac, signed } from './desktop-updates.helpers'
@@ -429,6 +432,23 @@ test('quiet checks wait for startup, respect the last attempt across restarts an
   } finally {
     mock.timers.reset()
   }
+})
+
+test('a failed managed check never offers manual ZIP installation or opens a browser', async () => {
+  const app = await launch({
+    installer: {
+      inspect: async () => {
+        throw Error('Missing or unverified registration')
+      },
+    },
+  })
+  await app.check()
+  expect(view).toMatchObject({ status: 'failed', offer: null })
+  expect(view.message).toContain('Homebrew')
+  expect(() =>
+    app.openLink(createHash('sha256').update(response).digest('hex'), 'download'),
+  ).toThrow()
+  expect(links).toEqual([])
 })
 
 test('one-click consent is scoped to one uninterrupted routine transfer and a short final drain', async () => {

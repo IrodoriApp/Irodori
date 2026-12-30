@@ -43,6 +43,19 @@ and closed stores through two simulated managed restarts on Apple Silicon.
 The harness supplies the next version, not Homebrew or LaunchServices.
 `desktop-update-brew` checks transfer and cache refusals with local inputs.
 
+For [resumable release preparation](../scripts/release/README.md#resumable-release-preparation),
+run `npm run verify -- --target desktop-release-manager --target desktop-releases --target verification`.
+`desktop-release-manager` uses disposable Git commits, synthetic archives and
+local command doubles. It checks independent platform progress, delayed draft
+and asset visibility, lost responses across CLI invocations, conflicting IDs,
+source drift, tampering and interrupted private transfers. A stale list after
+a retry must not cause another draft creation attempt. An independent sender
+must pin the same draft before upload and refuse a replacement on retry. The manager tests
+never contact GitHub, build a real package or sign anything. `desktop-releases`
+does sign synthetic feeds with disposable test keys and checks trial rejection
+at ordinary signing and Pages staging. Real Bazzite packaging
+and hosted exchange require [separate verification](https://github.com/VaclavKlima/Irodori/issues/265).
+
 The explicit Node target `desktop-update-helper` builds the [offline Rust
 prototype](../native/irodori-update-helper/README.md) with locked, cached Cargo
 dependencies. It uses disposable packages, simulated process and launch evidence
@@ -54,6 +67,118 @@ It checks the public entry, native product version, local signed offer, legacy
 catalog migration, original and backup hashes, checkpoint, Undo/Redo, display
 preference and offline notes. No test-account enrollment, private helper,
 production key or real browser download is involved.
+
+### Homebrew registration
+
+`npm run verify -- --target desktop-update-enrollment --target desktop-updates-ui`
+checks [registration](desktop-update-research.md#homebrew-enrollment) separately
+from transfers. On an active Apple Silicon desktop, it runs a temporary signed
+copy of `/bin/cat` inside a disposable app structure with Homebrew 7.0.18-shaped
+receipts. It verifies the actual process and bundle, signed recipe, consent,
+changed receipts, profile isolation, refusal and removal. The unconfigured
+hidden editor must have no registration command. This does not run Homebrew,
+launch a packaged editor, test the native confirmation sheet or qualify a tap.
+
+### Homebrew handoff
+
+```sh
+npm run verify -- --target desktop-update-handoff --target desktop-update-enrollment --target desktop-update-brew --target desktop-releases --target desktop-updates --target desktop-updates-ui --target shutdown-model --target shutdown-ui --target desktop-update-brew-ui
+```
+
+On an active Apple Silicon desktop with over 6 GiB free, the explicit
+`desktop-update-handoff` target uses the [registration fixture](#homebrew-registration),
+ephemeral signing keys, local streams and a private cache. It verifies
+transition signing, cancellation, discard, interrupted transfer recovery,
+refusal of replacement files and unknown residue, cache restoration, expiry,
+confirmed saves, an exclusive watcher, real non-GUI process exit and
+refusal on changed trust or uncertain installation. The cask operation
+is simulated, including a false success with the old receipt. No host
+Homebrew invocation, live download, Gatekeeper approval or relaunch.
+See [private handoff and release limits](desktop-update-research.md#private-homebrew-handoff).
+
+### Homebrew supervisor
+
+```sh
+npm run verify -- --target desktop-update-supervisor --target desktop-update-helper --target desktop-update-handoff --target desktop-update-enrollment --target desktop-update-brew --target desktop-releases --target desktop-updates --target desktop-updates-ui --target shutdown-model --target shutdown-ui --target desktop-update-brew-ui --target app-identity
+```
+
+In addition to the handoff prerequisites, use local APFS, Rust 1.89+ with
+the locked dependencies cached, and an Apple SDK supporting macOS 26.
+`desktop-update-supervisor` builds both the private native executable and
+a separate non-GUI rehearsal. It runs the detached owner against ephemeral
+signed fixtures, real process exit and Unix peer checks, APFS clones and
+exchanges, a temporary profile, and simulated cask and launch results. It
+interrupts final retirement on either side of the installation lock unlink
+and checks that an unexplained or substituted lock still blocks recovery.
+The ZIP and refusal fixtures use quarantine; the locally compiled process
+used for admission and health does not request Gatekeeper approval.
+No installed app, host cask, real photo library, external download or
+LaunchServices call is part of this target. See the [limits and separate
+disk trial](desktop-update-research.md#evidence-and-limits).
+
+For the [HEIC-enabled native Setup trial](../scripts/release/rehearsal/README.md)
+add `--target desktop-update-distribution --target heic --target native-hdr-mask-capability --target export-encoder-selection`
+to the command above. The transfer target covers the exact local discovery,
+signed refresh metadata and archive paths,
+the final version, wrong URLs, missing and corrupt archives and separation
+from the real changelog. The editor fixture edits the Sony RAW and checks
+the 0.3.13 and 0.3.14 notes, saved history, checkpoint and Redo on restart.
+It still simulates the installer. Do not run `desktop-package` on a trial:
+that target supplies an isolated profile switch, which these builds must refuse.
+
+### Homebrew distribution staging
+
+Add `--target desktop-update-distribution` to the [supervisor checks](#homebrew-supervisor).
+On Apple Silicon this exercises the [offline publisher and verifier](../scripts/release/MACOS-BREW-DISTRIBUTION.md)
+with disposable keys, an ad-hoc signed non-GUI test bundle, a real `ditto`
+ZIP and an inert supervisor. It checks a first release and a signed forward
+transition, stale and altered inputs, key separation, output isolation,
+manual admission, first-install planning, collisions, migration warnings
+and rejection of incomplete or replayed setup confirmations. It tests
+the outer Setup signature with inert bytes and the runtime inventory
+on a small disposable tree. `desktop-update-supervisor` also checks that
+a failed runtime recheck after backup cannot start a cask writer. The handoff
+target also checks metadata-only discovery, consented tap refresh, receipt
+and registration continuity, stale trust, changed locks and ZIP refusal.
+See the [separate disk rehearsal](../scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-and-refresh-rehearsal).
+The background selection does not evaluate
+Ruby, run the kit, change a real profile or visit a release URL. The
+`preflight` CLI additionally checks the real console user, OS, disk,
+Gatekeeper and pinned Homebrew installation; use the isolated planning
+fixture for automated tests, not a user's profile.
+
+For the [manual Setup bridge](../scripts/release/MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge)
+run `desktop-update-distribution`, `desktop-updates` and `desktop-updates-ui`
+with `npm run verify` and one `--target` per ID. The distribution fixture
+checks the three signatures, selected build, migration warnings, rollback
+protection, changed profile, replaced ZIP, missing proof, mismatched embedded
+trust and quarantine preservation. The hidden editor checks that the command
+is absent without provisioning. Separately test a packaged bridge on an
+approved account: cancel, verify, **Done**, **Show in Finder**, stale files
+and macOS approval. Never run these private builds against a personal profile.
+
+### First Mac download
+
+`npm run verify -- --target desktop-update-bridge --target desktop-update-distribution --target desktop-releases --target verification`
+exercises the [offline trust tools](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download).
+Use Node 24+, an active Apple Silicon Mac with command-line tools and
+Playwright's matching headless Chromium installed. Disposable public pins,
+an inert ad-hoc sealed bundle and a two-block ZIP exercise role and floor
+checks, separate review and signing, replacement, expiry, cancellation and
+an offline file picker. It does not use a real profile, launch Irodori,
+contact production services or qualify Safari, the publisher's identity,
+offline backup custody or Gatekeeper. Never use production keys for tests.
+
+### Mac release key recovery
+
+`npm run verify -- --target desktop-release-keys --target desktop-update-bridge --target desktop-update-distribution --target desktop-releases --target desktop-update-enrollment --target desktop-update-handoff --target verification`
+also exercises disposable key creation, explicit approval, backup read-back,
+loss of the original directory, restoration, public-only handoff from a
+separate encrypted copy, and wrong-role, stale, corrupt or missing inputs.
+The [owner's offline check](../scripts/release/MACOS-RELEASE-KEYS.md#prove-recovery-without-1password)
+requires a separate terminal exercise. The vault is simulated. No live CLI authentication,
+1Password account, Touch ID or real signing directory is used. Only the
+owner should run the [separate disposable vault rehearsal](../scripts/release/MACOS-RELEASE-KEYS.md#rehearse-first).
 
 ### Homebrew download only
 
@@ -122,7 +247,10 @@ rendition**, not to the other encoder's rounding pattern. See the
 
 `desktop-package --foreground` verifies isolated offline startup, real RAW import,
 Maximum and Custom HDR Q100 against an independent SDR export, reopening the
-published HDR file after restart, and absence of retired presentation assets. Package
+exported HDR JPEG and HEIC after restart, and absence of retired presentation assets.
+Before requesting HDR statistics, wait for the exact photo and revision to
+report both `presented` and `nativeEditingReadyMs`. The SDR primary alone
+can appear before the editing request that would cancel statistics. Package
 only the selected native mask/codec hosts and current workers; independent scalar
 references, experiment code and toolchains stay outside production bundles.
 

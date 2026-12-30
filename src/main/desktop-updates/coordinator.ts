@@ -5,27 +5,28 @@ import {
   type UpdateAction,
   type UpdateLink,
   type UpdateView,
-} from '../shared/desktop-updates'
-import type { UpdateHandoff, UpdateInstaller, VerifiedInstall } from './desktop-update-install'
-import { skyModelNotice } from '../shared/sky-model-license'
+} from '../../shared/desktop-updates'
+import {
+  restartLifetime,
+  type UpdateHandoff,
+  type UpdateInstaller,
+  type VerifiedInstall,
+} from './install'
+import { skyModelNotice } from '../../shared/sky-model-license'
 import {
   compareStableVersions,
   desktopChanges,
   verifyDesktopFeed,
   type DesktopBuild,
   type DesktopRelease,
-} from './desktop-releases'
-import { desktopRuntime, selectDesktopUpdate } from './desktop-update-runtime'
-import {
-  desktopUpdateSource,
-  fetchDesktopFeed,
-  type DesktopUpdateConfig,
-} from './desktop-update-source'
-import { bundledHistory, DesktopUpdateStore } from './desktop-update-store'
+} from './discovery/releases'
+import { desktopRuntime, selectDesktopUpdate } from './discovery/runtime'
+import type { verifySetupDownload } from './setup/verify'
+import { desktopUpdateSource, fetchDesktopFeed, type DesktopUpdateConfig } from './discovery/source'
+import { bundledHistory, DesktopUpdateStore } from './store'
 
 const hour = 60 * 60 * 1000
 const downloadIntentLifetime = 10 * 60_000
-const restartLifetime = 120_000
 const unavailable = 'Update checks are not configured for this build.'
 const storageFailure = 'Update settings could not be read or saved. Checks are disabled.'
 const invalidFeed = 'Could not verify the release list. Check the date and time or try again later.'
@@ -74,6 +75,7 @@ export class DesktopUpdates {
     install?: VerifiedInstall
   }
   private operation?: Operation
+  private retiring?: Promise<void>
   private view: UpdateView = {
     status: 'unavailable',
     message: unavailable,
@@ -182,8 +184,20 @@ export class DesktopUpdates {
   private expire() {
     if (!this.active) return
     const now = this.now()
-    if (!Number.isSafeInteger(now) || now < this.active.issuedAt || now >= this.active.expiresAt)
+    if (!Number.isSafeInteger(now) || now < this.active.issuedAt || now >= this.active.expiresAt) {
+      const retire = this.active.install?.expire
+      const pending = this.operation?.done
       this.update('failed', invalidFeed)
+      // An interrupted transfer or watcher still owns its files until it
+      // unwinds. Do not race discard against either of them.
+      if (retire)
+        this.retiring = Promise.resolve(pending)
+          .then(retire)
+          .catch(() => {
+            // An unrecognized cache must never be recursively cleared on expiry.
+            console.warn('Could not safely remove the expired desktop update.')
+          })
+    }
   }
 
   resume() {
@@ -265,6 +279,7 @@ export class DesktopUpdates {
     let failure = storageFailure
     try {
       await this.store.save({ checkedAt: this.now() })
+      await this.retiring
       signal.throwIfAborted()
       failure = 'Could not confirm compatibility with this system.'
       const runtime = await (this.options.runtime ?? desktopRuntime)(signal)
@@ -310,11 +325,25 @@ export class DesktopUpdates {
       if (this.options.installer) {
         // v1 is never authority to install. A separate local signed proof
         // must match these exact bytes, including skipped migration warnings.
-        install = await this.options.installer.inspect(build, digest).catch(() => undefined)
+        const { revision, issuedAt, expiresAt } = feed
+        // A managed profile cannot start the shared ZIP at the manual path.
+        failure = 'Could not verify the Homebrew update. Keep editing and check again later.'
+        install = await this.options.installer.inspect(
+          build,
+          { installed, digest, revision, issuedAt, expiresAt },
+          signal,
+        )
         signal.throwIfAborted()
         if (this.stopped) return
-        if (install && (install.expiresAt > feed.expiresAt || install.issuedAt < feed.issuedAt))
-          install = undefined
+        if (
+          !Number.isSafeInteger(install.issuedAt) ||
+          !Number.isSafeInteger(install.expiresAt) ||
+          install.expiresAt > feed.expiresAt ||
+          install.issuedAt < feed.issuedAt ||
+          install.issuedAt > this.now() ||
+          install.expiresAt <= this.now()
+        )
+          throw new Error(failure)
       }
       this.active = {
         build,
@@ -374,13 +403,51 @@ export class DesktopUpdates {
 
   openLink(id: string, link: UpdateLink) {
     const build = this.requireOffer(id)
-    if (this.active?.install) throw new Error('Review the managed update instead.')
+    if (this.managed) throw new Error('Review the managed update instead.')
     if (link !== 'release' && link !== 'download') throw new Error('Invalid update link.')
     return this.options.openExternal(link === 'release' ? build.releaseUrl : build.url)
   }
 
   get managed() {
     return !!this.options.installer
+  }
+
+  // The offline bridge never races a live check or adopts a managed copy.
+  // Retain the same rollback barrier as discovery, not a reusable approval.
+  async acceptSetup(result: Awaited<ReturnType<typeof verifySetupDownload>>) {
+    await this.opening
+    const { installed, discovery } = result
+    const local = this.history.at(-1)
+    const { lastLaunch, trusted } = this.store.current
+    if (
+      this.stopped ||
+      this.options.config ||
+      this.managed ||
+      this.view.automatic === null ||
+      !local ||
+      installed.version !== local.version ||
+      installed.catalogVersion !== local.catalogVersion ||
+      installed.settingsVersion !== local.settingsVersion ||
+      lastLaunch !== installed.version ||
+      (trusted &&
+        (trusted.revision > discovery.revision ||
+          (trusted.revision === discovery.revision &&
+            (trusted.digest !== discovery.digest || trusted.expiresAt !== discovery.expiresAt))))
+    )
+      throw Error('Incompatible or superseded Setup download.')
+    await this.store.checkCurrent()
+    await result.check()
+    if (this.stopped) throw Error('The editor is closing.')
+    if (trusted?.revision !== discovery.revision) {
+      const { revision, digest, expiresAt } = discovery
+      await this.store.save({ trusted: { revision, digest, expiresAt } })
+    }
+    return async () => {
+      await this.store.checkCurrent()
+      await result.check()
+      if (this.stopped || this.store.current.trusted?.digest !== discovery.digest)
+        throw Error('Setup review is no longer current.')
+    }
   }
 
   interruptRestart() {
@@ -504,13 +571,17 @@ export class DesktopUpdates {
           const idle = () => !this.stopped && authorized() && handoff.idle()
           if (!idle()) return ready('Finish active work before restarting.')
           show({ phase: 'restarting' }, 'Checking the update before restart…')
-          const outcome = await install.restart(idle, (drained) => {
-            if (!idle()) return Promise.resolve('kept-open')
-            return handoff.shutdown(async () => {
-              if (!authorized()) throw new Error('Update consent interrupted.')
-              await drained()
-            }, authorized)
-          })
+          const outcome = await install.restart(
+            idle,
+            (drained) => {
+              if (!idle()) return Promise.resolve('kept-open')
+              return handoff.shutdown(async () => {
+                if (!authorized()) throw new Error('Update consent interrupted.')
+                await drained(authorized)
+              }, authorized)
+            },
+            restartStarted + restartLifetime,
+          )
           if (outcome === 'kept-open' && !authorized()) ready()
           else if (outcome === 'kept-open')
             show(
@@ -524,7 +595,11 @@ export class DesktopUpdates {
       } catch {
         if (operation.step === 'restart' && cancel.signal.aborted) ready()
         else if (operation.step === 'download' || operation.step === 'update-now')
-          available('Could not download or verify the update. Check free space and try again.')
+          available(
+            cancel.signal.aborted
+              ? undefined
+              : 'Could not download or verify the update. Check free space and try again.',
+          )
         else if (action === 'retry-save')
           show({ phase: 'unsaved', error: 'Saving could not be confirmed.' }, '')
         else ready('Could not complete the request. Keep editing or check for updates again.')
@@ -553,6 +628,7 @@ export class DesktopUpdates {
     if (operation?.step === 'download' || operation?.step === 'update-now') operation.cancel.abort()
     return Promise.all([
       this.store.drain(),
+      operation?.step === 'restart' ? undefined : this.retiring,
       operation?.step === 'restart' ? undefined : operation?.done,
     ]).then(() => {})
   }

@@ -58,6 +58,14 @@ configuration in main. Only a packaged launch without an explicit isolated
 check. The dedicated hidden fixture injects an in-memory response, ephemeral pin
 and inert browser adapter in the unpackaged test entry only.
 
+The [private Mac bridge](../scripts/release/MACOS-BREW-DISTRIBUTION.md#offline-manual-setup-bridge)
+is mutually exclusive with that online configuration and with Homebrew
+enrollment. **Irodori → Verify Irodori Setup…** is a native command on the
+manual copy only. Its file picker uses the main-process picker guard. No
+IPC, environment variable at launch or downloaded file provisions trust.
+Verification can advance the existing device-local revision barrier, but
+never extracts, launches or adopts the download.
+
 Main starts after workspace restoration. It checks locally for Apple Silicon macOS
 using Electron’s product version, or Bazzite x86-64 using `ID=bazzite` and the
 version definitions of the mapped system `libc` and `libstdc++` providers. Linux
@@ -66,9 +74,12 @@ requires readable `/proc/self/maps`, providers under `/usr/lib64` or `/lib64` an
 a kernel number or tested distro version never supplies an ABI floor. Measure
 the actual package requirements separately as described in the release contract.
 
-Checks fetch only `https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed`
+Manual-install checks fetch only `https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed`
 without redirects, cookies or personalization (ordinary network addressing still
-applies). The total timeout is 15 seconds and the body cap is 256 KiB. Verification
+applies). Only a registered private shared Mac candidate with an eligible offer
+also checks [signed Homebrew evidence](../scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
+at `updates/homebrew-v1.json` on the same origin. The total check timeout is
+15 seconds and the body cap is 256 KiB per response. Feed signature verification
 precedes parsing. `desktop-updates.json` in Electron user data is a bounded local
 record of preference, skip, last check attempt, highest authenticated revision,
 SHA-256 and expiry, plus successful launch and notes range. Unreadable state
@@ -81,7 +92,11 @@ change the automatic preference. A new check retires the previous offer; expiry,
 resume and link use recheck freshness. Only a trusted button click can ask main
 to open a verified release or archive in the external browser. **Public
 packages** have no in-app transfer, replacement, restart or service after
-quit. Only the isolated, unpackaged test launcher supplies an inert installer.
+quit. The [private Homebrew handoff](desktop-update-research.md#private-homebrew-handoff)
+requires a [separately pinned supervisor](desktop-update-research.md#private-homebrew-supervisor)
+that the public entry does not supply. Only a private managed build waits
+for startup admission before opening resource settings and the photo library.
+The isolated, unpackaged editor tests use an inert installer.
 See the [managed update decision](desktop-update-research.md) and
 [verification runbook](testing.md#desktop-updates).
 
