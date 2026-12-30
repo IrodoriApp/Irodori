@@ -16,7 +16,8 @@ export const brewTap = 'vaclavklima/irodori'
 export const brewToken = 'irodori'
 export const brewApp = 'Irodori.app'
 export const brewAppDirectory = 'Irodori (Homebrew)'
-export const lastPreEnrollment = '0.3.14'
+// A manual ZIP with signed discovery still lacks the managed startup handoff.
+export const lastPreEnrollment = '0.3.15'
 const [tapOwner, tapName] = brewTap.split('/')
 export const tapDirectory = join('Library/Taps', tapOwner, `homebrew-${tapName}`)
 

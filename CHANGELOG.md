@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.15 — Desktop update checks and release notes
+
+- In builds with update checks enabled, Irodori quietly checks for a compatible download after startup. Choose **Update** beside Settings to review it, or keep editing. Checking never downloads or installs the app.
+- Open the version in the status bar for **About Irodori**. You can turn automatic checks off, check manually, or read **What’s new** offline. Unconfigured builds stay offline.
+- Installation remains manual. There is no catalog or folder format change since 0.3.9. If upgrading from an earlier version, read the [shared-folder warning](docs/install.md#before-upgrading).
+
 ## 0.3.14 — Revisit edited photos and compare masks
 
 - Return to an edited RAW or toggle a mask to see a matching saved preview while full detail loads. A first visit or a new combination of masks can still take longer.
