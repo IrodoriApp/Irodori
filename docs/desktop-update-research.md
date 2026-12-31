@@ -247,13 +247,37 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   [Stock Sparkle](https://github.com/VaclavKlima/Irodori/issues/230) did
   not preserve quarantine, and [Finder](https://github.com/VaclavKlima/Irodori/issues/229)
   required manual installation. None is a fallback for a failed cask update.
+- [Private editor trial decision #234](https://github.com/VaclavKlima/Irodori/issues/234):
+  **stop before launching the editor with Sparkle 2.11.0**. In 17 loopback
+  information checks, the delegate vetoed nine differences from the signed
+  offer; no ZIP was requested. The [stock installer](https://github.com/sparkle-project/Sparkle/blob/bef2743ccad93e1c04e70c44cd80252d90d2637f/Autoupdate/AppInstaller.m#L754-L771)
+  can advance on ordinary quit and start cleanup before editor health.
+  Reconsider only if one owner can retain the verified download, preserve
+  quarantine, require fresh restart consent and recover independently.
+- [One-click prototype #235](https://github.com/VaclavKlima/Irodori/issues/235):
+  one trusted action reached strict shutdown in the hidden editor. A failed
+  save kept it open; retry did not install. Two isolated roots on this Mac
+  staged the **same** 821,525,799-byte editor ZIP with separate enrollment
+  records. Only inert fixtures exercised the APFS exchange, interruption
+  and recovery. No packaged editor was launched in this experiment.
+- [Attended Homebrew upgrades #236](https://github.com/VaclavKlima/Irodori/issues/236):
+  a disposable Electron app, not Irodori, needed initial approval in a
+  Standard account. With Homebrew 7.0.18, both loopback upgrades retained
+  quarantine on 607/607 entries and reopened without another Gatekeeper
+  prompt. Click to ready took 45.565 s and 10.158 s. The first included
+  declining Python’s local network request. Homebrew removed its backups
+  before app health; the independent copies were verified, not restored.
 - [Two private editor upgrades](https://github.com/VaclavKlima/Irodori/issues/237)
   via isolated Homebrew 7.0.18 reopened automatically after one initial
   approval. Both retained quarantine on all 16,623 entries, RAW edits, five
   history snapshots, checkpoint, workspace, SDR preference and originals.
-  Download event to ready: 52.183 s and 39.248 s with **local ZIPs**.
-  Simulated launcher non-dispatch restored the preceding app and receipt;
-  that does not prove recovery after ambiguous dispatch or data access.
+  Download event to ready: 52.183 s (0.3.9 → 0.3.10) and 39.248 s
+  (0.3.10 → 0.3.11) with **local ZIPs**. The retired `mac-brew-package.ts`
+  built the kit; `brew-helper.py` ran `prepare`, `install 0.3.9` and
+  `report 0.3.11` after quit. Both accounts removed their test trees.
+  A [separate rehearsal](https://github.com/VaclavKlima/Irodori/issues/237#issuecomment-7874608849)
+  restored the preceding app and receipt after simulated launcher non-dispatch,
+  not after ambiguous dispatch or data access.
 - [Download qualification](https://github.com/VaclavKlima/Irodori/issues/238)
   verified the real 0.3.6 ZIP through the private cache without installing
   it. A separate benchmark reduced median full verification from 4.080 to

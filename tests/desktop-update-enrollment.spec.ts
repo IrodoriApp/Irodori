@@ -93,7 +93,7 @@ test('the offline signer stages only a fixed recipe and an independent enrollmen
   expect(() =>
     verifyBrewIdentity(seal(Buffer.concat([result.payload, Buffer.from(' ')])), version, key),
   ).toThrow()
-  for (const v of ['0.3.11', '0.3.13', '0.3.14', '1.2.3-beta', '../1.2.3', '1.2.3\n'])
+  for (const v of ['0.3.11', '0.3.13', '0.3.14', '0.3.15', '1.2.3-beta', '../1.2.3', '1.2.3\n'])
     expect(() => brewIdentity(v, archive, cdhash)).toThrow()
   expect(() => brewIdentity(version, 'not a digest', cdhash)).toThrow()
   expect(() => brewIdentity(version, archive, 'invalid')).toThrow()
