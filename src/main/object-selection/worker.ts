@@ -13,7 +13,14 @@ import { packObjectSelectionPrompts } from './prompts'
 import { AUTOMATIC_SELECTION_ID, loadAutomaticSelectionGraph } from './automatic-model'
 import { refineAutomaticSelection } from './automatic-gpu'
 import { backgroundCoverage } from './automatic-coverage'
-import { prepareSkyInput, skyGuideEdge, skyInputEdge, skyScoreShape, SkyPrediction } from './eomt'
+import {
+  noSkyMessage,
+  prepareSkyInput,
+  skyGuideEdge,
+  skyInputEdge,
+  skyScoreShape,
+  SkyPrediction,
+} from './eomt'
 import { maskCapabilities } from '../../shared/masks'
 import type {
   ObjectSelectionPrepared,
@@ -137,7 +144,7 @@ async function automatic(
       gpu.close()
       gpu = await createObjectSelectionGpu(guideEdge)
     }
-    const guide = await gpu.preprocess(rgba, source.width, source.height)
+    const guide = await gpu.preprocess(rgba, source.width, source.height, Boolean(sky))
     const coverage = await refineAutomaticSelection(
       gpu.device,
       rgba,
@@ -149,6 +156,7 @@ async function automatic(
       sky?.foliage(guide),
     )
     if (gpu.failure) throw new Error(gpu.failure)
+    if (sky && !coverage.some(Boolean)) throw new Error(noSkyMessage)
     await sharp(coverage, { raw: { width: source.width, height: source.height, channels: 1 } })
       .toColourspace('b-w')
       .png()

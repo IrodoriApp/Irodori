@@ -1,3 +1,11 @@
+// Match sharp's 8-bit composite over black for the guide and native foliage colors.
+export const skyRgb = `
+fn skyRgb(pixel:u32)->vec3f {
+ let rgb=vec3u(pixel&255u,(pixel>>8u)&255u,(pixel>>16u)&255u);
+ return vec3f(rgb*(pixel>>24u)/255u)/255.;
+}
+`
+
 // Project scores back through the unpadded part of the 640² input. Interpolate
 // before choosing labels so that a narrow opening can survive the reduction.
 export const projectSky = `

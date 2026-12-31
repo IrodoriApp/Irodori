@@ -8,10 +8,13 @@ export const skyGuideEdge = 128
 export const skyClass = 119
 export const treeClass = 116
 export const skyScoreShape = [1, 133, 160, 160] as const
+export const noSkyMessage =
+  'No sky was found. Existing masks are unchanged. Use Paint/Erase or indicate an object instead.'
 
 export async function prepareSkyInput(rgba: Buffer, width: number, height: number) {
+  // Match the guide and padding even when sharp skips resizing a 640-pixel input.
   const { data, info } = await sharp(rgba, { raw: { width, height, channels: 4 } })
-    .removeAlpha()
+    .flatten({ background: '#000000' })
     .resize(skyInputEdge, skyInputEdge, { fit: 'inside', kernel: 'linear' })
     .raw()
     .toBuffer({ resolveWithObject: true })
@@ -59,10 +62,7 @@ export class SkyPrediction {
         (this.winner[i] === skyClass && s > 0.85) || (this.winner[i] === treeClass && s > 0.15),
       ),
     )
-    if (!mask.some(Boolean))
-      throw new Error(
-        'No sky was found. Existing masks are unchanged. Use Paint/Erase or indicate an object instead.',
-      )
+    if (!mask.some(Boolean)) throw new Error(noSkyMessage)
     return mask
   }
 

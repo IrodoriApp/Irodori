@@ -44,7 +44,9 @@ preserve accepted settings. Retry uses a new GPU worker; CPU fallback is disable
 
 The existing native ONNX Runtime Node **1.31.1 WebGPU** worker owns both pinned
 FP32 models. Sky uses TU/e EoMT-S COCO. In the isolated worker, sharp/libvips
-fits RGB inside 640 × 640 once using linear sampling. The worker packs
+composites transparent pixels over black before fitting RGB inside 640 × 640
+once using linear sampling. The sky guide and native refinement use the same
+colors. Fully transparent pixels receive zero sky coverage. The worker packs
 ImageNet-normalized RGB and luminance views with black padding on the right
 or bottom. Both views run sequentially to pick up strongly colored sunsets.
 The graph produces 133 class scores on a 160 × 160 grid. Dawn bilinearly

@@ -99,6 +99,17 @@ test('sky inputs preserve aspect, black padding and independent luminance normal
   }
 })
 
+test('sky input composites transparent colors consistently across the resize boundary', async () => {
+  for (const width of [639, 640, 641]) {
+    for (const alpha of [0, 128, 255]) {
+      const rgba = Buffer.alloc(width * 427 * 4, Buffer.from([197, 84, 38, alpha]))
+      const image = await prepareSkyInput(rgba, width, 427)
+      const packed = image.normalize(false)
+      expect((packed[0] * 0.229 + 0.485) * 255).toBeCloseTo(Math.floor((197 * alpha) / 255), 4)
+    }
+  }
+})
+
 test('automatic modes omit guides, preserve the frozen destination, and refuse ambiguous requests', () => {
   const request = { photoId: 'a'.repeat(64), expectedRevision: 4, gridIdentity: 'b'.repeat(64) }
   for (const selection of ['sky', 'background'] as const) {

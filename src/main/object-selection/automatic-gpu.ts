@@ -1,4 +1,4 @@
-import { foliageShader } from './sky-shaders'
+import { foliageShader, skyRgb } from './sky-shaders'
 import type { SkyPrediction } from './eomt'
 
 /** Fast RGB guided filtering, radius 4 for EoMT and 8 otherwise, epsilon 0.001 on the model grid.
@@ -61,7 +61,7 @@ const coefficients =
 }`
 const reconstruction = (sky: boolean) =>
   common +
-  (sky ? foliageShader : '') +
+  (sky ? skyRgb + foliageShader : '') +
   `
 @group(0) @binding(1) var<storage,read> input:array<vec4f>;
 @group(0) @binding(2) var<storage,read> rgba:array<u32>;
@@ -72,7 +72,7 @@ fn coverage(pixel:u32)->u32 {
  let top=mix(input[lo.y*p.edge+lo.x],input[lo.y*p.edge+hi.x],f.x);
  let bottom=mix(input[hi.y*p.edge+lo.x],input[hi.y*p.edge+hi.x],f.x);
  let coeff=mix(top,bottom,f.y);let v=rgba[pixel];
- let rgb=vec3f(f32(v&255u),f32((v>>8u)&255u),f32((v>>16u)&255u))/255.;
+ ${sky ? 'if((v>>24u)==0u){return 0u;} let rgb=skyRgb(v);' : 'let rgb=vec3f(f32(v&255u),f32((v>>8u)&255u),f32((v>>16u)&255u))/255.;'}
  let alpha=clamp(dot(coeff.rgb,rgb)+coeff.a,0.,1.);
  return u32(round(${sky ? 'foliage(rgb,alpha,lo,hi,f)' : 'alpha'}*255.));
 }
