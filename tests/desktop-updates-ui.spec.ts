@@ -177,7 +177,6 @@ test.describe('signed fixture in the isolated main process', () => {
     const automatic = page.getByRole('checkbox', { name: 'Check for updates automatically' })
     await automatic.press('Space')
     await expect(automatic).not.toBeChecked()
-    await expect(page.getByText('Ready to check for updates.')).toBeVisible()
     await activateButton(button(page, 'Check for updates'))
     await expect(update).toBeVisible()
     await expect(button(page, 'Check for updates')).toBeFocused()
@@ -214,6 +213,7 @@ test.describe('signed fixture in the isolated main process', () => {
       reopened.page.getByRole('checkbox', { name: 'Check for updates automatically' }),
     ).not.toBeChecked()
     await expect(reopened.page.getByText(/0.3.10 is skipped/)).toBeVisible()
+    await expect(reopened.page.getByText('Ready to check for updates.')).toBeVisible()
     expect(
       await reopened.app.evaluate(
         () => (globalThis as unknown as FixtureMain).__irodoriTestUpdates.requests,

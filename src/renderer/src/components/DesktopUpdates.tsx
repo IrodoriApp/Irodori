@@ -440,7 +440,12 @@ export function AboutControl({
         !notes && (
           <div className={styles.version}>
             Version{' '}
-            <span role="definition" data-selectable-text tabIndex={0} aria-label="App version">
+            <span
+              role="note"
+              data-selectable-text
+              tabIndex={0}
+              aria-label={`App version ${info.version}`}
+            >
               {info.version}
             </span>{' '}
             · {platform}
