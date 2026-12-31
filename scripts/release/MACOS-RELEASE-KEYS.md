@@ -147,6 +147,12 @@ The public handoff alone cannot sign or replace the lost vault.
 
 ## Sign a reviewed release
 
+For the **manual desktop feed only**, the [Finder signer](MACOS-FEED-SIGNER.md)
+can replace the typed `SIGN` challenge with an explicit native approval.
+After configuring it, keep that feed on one signer. Do not mix its revision
+record with separate CLI or offline signatures. The instructions below still
+apply to other roles and to a Mac without the Finder signer.
+
 Use only the verified public files in the independent `TRUST` directory.
 Keep the encrypted parent directory out of all checkouts, builds and staging.
 Follow the [distribution review](MACOS-BREW-DISTRIBUTION.md) unchanged.

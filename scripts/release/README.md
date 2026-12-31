@@ -9,8 +9,9 @@
   needs separate approval.
 - **Prepare signed discovery:** [qualify the inventory](#prepare-and-qualify),
   [provision a manual build](#provision-a-release-build), then
-  [sign and verify](#sign-verify-then-publish). For attended signing or a
-  replacement signing Mac, use the [key runbook](MACOS-RELEASE-KEYS.md).
+  [sign and verify](#sign-verify-then-publish). For owner approval in Finder
+  or renewal without a new build, use the [Mac feed signer](MACOS-FEED-SIGNER.md).
+  For a replacement signing Mac, use the [key runbook](MACOS-RELEASE-KEYS.md).
 - **Work on private Mac installation:** use the [Setup and shared candidate
   runbook](MACOS-BREW-DISTRIBUTION.md), not the normal download commands.
   The [isolated rehearsal](rehearsal/README.md) is a separate build with
@@ -282,9 +283,10 @@ synthetic archive checks, **not** release qualification.
 
 The examples use offline signing by default. For owner-approved signing on
 an online Mac, see [1Password setup, backup and recovery](MACOS-RELEASE-KEYS.md).
-Only signing commands accept the opt-in flag; builds and verifiers never
-need vault access. Both signing methods, verification and Pages staging
-reject history containing the reserved trial versions `0.251.1`–`0.251.3`.
+Only signing commands accept the opt-in flag; builds, request preparation
+and verifiers never need vault access. Signing, verification and Pages staging
+reject the private trial versions `0.251.1`–`0.251.3`, the `0.265.1` rehearsal
+and the `0.270.1` signer practice.
 
 ### Prepare and qualify
 
@@ -469,6 +471,13 @@ synthetic versions with this procedure or the release inventory below.
 
 ### Sign, verify, then publish
 
+For an [owner-configured Mac signer](MACOS-FEED-SIGNER.md), use
+`node scripts/release/desktop-feed.ts request /private/inventory.json`
+and [open the checked request directly](MACOS-FEED-SIGNER.md#new-downloads).
+The owner reviews the native dialog and approves locally. After approval use the
+resulting `desktop-rN.signed` as the input to verification and staging.
+The public name is still `updates/desktop-v1.signed`.
+
 On a trusted offline host, from a reviewed checkout with the complete changelog, use Node 24+:
 
 ```sh
@@ -557,7 +566,16 @@ node scripts/release/desktop-feed.ts stage-pages /private/desktop-v1.signed /tru
      node scripts/release/desktop-feed.ts verify /staging/served.signed /trusted/desktop.json /private
    ```
 
-4. Re-sign and refresh before the 30-day expiry, even without a new build. If a
+4. On the maintainer's Mac, finish every deployment with
+   [`verify-published`](MACOS-FEED-SIGNER.md#seven-day-reminder) to check the
+   exact public bytes and schedule the seven-day renewal alert in Reminders.
+   An unpublished signature never moves the alert.
+5. Re-sign **and deploy** the list before the 30-day expiry, even without a new
+   build. This limits how long an old signed list can hide a newer release.
+   The installed app, keys, downloads and offline notes do not expire. If a
+   refresh is missed, checks have no trusted offer until a fresh list arrives.
+   Use the [same-download refresh](MACOS-FEED-SIGNER.md#refresh-without-a-release)
+   or increment the inventory revision and sign again. If a
    published revision needs correction, sign a **higher** revision with the last
    qualified inventory. Do not roll back the revision or replace an existing release tag.
 

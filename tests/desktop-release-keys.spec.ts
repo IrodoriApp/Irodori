@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createHash, createPrivateKey, createPublicKey, randomBytes, verify } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, verify } from 'node:crypto'
 import {
   chmodSync,
   existsSync,
@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { roles, type ReleaseRole } from '../scripts/release/mac-release-policy'
 import {
   backupKeys,
@@ -28,72 +28,9 @@ import {
 } from '../scripts/release/mac-release-vault'
 import { signingArguments } from '../scripts/release/release-signature'
 import { readSetupTrust } from '../src/main/desktop-updates/setup/proof'
+import { account, vault, filename, fixture } from './desktop-release-vault.helpers'
 
-// No external provider, account or real key directory in these tests.
-const account = 'a'.repeat(26)
-const vault = 'v'.repeat(26)
-const filename = 'irodori-signing.json'
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-
-function fixture() {
-  const passwords = new Map<string, Buffer>()
-  const calls: string[][] = []
-  const prompts: string[] = []
-  const documents = new Map<string, Buffer>()
-  const returned: Buffer[] = []
-  const provider: Vault = {
-    account,
-    vault,
-    approve: async (summary, word) => {
-      prompts.push(`${summary}\n${word}`)
-      return true
-    },
-    run(args) {
-      calls.push(args)
-      const [kind, command] = args
-      if (kind === 'read') {
-        expect(command).toBe('--no-newline')
-        expect(args[2]).toMatch(
-          /^op:\/\/v{26}\/Irodori (TEST )?(desktop|enrollment|setup) [a-f0-9]{64}\/password$/,
-        )
-        const key = passwords.get(args[2].split('/')[3])
-        if (!key) return null
-        const value = Buffer.from(key)
-        returned.push(value)
-        return value
-      }
-      expect(args[args.indexOf('--vault') + 1]).toBe(vault)
-      if (command === 'list') {
-        expect(args).toContain('--include-archive')
-        expect(args).toContain('--format=json')
-        return Buffer.from(JSON.stringify([...(kind === 'item' ? passwords : documents).keys()]))
-      }
-      if (kind === 'document' && command === 'get') {
-        const item = documents.get(args[2])
-        if (!item) return null
-        return Buffer.from(item)
-      }
-      expect(command).toBe('create')
-      const title = args[args.indexOf('--title') + 1]
-      if (kind === 'item') {
-        expect(args).toContain('--category=Login')
-        expect(args).toContain('--generate-password=letters,digits,48')
-        passwords.set(title, Buffer.from(randomBytes(24).toString('hex')))
-      } else {
-        expect(kind).toBe('document')
-        // The real CLI does not treat Node's child-process socket as piped input.
-        const path = args[2]
-        expect(isAbsolute(path)).toBe(true)
-        expect(basename(path)).toBe(filename)
-        expect(statSync(dirname(path)).mode & 0o777).toBe(0o700)
-        expect(statSync(path).mode & 0o777).toBe(0o600)
-        documents.set(title, readFileSync(path))
-      }
-      return Buffer.from('created')
-    },
-  }
-  return { provider, calls, prompts, passwords, documents, returned }
-}
 
 let root: string
 let mac: string
