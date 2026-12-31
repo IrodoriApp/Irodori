@@ -80,7 +80,8 @@ export function Inspector({
   onSectionsChange,
   creativeColor,
   onCreativeColorChange,
-  suspended = false,
+  editorSuspended,
+  writable,
   whiteBalancePicker,
   crop,
   toneCurves,
@@ -119,7 +120,8 @@ export function Inspector({
   onSectionsChange: (sections: InspectorSections) => void
   creativeColor: CreativeColorSelection
   onCreativeColorChange: (selection: CreativeColorSelection) => void
-  suspended?: boolean
+  editorSuspended: boolean
+  writable: boolean
   whiteBalancePicker: WhiteBalancePickerController
   crop: CropController
   toneCurves: ToneCurvesController
@@ -133,6 +135,7 @@ export function Inspector({
   onApplyPreset: (preset: EditingPreset, selection: boolean) => Promise<void>
 }) {
   const navigation = useRef(0)
+  const suspended = editorSuspended || !writable
   // A provisional source supports only global point controls. Sampling,
   // local masks, geometry, analysis and resets still require native pixels.
   const pointReady =
@@ -405,11 +408,11 @@ export function Inspector({
           </TabPanel>
           <TabPanel id="presets" active={group === 'presets'}>
             <Presets
-              active={group === 'presets' && !suspended}
+              active={group === 'presets' && !editorSuspended}
               photoId={photo?.id ?? null}
               selectionCount={selectionCount}
               batch={batch}
-              blocked={suspended || crop.active || crop.pending}
+              blocked={suspended}
               state={presets}
               onState={onPresetsChange}
               onApply={onApplyPreset}

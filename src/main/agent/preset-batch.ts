@@ -8,7 +8,13 @@ import type {
   AgentBatchStart,
 } from '../../shared/agent-preset-batch'
 import type { AgentPresetBatchStore } from './preset-batch-store'
-import { AgentPresetRun, applyBaseTool, contextTools, type AgentPresetAccess } from './preset-use'
+import {
+  AgentPresetRun,
+  applyBaseTool,
+  contextTools,
+  isPresetWrite,
+  type AgentPresetAccess,
+} from './preset-use'
 
 export const prepareBatchTool = 'irodori_prepare_agent_preset_batch'
 export const nextPhotoTool = 'irodori_next_agent_preset_photo'
@@ -138,27 +144,26 @@ export class AgentPresetBatch {
       return
     }
     if (typeof receipt.revision !== 'number' || receipt.revision === photo.revision) return
-    if (
-      ![
-        applyBaseTool,
-        'irodori_update_edits',
-        'irodori_mutate_masks',
-        'irodori_accept_object_selection',
-      ].includes(operation)
-    )
-      this.conflict()
+    if (!isPresetWrite(operation)) this.conflict()
     photo.revision = receipt.revision
     photo.changed = true
     this.store.update(this.start.report.id, photo.photoId, 'partial', reviewNeeded)
   }
 
-  private async checkRevision() {
+  private async checkRevision(firstCheck = false) {
     const photo = this.photo!
     let revision: number
     try {
       revision = await this.revision(photo.photoId)
     } catch (error) {
-      this.record('skipped', 'Reopen the original photo before retrying. ' + String(error))
+      if (firstCheck)
+        this.record('skipped', 'Reopen the original photo before retrying. ' + String(error))
+      else
+        this.record(
+          'interrupted',
+          'Could not confirm the latest edit. Check photo history before retrying. ' +
+            String(error),
+        )
       throw error
     }
     if (this.stopped) throw new Error('This batch stopped.')
@@ -166,6 +171,7 @@ export class AgentPresetBatch {
   }
 
   private async next() {
+    const firstCheck = !this.photo
     if (!this.photo && !this.finished) {
       const target = this.start.targets[this.index]
       this.photo = {
@@ -176,7 +182,7 @@ export class AgentPresetBatch {
       this.store.update(this.start.report.id, target.photoId, 'working')
     }
     if (!this.photo) return { target: null }
-    await this.checkRevision()
+    await this.checkRevision(firstCheck)
     const { photoId, revision } = this.photo
     return {
       target: { photoId, revision },

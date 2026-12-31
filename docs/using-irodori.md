@@ -86,6 +86,8 @@ You can also ask Console directly, “Use the Japan 2026 Agent Preset on this ph
 3. Inspect the results in **Batch report**. Edit the saved preset if needed. Choose **Review remaining** to return to the original selection, even after restart. The source and completed trials stay out. Confirm **Attach selection** and send a new prompt to continue.
 4. **Stop** keeps saved edits. Check the [per-photo results](features/named-presets.md#try-a-sample-and-continue) for unfinished work. **Use on selection** opens a fresh review of the current selection.
 
+If a photo is **Skipped**, check the reason. For example, a camera-specific white balance may be incompatible. Review the linked groups or detach the Settings preset before retrying. For **Conflicted**, check the newer manual edits first. For **Partially edited** or **Interrupted**, inspect the photo and its history, then undo any unwanted changes. Choose **Review remaining** when you are ready. Each new run needs your approval.
+
 ## Compare light and detail
 
 - Above the photo, click **Before** to see it without your adjustments and **After** to see your current edit. Before keeps your framing and lens corrections. Choose **Split** and drag the line left or right to compare the same detail. With the line focused, use the arrow keys to move it in 1% steps, or Home/End to reach either edge.

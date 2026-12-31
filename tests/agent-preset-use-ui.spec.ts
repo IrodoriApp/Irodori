@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { chmod, copyFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { runAgentHook } from './agent-cli.helpers'
 import { activateButton } from './button.helpers'
@@ -64,6 +65,73 @@ test('disconnected selection, cancellation, navigation and stale submission leav
   await activateButton(button(page, 'Remove preset'))
   for (const { id } of [a, b])
     expect((await page.evaluate((id) => window.irodori.getEdits(id), id)).revision).toBe(0)
+})
+
+test('a read-only preview allows preset browsing and batches on other writable photos', async ({
+  irodori,
+}, info) => {
+  const { app, page } = irodori
+  const locked = info.outputPath('read-only')
+  const paths = [info.outputPath('lake.jpg'), join(locked, 'ridge.jpg')]
+  await mkdir(locked)
+  await copyFile('tests/fixtures/photos/alpine-lake.jpg', paths[0])
+  await copyFile('tests/fixtures/photos/mountain-ridge.jpg', paths[1])
+  await chmod(locked, 0o555)
+  try {
+    await app.evaluate(({ dialog }, filePaths) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
+    }, paths)
+    const photoId = await page.evaluate(async (look) => {
+      await window.irodori.openPhotoSources('files', false)
+      await window.irodori.createAgentPreset(look)
+      return (await window.irodori.listPhotos()).photos.find(
+        (photo) => photo.filename === 'lake.jpg',
+      )!.id
+    }, look)
+    const lake = button(page, 'Select lake.jpg')
+    const ridge = button(page, 'Select ridge.jpg')
+    await activateButton(lake)
+    await expect(lake).toHaveAttribute('aria-selected', 'true')
+    await ridge.press('Shift+Enter')
+    await expect(page.getByTestId('selection-count')).toHaveText('2 selected')
+    await expect(page.getByText('This folder is read-only.', { exact: false })).toBeVisible()
+    const session = await configureManagedConsole(irodori)
+    await chooseLook(page)
+    await expect(use(page)).toBeDisabled()
+    await expect(button(page, 'Create from current photo')).toBeDisabled()
+    await expect(button(page, 'Try on sample')).toBeEnabled()
+    await expect(button(page, 'Use on selection')).toBeEnabled()
+    await managedTurn(session, 'single', 'Use Japan 2026 on this photo.', async (context, call) => {
+      await expect(
+        call('irodori_use_agent_preset', {
+          photoId: context.active!.photoId,
+          expectedRevision: context.active!.revision,
+          name: look.name,
+        }),
+      ).rejects.toThrow(/active Editor photo/)
+    })
+    await managedTurn(session, 'review', 'Use Japan 2026 on this selection.', async (_, call) => {
+      await call('irodori_prepare_agent_preset_batch', { name: look.name, mode: 'selection' })
+    })
+    const review = page.getByRole('dialog', { name: 'Use on selection' })
+    await expect(review).toContainText('1 eligible · 1 excluded')
+    await expect(review).toContainText('Folder is read-only')
+    await activateButton(button(page, 'Attach selection'))
+    await expect(indicator(page)).toContainText('Selection · 1 photo')
+    await activateButton(lake)
+    await expect(lake).toHaveAttribute('aria-current', 'true')
+    await activateButton(ridge)
+    await expect(page.getByTestId('selection-count')).toHaveText('1 selected')
+    await expect(ridge).toHaveAttribute('aria-current', 'true')
+    await managedTurn(session, 'apply', 'Use the attached selection.', async (context, call) => {
+      expect(context.selection).toEqual([{ photoId, revision: 0 }])
+      expect((await call('irodori_next_agent_preset_photo', {})).structuredContent).toEqual({
+        target: context.selection[0],
+      })
+    })
+  } finally {
+    await chmod(locked, 0o755)
+  }
 })
 
 test('an attached reference and the current photo reach one accepted Console turn across navigation', async ({

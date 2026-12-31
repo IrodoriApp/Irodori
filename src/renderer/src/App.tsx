@@ -654,8 +654,8 @@ export function App() {
     crop: crop.active || crop.pending,
     retouch: !!retouch.session,
     unfinishedMask: masks.drawing || masks.movingGradient,
+    writable,
     presetBlocked: !!(
-      !writable ||
       masks.creatingGradient ||
       masks.rangeCreating ||
       masks.rangePicking ||
@@ -688,7 +688,8 @@ export function App() {
             !('attachmentId' in pending) ||
             pending.attachmentId !== purpose.acceptPresetAttachment ||
             captured.workspace !== 'editor' ||
-            ('photoId' in pending && pending.photoId !== captured.photoId) ||
+            ('photoId' in pending &&
+              (!captured.writable || pending.photoId !== captured.photoId)) ||
             captured.presetBlocked ||
             captured.retouch ||
             document.querySelector('dialog[open]')
@@ -741,6 +742,8 @@ export function App() {
           workspace: captured.workspace,
           folderId: use ? undefined : captured.folderId,
           activePhotoId: captured.workspace === 'editor' ? captured.photoId : captured.browserId,
+          ...(current.workspace === 'editor' &&
+            !current.writable && { activePhotoNotWritable: true as const }),
           selectedIds: selection.map((item) => item.id),
           transient: {
             crop: captured.crop,
@@ -2040,7 +2043,8 @@ export function App() {
           onSectionsChange={changeInspectorSections}
           creativeColor={creativeColorSelection}
           onCreativeColorChange={changeCreativeColorSelection}
-          suspended={workspace !== 'editor' || !writable || crop.active || crop.pending}
+          editorSuspended={workspace !== 'editor' || crop.active || crop.pending}
+          writable={writable}
           tools={presentationTools}
           photo={photo}
           edits={edits}

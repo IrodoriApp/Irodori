@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
@@ -9,6 +9,9 @@ import { AGENT_PREVIEW_LIMIT } from '../src/shared/agent'
 import { COLLECTION_CHUNK_SIZE, CollectionChangedError } from '../src/shared/collections'
 import { DEFAULT_PRESET_APPEARANCE } from '../src/shared/preset-appearance'
 import { transferFixture } from './edit-transfer.helpers'
+import { setup } from './library.helpers'
+import { AgentPresetBatchStore } from '../src/main/agent/preset-batch-store'
+import { AgentPresetRun } from '../src/main/agent/preset-use'
 
 const night = {
   name: 'Night streets',
@@ -348,6 +351,64 @@ test('references survive source removal and restart, with independent cleanup an
   } finally {
     db.close()
     await t.close()
+  }
+})
+
+test('a reopened source stays protected without excluding a separate copy of the same bytes', async () => {
+  const { root, service, close } = await setup()
+  const batches = new AgentPresetBatchStore(root, () => {})
+  try {
+    const album = join(root, 'album')
+    const copy = join(root, 'copy')
+    for (const dir of [album, copy]) {
+      await mkdir(dir)
+      await copyFile('tests/fixtures/photos/alpine-lake.jpg', join(dir, 'lake.jpg'))
+    }
+    await service.openPaths([album])
+    const [original] = service.list().photos
+    await service.updateEdits(original.id, { vibrance: 12 }, 0)
+    const palette = await service.createPreset({
+      name: 'Alpine colors',
+      source: { mode: 'photo', photoId: original.id, groups: ['color'] },
+    })
+    const source = { photoId: original.id, expectedRevision: 1 }
+    const saved = await service.catalogCommands.command({
+      operation: 'agent-preset.create',
+      payload: {
+        request: { ...night, settingsPreset: { presetId: palette.id, expectedPresetRevision: 1 } },
+        source,
+      },
+    })
+    expect(saved).not.toHaveProperty('sourceLocation')
+    const identity = { presetId: saved.id, expectedPresetRevision: 1 }
+    const folder = original.folderId!
+    await service.removeFolder(folder, service.prepareFolderRemoval(folder).token)
+    const duplicate = await service.duplicateAgentPreset({ ...identity, name: 'Album copy' })
+    await service.openPaths([copy])
+    const [other] = service.list().photos
+    await service.openPaths([album])
+    const restored = service.list().photos.find((photo) => photo.id !== other.id)!
+    expect(restored.id).not.toBe(original.id)
+    expect(service.getAgentPreset(duplicate.id)).toMatchObject({
+      source,
+      reopenedSourceIds: [restored.id],
+    })
+    const snapshot = service.readAgentPresetUse(identity)
+    expect(snapshot.preset).toEqual({ ...saved, reopenedSourceIds: [restored.id] })
+    expect(() => AgentPresetRun.forBatch(snapshot, { photoId: restored.id, revision: 1 })).toThrow(
+      'protect the original',
+    )
+    const plan = await batches.prepare(
+      { ...identity, photoIds: [restored.id, other.id] },
+      snapshot,
+      (ids) => service.inspectAgentBatch(ids, snapshot.settingsPreset),
+    )
+    expect(plan.photos[0].unavailable).toMatch(/protected/i)
+    expect(plan.photos[1].unavailable).toBeUndefined()
+    expect((await service.getEdits(restored.id)).settings.vibrance).toBe(12)
+  } finally {
+    batches.close()
+    await close()
   }
 })
 

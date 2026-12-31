@@ -10,6 +10,7 @@ import {
   validateDuplicateAgentPresetRequest,
   validateUpdateAgentPresetRequest,
   type AgentPreset,
+  type LocalAgentPreset,
   type AgentPresetImage,
   type AgentPresetPage,
   type CreateAgentPresetRequest,
@@ -27,6 +28,7 @@ import {
   type PresetRevisionRequest,
 } from '../shared/presets'
 import { PresetCollection, PresetReadStore } from './preset-store'
+import { FolderSources } from './folder-sources'
 import type { AgentPresetAttachment } from './catalog/contracts'
 
 function checkedJpeg(bytes: unknown, sha256: string): Buffer {
@@ -68,6 +70,7 @@ function definitionSha256({ definition }: EditingPreset) {
 
 export class AgentPresetReadStore extends PresetCollection<StoredAgentPreset> {
   protected readonly settings: PresetReadStore
+  protected readonly sources: FolderSources
 
   constructor(db: DatabaseSync) {
     super(
@@ -78,6 +81,7 @@ export class AgentPresetReadStore extends PresetCollection<StoredAgentPreset> {
       validateStoredAgentPreset,
     )
     this.settings = new PresetReadStore(db)
+    this.sources = new FolderSources(db)
   }
   override initialize() {
     super.initialize()
@@ -113,10 +117,24 @@ export class AgentPresetReadStore extends PresetCollection<StoredAgentPreset> {
     }
   }
 
-  protected resolve({ settingsPreset: approved, ...preset }: StoredAgentPreset): {
-    preset: AgentPreset
+  protected resolve(
+    { settingsPreset: approved, sourceLocation, ...saved }: StoredAgentPreset,
+    local = false,
+  ): {
+    preset: LocalAgentPreset
     settingsPreset?: EditingPreset
   } {
+    const preset: LocalAgentPreset = saved
+    // A folder can be removed and opened under a new device ID. Keep the captured
+    // revision and JPEG metadata intact and match only the same portable original.
+    if (local && sourceLocation) {
+      const { folderId, photoId, sha256 } = sourceLocation
+      const matches = this.sources
+        .byPortableSource(folderId, photoId, sha256)
+        .map((entry) => entry.photoId)
+        .filter((id) => id !== preset.source?.photoId)
+      if (matches.length) preset.reopenedSourceIds = matches
+    }
     if (!approved) return { preset }
     const { definitionSha256: digest, ...identity } = approved
     const settingsPreset = this.settings.find(approved.presetId)
@@ -138,7 +156,7 @@ export class AgentPresetReadStore extends PresetCollection<StoredAgentPreset> {
   }
 
   get(id: string) {
-    return this.snapshot(() => this.resolve(this.read(id)).preset)
+    return this.snapshot(() => this.resolve(this.read(id), true).preset)
   }
 
   /** Freeze the linked definition, instructions and optional JPEG in the same read transaction. */
@@ -157,7 +175,7 @@ export class AgentPresetReadStore extends PresetCollection<StoredAgentPreset> {
       } else {
         stored = this.expected(selector.presetId, selector.expectedPresetRevision)
       }
-      const { preset, settingsPreset } = this.resolve(stored)
+      const { preset, settingsPreset } = this.resolve(stored, true)
       const link = preset.settingsPreset
       if (link?.status === 'missing')
         throw new Error(
@@ -204,7 +222,17 @@ export class AgentPresetMutations extends AgentPresetReadStore {
         definitionSha256: definitionSha256(settings),
       }
     }
-    if (source !== undefined) preset.source = source
+    if (source !== undefined) {
+      preset.source = source
+      const entry = this.sources.get(source.photoId)
+      if (entry?.portableFolderId)
+        preset.sourceLocation = {
+          folderId: entry.portableFolderId,
+          photoId: entry.portablePhotoId,
+          sha256: entry.sourceHash,
+        }
+      else delete preset.sourceLocation
+    }
     let jpeg: Buffer | undefined
     if (reference === null) delete preset.reference
     else if (reference !== undefined) {
@@ -258,7 +286,6 @@ export class AgentPresetMutations extends AgentPresetReadStore {
         updatedAt: now,
       },
       {
-        source: preset.source,
         reference: preset.reference ? this.readImage(preset) : undefined,
       },
     )

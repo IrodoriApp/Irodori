@@ -1,6 +1,10 @@
 import type { AgentPhotoTarget, AgentPresetUseAttachment } from '../../shared/agent'
-import type { AgentPreset, AgentPresetImage } from '../../shared/agent-presets'
-import type { InspectionOptions } from '../../shared/inspection'
+import {
+  isAgentPresetSource,
+  type LocalAgentPreset,
+  type AgentPresetImage,
+} from '../../shared/agent-presets'
+import type { InspectionOptions, InspectionResult } from '../../shared/inspection'
 import {
   exactPresetFields,
   presetGroupKeys,
@@ -13,11 +17,32 @@ import type { AgentPresetSelector } from '../agent-preset-store'
 import type { AgentBatchAccess } from './preset-batch'
 
 interface Snapshot {
-  preset: AgentPreset
+  preset: LocalAgentPreset
   reference?: AgentPresetImage
   settingsPreset?: EditingPreset
 }
 export const applyBaseTool = 'irodori_apply_agent_preset_base'
+export function isPresetWrite(operation: string) {
+  return (
+    operation === applyBaseTool ||
+    operation === 'irodori_update_edits' ||
+    operation === 'irodori_mutate_masks' ||
+    operation === 'irodori_accept_object_selection'
+  )
+}
+
+function isOverview(options: InspectionOptions | undefined, result: Partial<InspectionResult>) {
+  if (options?.region || options?.hdrView || options?.comparison === 'before') return false
+  if (options?.resolutionPercent === undefined) return true
+  // An explicit scale must show at least as much detail as the default whole-photo preview.
+  const after = result.members?.find((image) => image.label === 'after')
+  return (
+    !!after &&
+    Math.max(after.width, after.height) >=
+      Math.min(1024, Math.max(after.nativeGrid.width, after.nativeGrid.height))
+  )
+}
+
 export interface AgentPresetAccess {
   batch?: AgentBatchAccess
   revision(): number
@@ -86,7 +111,7 @@ export class AgentPresetRun {
     private readonly target: AgentPhotoTarget,
     private attachmentId?: string,
   ) {
-    if (snapshot.settingsPreset && snapshot.preset.source?.photoId === target.photoId)
+    if (snapshot.settingsPreset && isAgentPresetSource(snapshot.preset, target.photoId))
       throw new Error(
         'Choose a different destination to protect the original Agent Preset source photo.',
       )
@@ -246,7 +271,7 @@ export class AgentPresetRun {
     if (operation === 'irodori_get_edits') this.edits = state.revision
     if (operation === 'irodori_get_photo_preview') {
       const options = args.inspection as InspectionOptions | undefined
-      if (!options?.region && options?.comparison !== 'before') this.overview = state.revision
+      if (isOverview(options, state)) this.overview = state.revision
     }
     if (editTools.has(operation) && state.revision !== args.expectedRevision) this.started = true
   }

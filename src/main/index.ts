@@ -284,6 +284,7 @@ async function captureAgentContext(
         (value.folderId !== undefined &&
           (typeof value.folderId !== 'string' || !/^[a-f0-9]{64}$/.test(value.folderId))) ||
         (value.activePhotoId !== null && !/^[a-f0-9]{64}$/.test(value.activePhotoId)) ||
+        (value.activePhotoNotWritable !== undefined && value.activePhotoNotWritable !== true) ||
         !Array.isArray(value.selectedIds) ||
         value.selectedIds.length > 100000 ||
         value.selectedIds.some((id) => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) ||
@@ -1482,7 +1483,11 @@ app
       const current = await captureAgentContext('local-preset')
       if (current.workspace !== 'editor' || !photoId || current.activePhotoId !== photoId)
         throw new Error('The active photo changed. Create a fresh draft.')
-      if (current.transient.presetBlocked || current.transient.retouch)
+      if (
+        current.activePhotoNotWritable ||
+        current.transient.presetBlocked ||
+        current.transient.retouch
+      )
         throw new Error(
           'Finish or cancel the current edit or comparison before taking a reference.',
         )

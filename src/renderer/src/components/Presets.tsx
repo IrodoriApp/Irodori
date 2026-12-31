@@ -1,10 +1,11 @@
 import type { AgentBatchController } from '../hooks/useAgentPresetBatch'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Button, TabPanel, Tabs } from './ui/Controls'
-import type {
-  AgentPreset,
-  AgentPresetImage,
-  AgentPresetSource,
+import {
+  isAgentPresetSource,
+  type AgentPreset,
+  type AgentPresetImage,
+  type AgentPresetSource,
 } from '../../../shared/agent-presets'
 import {
   DEFAULT_PRESET_WORKSPACE,
@@ -103,7 +104,13 @@ function PresetCollection({
   onState: (state: PresetWorkspace) => void
 }) {
   const agent = category === 'agent'
-  const browser = usePresetBrowser(category, active, state, onState)
+  const browser = usePresetBrowser(
+    category,
+    active,
+    state,
+    onState,
+    agent && active ? photoId : null,
+  )
   const { agentPreset, selected, page, reading, loading, setError, viewport, change, refresh } =
     browser
   const link = agentPreset?.settingsPreset
@@ -112,7 +119,7 @@ function PresetCollection({
       ? 'Settings changed · Edit to review'
       : link?.status === 'missing'
         ? 'Settings missing · Edit to relink or detach'
-        : link && agentPreset?.source?.photoId === photoId
+        : link && agentPreset && photoId && isAgentPresetSource(agentPreset, photoId)
           ? 'Choose another photo to protect the reference'
           : undefined
   const [action, setAction] = useState<
@@ -122,7 +129,7 @@ function PresetCollection({
   const batchBlocked =
     !agentPreset ||
     !selectionCount ||
-    blocked ||
+    !active ||
     applying ||
     loading ||
     (link && link.status !== 'current') ||

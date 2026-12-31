@@ -4,17 +4,40 @@ import { setEditorContentSize } from './editor-window-size.helpers'
 import { expect, test } from './electron.fixture'
 import { importPhotos } from './import.helpers'
 import { allGroupPhotos, createGroup, numberedGroupSources } from './stack-group-actions.helpers'
-import { configureManagedConsole, managedConnection, managedTurn } from './managed-console.helpers'
+import {
+  configureManagedConsole,
+  managedConnection,
+  managedTurn,
+  type ManagedCall,
+} from './managed-console.helpers'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const look = { name: 'Alpine album', instructions: 'Keep the snow bright and the shadows cool.' }
+
+async function applyAndReview(call: ManagedCall, photoId: string, instructions: string) {
+  const target = { photoId, expectedRevision: 0 }
+  const selected = await call('irodori_use_agent_preset', target)
+  expect(selected.structuredContent).toMatchObject({ preset: { instructions } })
+  await call('irodori_get_edit_capabilities', {})
+  await call('irodori_get_edits', { photoId })
+  await call('irodori_get_photo_preview', target)
+  await call('irodori_apply_agent_preset_base', target)
+  const edits = await call('irodori_get_edits', { photoId })
+  expect(edits.structuredContent).toMatchObject({ revision: 1, settings: { vibrance: 22 } })
+  await call('irodori_get_photo_preview', { photoId, expectedRevision: 1 })
+  await call('irodori_finish_agent_preset_photo', {
+    photoId,
+    expectedRevision: 1,
+    outcome: 'reviewed',
+  })
+}
 
 test('try a linked look, review the sample and resume the original selection explicitly after restart', async ({
   irodori,
 }, info) => {
   test.setTimeout(150000)
   const { app, page } = irodori
-  const files = ['alpine-lake', 'mountain-ridge', 'forest-light', 'coastal-dunes']
+  const files = ['alpine-lake', 'mountain-ridge', 'forest-light', 'coastal-dunes', 'quiet-valley']
   await importPhotos(
     app,
     page,
@@ -23,12 +46,12 @@ test('try a linked look, review the sample and resume the original selection exp
     'keyboard',
   )
   const cards = page.locator('[data-testid^="photo-card-"]')
-  await expect(cards).toHaveCount(4)
+  await expect(cards).toHaveCount(5)
   const ids = await cards.evaluateAll((elements) =>
     elements.map((el) => el.getAttribute('data-testid')!.slice('photo-card-'.length)),
   )
   const photos = (await page.evaluate(() => window.irodori.listPhotos())).photos
-  const [source, trial, remaining, neighbor] = ids.map((id) =>
+  const [source, trial, second, remaining, neighbor] = ids.map((id) =>
     photos.find((photo) => photo.id === id)!,
   )
   await activateButton(cards.first())
@@ -52,8 +75,8 @@ test('try a linked look, review the sample and resume the original selection exp
     },
     { look, id: source.id },
   )
-  await cards.nth(2).press('Shift+Enter')
-  await expect(page.getByTestId('selection-count')).toHaveText('3 selected')
+  await cards.nth(3).press('Shift+Enter')
+  await expect(page.getByTestId('selection-count')).toHaveText('4 selected')
   await expect(page.getByTestId('main-preview')).toHaveAttribute('data-editing', 'ready')
   const session = await configureManagedConsole(irodori)
   await setEditorContentSize(app, page, 1100, 700)
@@ -67,7 +90,7 @@ test('try a linked look, review the sample and resume the original selection exp
     await call('irodori_prepare_agent_preset_batch', { name: look.name, mode: 'selection' })
   })
   const review = page.getByRole('dialog', { name: 'Use on selection' })
-  await expect(review).toContainText('2 photos to edit')
+  await expect(review).toContainText('3 photos to edit')
   await expect(review).not.toContainText(neighbor.filename)
   await page.keyboard.press('Escape')
   await expect(review).toHaveCount(0)
@@ -75,7 +98,7 @@ test('try a linked look, review the sample and resume the original selection exp
 
   await activateButton(button(page, 'Try on sample'))
   const sample = page.getByRole('dialog', { name: 'Try on sample' })
-  await expect(sample).toContainText('2 eligible · 1 excluded')
+  await expect(sample).toContainText('3 eligible · 1 excluded')
   await expect(sample.getByAltText('Saved SDR reference')).toBeVisible()
   await expect(sample).toContainText('Alpine colors · Revision 1 · Color')
   await expect(sample).toContainText('Trial edits are real and undoable')
@@ -90,13 +113,18 @@ test('try a linked look, review the sample and resume the original selection exp
   await list.press('End')
   await list.press('Home')
   await expect(list.getByRole('option', { selected: true })).toContainText(trial.filename)
+  await search.fill(second.filename)
+  await expect(list.getByRole('option')).toHaveCount(1)
+  await list.press('Space')
+  await search.fill('')
+  await expect(sample).toContainText('2 photos to edit')
   const temporary = 'Keep a little extra color just for this trial.'
   await sample.getByLabel('Temporary instructions').fill(temporary)
   await expect(button(page, 'Attach sample')).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: info.outputPath('agent-preset-sample.png'), scale: 'css' })
   await activateButton(button(page, 'Attach sample'))
   const pending = page.getByTestId('console-preset-use')
-  await expect(pending).toContainText('Sample · 1 photo')
+  await expect(pending).toContainText('Sample · 2 photos')
   await activateButton(page.getByTestId('photo-card-' + neighbor.id))
   await expect(page.getByTestId('preview-filename')).toHaveText(neighbor.filename)
   await expect(page.getByTestId('main-preview')).toHaveAttribute('data-editing', 'ready')
@@ -105,10 +133,11 @@ test('try a linked look, review the sample and resume the original selection exp
     expect(context.agentPresetBatch).toMatchObject({
       presetId: preset.id,
       mode: 'sample',
-      total: 1,
+      total: 2,
     })
-    expect(context.selection).toEqual([{ photoId: trial.id, revision: 0 }])
-    const photoId = trial.id
+    expect(context.selection).toEqual(
+      [trial, second].map(({ id }) => ({ photoId: id, revision: 0 })),
+    )
     const next = await call('irodori_next_agent_preset_photo', {})
     expect(next.structuredContent).toMatchObject({
       target: context.selection[0],
@@ -119,23 +148,16 @@ test('try a linked look, review the sample and resume the original selection exp
     await expect(report).toContainText('In progress')
     expect((await page.evaluate(() => window.irodori.getAgentPresetBatch()))?.progress).toEqual({
       completed: 0,
-      total: 1,
+      total: 2,
     })
     await expect(report.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled()
     await activateButton(report.getByRole('button', { name: 'Close', exact: true }))
-    const target = { photoId, expectedRevision: 0 }
-    await call('irodori_use_agent_preset', target)
-    await call('irodori_get_edit_capabilities', {})
-    await call('irodori_get_edits', { photoId })
-    await call('irodori_get_photo_preview', target)
-    await call('irodori_apply_agent_preset_base', target)
-    await call('irodori_get_edits', { photoId })
-    await call('irodori_get_photo_preview', { photoId, expectedRevision: 1 })
-    await call('irodori_finish_agent_preset_photo', {
-      photoId,
-      expectedRevision: 1,
-      outcome: 'reviewed',
+    await applyAndReview(call, trial.id, look.instructions)
+    expect((await call('irodori_next_agent_preset_photo', {})).structuredContent).toMatchObject({
+      target: context.selection[1],
+      instructions: temporary,
     })
+    await applyAndReview(call, second.id, look.instructions)
     expect((await call('irodori_next_agent_preset_photo', {})).structuredContent).toEqual({
       target: null,
     })
@@ -147,7 +169,7 @@ test('try a linked look, review the sample and resume the original selection exp
     expect((await page.evaluate((id) => window.irodori.getEdits(id), id)).revision).toBe(0)
   await activateButton(button(page, 'Report…'))
   const report = page.getByRole('dialog', { name: 'Batch report' })
-  await expect(report).toContainText('1 completed · 1 remaining · 1 excluded')
+  await expect(report).toContainText('2 completed · 1 remaining · 1 excluded')
   await expect(report).toContainText('Outside sample')
   await page.screenshot({ path: info.outputPath('agent-preset-report.png'), scale: 'css' })
   await activateButton(report.getByRole('button', { name: 'Close', exact: true }))
@@ -161,10 +183,10 @@ test('try a linked look, review the sample and resume the original selection exp
   await activateButton(reopened.getByRole('tab', { name: 'Presets', exact: true }))
   await activateButton(reopened.getByRole('tab', { name: 'Agent', exact: true }))
   await activateButton(button(reopened, 'Report…'))
-  await expect(reopened.getByRole('dialog')).toContainText('1 completed · 1 remaining · 1 excluded')
+  await expect(reopened.getByRole('dialog')).toContainText('2 completed · 1 remaining · 1 excluded')
   await activateButton(button(reopened, 'Review remaining'))
   const continuation = reopened.getByRole('dialog', { name: 'Use on selection' })
-  await expect(continuation).toContainText('1 eligible · 1 excluded · 1 already completed')
+  await expect(continuation).toContainText('1 eligible · 1 excluded · 2 already completed')
   await expect(continuation).toContainText(revised)
   await expect(continuation.getByLabel('Temporary instructions')).toHaveValue('')
   await expect(continuation.getByRole('option', { name: /Eligible/ })).toContainText(
@@ -194,6 +216,28 @@ test('try a linked look, review the sample and resume the original selection exp
   })
   await activateButton(button(reopened, 'Batch report'))
   await expect(reopened.getByRole('dialog')).toContainText('Skipped · Review the highlights first.')
+  await activateButton(button(reopened, 'Review remaining'))
+  await activateButton(button(reopened, 'Attach selection'))
+  await expect(reopened.getByTestId('console-preset-use')).toContainText('Selection · 1 photo')
+  await managedTurn(next, 'retry', 'Finish the remaining photo.', async (context, call) => {
+    expect(context.selection).toEqual([{ photoId: remaining.id, revision: 0 }])
+    expect((await call('irodori_next_agent_preset_photo', {})).structuredContent).toEqual({
+      target: context.selection[0],
+    })
+    await applyAndReview(call, remaining.id, revised)
+  })
+  await activateButton(button(reopened, 'Batch report'))
+  await expect(reopened.getByRole('dialog')).toContainText('3 completed · 0 remaining · 1 excluded')
+  await expect(button(reopened, 'Review remaining')).toHaveCount(0)
+  for (const { id } of [trial, second])
+    expect(await reopened.evaluate((id) => window.irodori.getEdits(id), id)).toMatchObject({
+      revision: 1,
+      settings: { vibrance: 22 },
+    })
+  const undo = await reopened.evaluate((id) => window.irodori.undoEdit(id, 1), remaining.id)
+  expect(undo.settings.vibrance).toBe(0)
+  const redo = await reopened.evaluate((id) => window.irodori.redoEdit(id, 2), remaining.id)
+  expect(redo.settings.vibrance).toBe(22)
   expect((await reopened.evaluate((id) => window.irodori.getEdits(id), source.id)).revision).toBe(1)
   expect((await reopened.evaluate((id) => window.irodori.getEdits(id), neighbor.id)).revision).toBe(
     0,

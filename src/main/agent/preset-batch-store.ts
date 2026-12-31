@@ -14,7 +14,7 @@ import {
   type AgentBatchSnapshot,
   type AgentBatchStart,
 } from '../../shared/agent-preset-batch'
-import { agentPresetInstructions } from '../../shared/agent-presets'
+import { agentPresetInstructions, isAgentPresetSource } from '../../shared/agent-presets'
 import { editTransferCapabilities } from '../../shared/edit-transfer-controls'
 import {
   exactPresetFields,
@@ -151,7 +151,7 @@ export class AgentPresetBatchStore {
             thumbnailUrl: photo.thumbnailUrl,
             completed: true,
           }
-        if (photo.photoId === preset.source?.photoId || prior?.outcome === 'excluded')
+        if (isAgentPresetSource(preset, photo.photoId) || prior?.outcome === 'excluded')
           return { ...photo, unavailable: protectedSource }
         if (!Number.isSafeInteger(photo.revision) || photo.revision < 0)
           return {
@@ -221,7 +221,7 @@ export class AgentPresetBatchStore {
       ({ photoId, filename, unavailable, completed }, index): AgentBatchResult => {
         if (completed) return { ...previous![index] }
         const photo = { photoId, filename }
-        if (photoId === plan.preset.source?.photoId || previous?.[index].outcome === 'excluded')
+        if (isAgentPresetSource(plan.preset, photoId) || previous?.[index].outcome === 'excluded')
           return { ...photo, outcome: 'excluded', message: protectedSource }
         if (unavailable) return { ...photo, outcome: 'skipped', message: unavailable }
         if (!chosen.has(photoId)) return { ...photo, outcome: 'remaining' }

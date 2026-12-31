@@ -68,8 +68,18 @@ export interface AgentPreset {
   settingsPreset?: AgentSettingsLink
 }
 
+/** Other local registrations of the captured source. Never part of the saved look or MCP data. */
+export interface LocalAgentPreset extends AgentPreset {
+  reopenedSourceIds?: string[]
+}
+
+export function isAgentPresetSource(preset: LocalAgentPreset, photoId: string) {
+  return preset.source?.photoId === photoId || !!preset.reopenedSourceIds?.includes(photoId)
+}
+
 /** Only the catalog records what was approved. Resolve live status afresh on each read. */
 export type StoredAgentPreset = Omit<AgentPreset, 'settingsPreset'> & {
+  sourceLocation?: { folderId: string; photoId: string; sha256: string }
   settingsPreset?: SettingsIdentity & { definitionSha256: string }
 }
 
@@ -206,7 +216,7 @@ function validateRecord(value: unknown, stored: boolean) {
         'appearance',
         'instructions',
       ],
-      ['source', 'reference', 'settingsPreset'],
+      ['source', 'reference', 'settingsPreset', ...(stored ? ['sourceLocation'] : [])],
     )
   )
     throw new Error('Invalid stored agent preset.')
@@ -217,6 +227,20 @@ function validateRecord(value: unknown, stored: boolean) {
   validatePresetRevision(preset.revision)
   validatePresetAppearance(preset.appearance)
   if (Object.hasOwn(preset, 'source')) validateAgentPresetSource(preset.source)
+  if ('sourceLocation' in preset) {
+    const location = preset.sourceLocation
+    if (
+      !preset.source ||
+      !location ||
+      !exactPresetFields(location, ['folderId', 'photoId', 'sha256']) ||
+      typeof location.folderId !== 'string' ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(location.folderId) ||
+      ![location.photoId, location.sha256].every(
+        (id) => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id),
+      )
+    )
+      throw new Error('Invalid stored agent preset source identity.')
+  }
   if (Object.hasOwn(preset, 'reference')) validateReference(preset.reference!, preset.source)
   if (Object.hasOwn(preset, 'settingsPreset')) {
     const link = preset.settingsPreset!

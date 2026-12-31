@@ -21,8 +21,13 @@ import type { InspectionBounds } from '../shared/inspection'
 import type { MaskStroke } from '../shared/mask-brush'
 import { validatePhotoDiagnosticsRequest } from '../shared/photo-diagnostics'
 import { AGENT_PRESET_INSTRUCTIONS_LIMIT } from '../shared/agent-preset-limits'
-import { validateAgentPresetSource } from '../shared/agent-presets'
+import { validateAgentPresetSource, type LocalAgentPreset } from '../shared/agent-presets'
 import { exactPresetFields, presetName } from '../shared/presets'
+
+function consolePreset({ reopenedSourceIds, ...preset }: LocalAgentPreset) {
+  void reopenedSourceIds
+  return preset
+}
 
 function retouchInputImage(label: 'context' | 'guide', image: string) {
   const prefix = 'data:image/png;base64,'
@@ -292,6 +297,7 @@ export async function startEditorEndpoint(
           typeof args.refineLinkedSettings !== 'boolean')
       )
         throw new Error('Invalid linked Settings refinement request.')
+      let completedBatchTask: string | undefined
       const execute = async () => {
         let result: unknown
         switch (operation) {
@@ -727,22 +733,33 @@ export async function startEditorEndpoint(
             result = library.listAgentPresets(presetQuery)
             break
           case 'irodori_get_agent_preset':
-            result = library.getAgentPreset(presetId)
+            result = consolePreset(library.getAgentPreset(presetId))
             break
           case 'irodori_use_agent_preset': {
-            const { reference, ...use } = gate!.agentPresetUse()
-            result = { ...use, ...(reference && { data: reference.data }) }
+            const { reference, preset, ...use } = gate!.agentPresetUse()
+            result = {
+              ...use,
+              preset: consolePreset(preset),
+              ...(reference && { data: reference.data }),
+            }
             break
           }
           case applyBaseTool: {
             const { settingsPreset } = gate!.agentPresetUse()
             if (!settingsPreset) throw new Error('No approved Settings preset for this photo.')
-            result = await library.applyAgentPresetBase(
+            // Stop can detach the batch while a previously admitted edit is committing.
+            const inBatch = !!gate!.activeBatchId
+            const receipt = await library.applyAgentPresetBase(
               settingsPreset,
               photoId,
               expectedRevision,
               gate!.signal,
             )
+            if (inBatch && (receipt.outcome === 'applied' || receipt.outcome === 'unchanged')) {
+              const { taskId, ...photo } = receipt
+              completedBatchTask = taskId
+              result = photo
+            } else result = receipt
             break
           }
           case 'irodori_get_agent_preset_reference':
@@ -1357,6 +1374,9 @@ export async function startEditorEndpoint(
         return result
       }
       const result = gate ? await gate.run(operation, args, execute) : await execute()
+      // Only after the batch recorded the receipt. A failed dismissal leaves the ordinary
+      // journal entry available without turning a confirmed edit into a tool failure.
+      if (completedBatchTask) await library.dismissTask(completedBatchTask).catch(() => {})
       response.end(JSON.stringify({ result }))
     } catch (error) {
       response

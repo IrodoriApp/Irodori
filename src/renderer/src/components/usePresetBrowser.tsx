@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from './ui/Controls'
 import type {
-  AgentPreset,
+  LocalAgentPreset,
   AgentPresetPage,
   AgentPresetSummary,
 } from '../../../shared/agent-presets'
@@ -30,6 +30,7 @@ export function usePresetBrowser(
   active: boolean,
   state: PresetWorkspace,
   onState: (state: PresetWorkspace) => void,
+  sourceCheckPhotoId?: string | null,
 ) {
   const picking = category === 'link'
   const agent = category === 'agent'
@@ -60,7 +61,7 @@ export function usePresetBrowser(
     [error, setError] = useState('')
   const page = summary?.search === state.search ? summary.page : null
   const [details, setDetails] = useState<{
-    preset: EditingPreset | AgentPreset
+    preset: EditingPreset | LocalAgentPreset
     storeRevision: number
   } | null>(null)
   const currentPreset =
@@ -126,6 +127,8 @@ export function usePresetBrowser(
   useEffect(() => {
     void refresh.request()
   }, [state.search, refresh])
+  // Reopening a folder can change the local ID of a protected source without
+  // changing the saved Agent Preset revision.
   useEffect(() => {
     let current = true
     if (!state.selectedId || !page) return
@@ -146,7 +149,7 @@ export function usePresetBrowser(
     return () => {
       current = false
     }
-  }, [agent, state.selectedId, page, change])
+  }, [agent, state.selectedId, page, change, sourceCheckPhotoId])
   const layout = useMemo(() => gridLayout(page?.total ?? 0, 1, rowHeight), [page?.total])
   const visibleWindow = useMemo(
     () =>

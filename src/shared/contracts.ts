@@ -286,7 +286,7 @@ export interface IrodoriApi extends NativeHdrMaskBridge, AgentApi, DesktopUpdate
   listAgentPresets(
     query?: import('./presets').PresetQuery,
   ): Promise<import('./agent-presets').AgentPresetPage>
-  getAgentPreset(id: string): Promise<import('./agent-presets').AgentPreset>
+  getAgentPreset(id: string): Promise<import('./agent-presets').LocalAgentPreset>
   captureAgentPresetSource(photoId: string): Promise<import('./agent-presets').AgentPresetImage>
   getAgentPresetReference(
     request: import('./presets').PresetRevisionRequest,

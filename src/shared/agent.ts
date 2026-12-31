@@ -35,6 +35,8 @@ export interface EditorContextSnapshot {
   workspace: WorkspaceMode
   folderId?: string
   activePhotoId: string | null
+  /** Applies to single-photo requests only. Batch review checks each selected photo. */
+  activePhotoNotWritable?: true
   selectedIds: string[]
   transient: { crop: boolean; saving: boolean; retouch?: true; presetBlocked?: true }
   agentPresetUse?: AgentPresetUseAttachment

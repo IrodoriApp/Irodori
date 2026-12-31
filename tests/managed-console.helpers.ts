@@ -58,14 +58,15 @@ export function managedTransport(env: Record<string, string>) {
 }
 
 type Session = Awaited<ReturnType<typeof managedConnection>>
+export type ManagedCall = (
+  name: string,
+  args: Record<string, unknown>,
+) => ReturnType<Client['callTool']>
 export async function managedTurn(
   session: Session,
   turnId: string,
   prompt: string,
-  action: (
-    context: EditorContext,
-    call: (name: string, args: Record<string, unknown>) => ReturnType<Client['callTool']>,
-  ) => Promise<void>,
+  action: (context: EditorContext, call: ManagedCall) => Promise<void>,
 ) {
   const { fixture, env } = session
   const identity = { session_id: fixture.session, turn_id: turnId }

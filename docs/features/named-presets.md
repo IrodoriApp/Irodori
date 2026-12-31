@@ -90,7 +90,8 @@ the category if a Settings preset has the same name.
 2. Check the names, counts, saved look, optional reference and linked
    groups. The review includes selected photos hidden by filters, collapsed
    groups or scrolling. The source of a photo-derived preset is protected.
-   Missing, read-only and incompatible photos show reasons.
+   Missing, read-only and incompatible photos show reasons. You can browse
+   a read-only photo while working on writable photos from the selection.
 3. Pick one to ten eligible photos. Try different lighting conditions.
    **Temporary instructions** apply only to this run. Choose **Attach sample**
    and submit a prompt in Console, for example “Apply this sample and keep
@@ -111,6 +112,12 @@ failed or interrupted photo. **Partially edited** means work was saved
 without a confirmed final review. Check its history before continuing.
 **Stop** blocks the next photo and keeps saved changes. Use ordinary Undo
 and Redo on each photo. No online work resumes on its own.
+
+When available at capture, the portable folder ID, portable photo ID and
+original file hash let Irodori recognize the source after you remove and
+reopen its folder. A separate copy in another folder can still be edited.
+Presets without a saved portable identity can only match the original
+device registration.
 
 ### Create from current photo
 
@@ -215,8 +222,11 @@ fresh prompt to prevent substituting another definition.
 
 The request gate restricts the run to the destination and checks that the
 agent has obtained the preset, editing capabilities, confirmed edits and
-a current whole-photo preview before editing. A manual change requires
-renewed edits and preview inspection. Normal conflict and Stop rules apply.
+a current whole-photo preview before editing. HDR diagnostics supplement
+the ordinary preview. Regions, neutral Before images and images smaller
+than the default overview cannot replace it. A manual change requires
+renewed edits and preview inspection, even if it arrived during a history
+read. Normal conflict and Stop rules apply.
 Saved instructions cannot authorize access to the source, other photos,
 export, deletion, Retouch, Depth Blur, clipboard actions or preset changes.
 Creative interpretation and judging the result remain the agent's job.
@@ -267,6 +277,8 @@ no previews, temporary instructions or replayable authorization. Confirmed
 writes are recorded as partial until reviewed. Restart converts outstanding
 assignments to interrupted and preserves the results. After an abrupt exit,
 check history for a write that landed before the journal received its receipt.
+Once the batch records a successful linked application, Irodori dismisses
+that internal task. Standalone applications and errors remain available.
 
 ### Agent Preset verification
 

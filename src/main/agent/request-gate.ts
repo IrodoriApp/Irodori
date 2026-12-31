@@ -14,6 +14,7 @@ import { AgentPresetBatch, prepareBatchTool, nextPhotoTool, finishPhotoTool } fr
 import {
   AgentPresetRun,
   applyBaseTool,
+  isPresetWrite,
   permitsLaterPresetUse,
   type AgentPresetAccess,
 } from './preset-use'
@@ -77,6 +78,7 @@ function requirePresetSource(context: EditorContextSnapshot, photoId: unknown) {
     context.workspace !== 'editor' ||
     typeof photoId !== 'string' ||
     context.activePhotoId !== photoId ||
+    context.activePhotoNotWritable ||
     context.transient.crop ||
     context.transient.retouch ||
     context.transient.presetBlocked
@@ -589,6 +591,9 @@ export class AgentRequestGate {
       ].includes(operation)
       if (
         !checkpointMetadata &&
+        // A read racing a manual edit cannot advance a preset's inspected revision.
+        // The next revision check must go through the normal conflict and refresh path.
+        (!request.presetUse || isPresetWrite(operation)) &&
         value.photoId &&
         typeof value.revision === 'number' &&
         request.targets.has(value.photoId) &&

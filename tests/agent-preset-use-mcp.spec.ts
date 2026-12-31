@@ -885,10 +885,10 @@ batchTest(
       await batch.denied(applyBase, destination)
       await batch.inspect(destination)
       await batch.denied(finishPhoto, { ...destination, outcome: 'reviewed' })
-      expect((await batch.success(applyBase, destination)).structuredContent).toMatchObject({
-        outcome: 'applied',
-        revision: 1,
-      })
+      const receipt = (await batch.success(applyBase, destination)).structuredContent
+      expect(receipt).toEqual({ photoId: id, outcome: 'applied', revision: 1 })
+      expect((await batch.success(applyBase, destination)).structuredContent).toEqual(receipt)
+      expect(library.editTransfers.list()).toHaveLength(0)
       const confirmed = { photoId: id, expectedRevision: 1 }
       await batch.denied(finishPhoto, { ...confirmed, outcome: 'reviewed' })
       await batch.inspect(confirmed)
@@ -910,6 +910,58 @@ batchTest(
     expect((await library.redoEdit(photoId, 2)).settings.exposureEv).toBe(0.3)
   },
 )
+
+test('a linked batch dismisses only its own confirmed jobs, even when Stop races a commit', async ({
+  console: c,
+}) => {
+  const { library, photoId, selected, neighbor, target } = c
+  const palette = await library.createPreset({
+    name: 'Japan Colors',
+    source: { mode: 'photo', photoId, groups: ['color'] },
+  })
+  const ordinary = await library.preparePresetApplication({
+    ...link(palette),
+    photoIds: [neighbor],
+  })
+  const userJob = await library.startPresetApplication(ordinary.id)
+  await expect.poll(() => library.editTransfers.store.job(userJob).task.status).toBe('completed')
+  await library.updateEdits(selected, { vibrance: 20 }, 0)
+  const preset = await library.createAgentPreset({ ...look, settingsPreset: link(palette) })
+  const photoIds = [photoId, selected]
+  const plan = await c.prepare({ ...link(preset), photoIds })
+  const batch = await c.startBatch(plan, 'selection', photoIds)
+  await batch.next()
+  await batch.success(usePreset, target)
+  await batch.inspect(target)
+  expect((await batch.success(applyBase, target)).structuredContent).toEqual({
+    photoId,
+    outcome: 'unchanged',
+    revision: 0,
+  })
+  expect(library.editTransfers.list().map((task) => task.id)).toEqual([userJob])
+  await batch.inspect(target)
+  await batch.success(finishPhoto, { ...target, outcome: 'reviewed' })
+
+  const second = { photoId: selected, expectedRevision: 1 }
+  await batch.next()
+  await batch.success(usePreset, second)
+  await batch.inspect(second)
+  const writer = library.catalogCommands
+  const command = writer.command.bind(writer)
+  let outcomeAtDismissal: string | undefined
+  writer.command = async (request) => {
+    if (request.operation === 'edit-application.dismiss')
+      outcomeAtDismissal = c.store.get()?.photos[1].outcome
+    const pending = command(request)
+    if (request.operation === 'edits.commit') c.gate.end()
+    return pending
+  }
+  await batch.success(applyBase, second)
+  expect(outcomeAtDismissal).toBe('partial')
+  expect(c.store.get()?.status).toBe('interrupted')
+  expect(library.editTransfers.list().map((task) => task.id)).toEqual([userJob])
+  expect((await library.getEdits(selected)).settings.vibrance).toBe(0)
+})
 
 test('a batch records a manual conflict, keeps a partially edited photo unfinished and reports unchanged work', async ({
   console: c,
@@ -1030,4 +1082,112 @@ test('mixed preflight excludes unavailable inputs and reports individual reasons
     { photoId: selected, outcome: 'failed', message: error },
   ])
   for (const id of c.ids) expect((await library.getEdits(id)).revision).toBe(0)
+})
+
+test('a manual edit during a history read cannot advance the inspected revision', async ({
+  console: c,
+}) => {
+  const { library, photoId, target } = c
+  c.attach(await library.createAgentPreset(look))
+  const turn = await c.begin('concurrent-read')
+  await turn.accept()
+  await turn.success(usePreset, target)
+  await turn.inspect(target)
+  await turn.success(update, { ...target, patch: { contrast: 10 } })
+  // The change lands between the revision precheck and the history reply.
+  await c.gate.run(
+    'irodori_get_edit_history',
+    { requestId: turn.context.requestId, photoId },
+    async () => {
+      await library.updateEdits(photoId, { contrast: 7 }, 1)
+      return library.getEditHistory(photoId)
+    },
+  )
+  const retry = { photoId, expectedRevision: 2, patch: { contrast: 25 } }
+  await turn.denied(update, retry, /revision conflict/i)
+  await turn.success(edits, { photoId })
+  await turn.denied(update, retry, /preview/i)
+  expect((await library.getEdits(photoId)).settings.contrast).toBe(7)
+  await turn.success(preview, { photoId, expectedRevision: 2 })
+  await turn.success(update, retry)
+})
+
+test('HDR diagnostics and undersized previews cannot replace a batch overview', async ({
+  console: c,
+}) => {
+  const { library, photoId, target } = c
+  const preset = await library.createAgentPreset(look)
+  const plan = await c.prepare({ ...link(preset), photoIds: [photoId] })
+  const turn = await c.startBatch(plan, 'selection', [photoId])
+  await turn.next()
+  await turn.success(usePreset, target)
+  await turn.success(capabilities)
+  await turn.success(edits, { photoId })
+  const diagnostic = (revision: number, inspection: object, width: number) =>
+    c.gate.run(
+      preview,
+      { requestId: turn.context.requestId, photoId, expectedRevision: revision, inspection },
+      async () => ({
+        photoId,
+        revision,
+        members: [
+          {
+            label: 'after',
+            width,
+            height: Math.max(1, Math.round((width * 2) / 3)),
+            nativeGrid: { width: 6000, height: 4000 },
+          },
+        ],
+      }),
+    )
+  const change = { ...target, patch: { contrast: 10 } }
+  await diagnostic(0, { hdrView: 'overlay' }, 1024)
+  await turn.denied(update, change, /preview/i)
+  await diagnostic(0, { resolutionPercent: 0.001 }, 1)
+  await turn.denied(update, change, /preview/i)
+  await turn.success(preview, target)
+  await turn.success(update, change)
+  const finish = { photoId, expectedRevision: 1, outcome: 'reviewed' }
+  await diagnostic(1, { hdrView: 'highlights' }, 1024)
+  await turn.denied(finishPhoto, finish, /whole-photo/i)
+  await diagnostic(1, { resolutionPercent: 20 }, 1200)
+  await turn.success(finishPhoto, finish)
+  expect(c.store.get()?.photos[0].outcome).toBe('completed')
+})
+
+test('losing a write receipt and revision access leaves an explicit history check', async ({
+  console: c,
+}) => {
+  const { library, photoId, target } = c
+  const preset = await library.createAgentPreset(look)
+  const plan = await c.prepare({ ...link(preset), photoIds: [photoId] })
+  const turn = await c.startBatch(plan, 'selection', [photoId])
+  await turn.next()
+  await turn.success(usePreset, target)
+  await turn.inspect(target)
+  const patch = { contrast: 10 }
+  await expect(
+    c.gate.run(update, { requestId: turn.context.requestId, ...target, patch }, async () => {
+      await library.updateEdits(photoId, patch, 0)
+      throw new Error('Lost writer acknowledgement')
+    }),
+  ).rejects.toThrow('Lost writer acknowledgement')
+  const read = library.getEdits
+  library.getEdits = async () => {
+    throw new Error('Catalog unavailable')
+  }
+  try {
+    await turn.denied(
+      finishPhoto,
+      { ...target, outcome: 'failed', message: 'No receipt.' },
+      /Catalog unavailable/,
+    )
+  } finally {
+    library.getEdits = read
+  }
+  expect(c.store.get()?.photos[0]).toMatchObject({
+    outcome: 'interrupted',
+    message: expect.stringMatching(/check photo history/i),
+  })
+  expect((await library.getEdits(photoId)).settings.contrast).toBe(10)
 })

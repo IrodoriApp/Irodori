@@ -1,5 +1,5 @@
 import type { AgentPhotoTarget } from './agent'
-import type { AgentPreset, AgentPresetImage } from './agent-presets'
+import type { LocalAgentPreset, AgentPresetImage } from './agent-presets'
 import type { EditingPreset, PresetRevisionRequest } from './presets'
 
 export type AgentBatchMode = 'sample' | 'selection'
@@ -11,7 +11,7 @@ export interface AgentBatchPreparation extends PresetRevisionRequest {
 }
 
 export interface AgentBatchSnapshot {
-  preset: AgentPreset
+  preset: LocalAgentPreset
   reference?: AgentPresetImage
   settingsPreset?: EditingPreset
 }
@@ -25,7 +25,7 @@ export interface AgentBatchPhoto extends AgentPhotoTarget {
 
 export interface AgentBatchPlan {
   id: string
-  preset: AgentPreset
+  preset: LocalAgentPreset
   reference?: AgentPresetImage
   photos: AgentBatchPhoto[]
 }
