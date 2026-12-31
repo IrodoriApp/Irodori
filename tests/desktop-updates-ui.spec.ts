@@ -25,6 +25,16 @@ async function check(page: Page) {
   await activateButton(button(page, 'Check for updates'))
 }
 
+async function setFeed(app: ElectronApplication, bytes: Buffer | null) {
+  await app.evaluate(
+    (_electron, value) => {
+      const fixture = (globalThis as unknown as FixtureMain).__irodoriTestUpdates
+      fixture.signed = value
+    },
+    bytes?.toString('base64') ?? null,
+  )
+}
+
 async function switchAway(app: ElectronApplication, page: Page) {
   // Wait for delivery before asserting that a panel *stayed* open.
   const status = await page.evaluateHandle(() => {
@@ -225,6 +235,24 @@ test.describe('signed fixture in the isolated main process', () => {
     await expect(reopened.page.getByText(/0.3.10 is skipped/)).toHaveCount(0)
   })
 
+  test('About reserves the compatibility message for a newer Mac build this system cannot run', async ({
+    irodori: { app, page },
+  }) => {
+    const newer = build('0.3.10', {
+      platform: 'darwin',
+      requirements: { minimumMacOS: '28.0' },
+    })
+    await setFeed(app, signed({ ...feed(), revision: 6, builds: [newer, build('0.3.8')] }))
+    await check(page)
+    const status = page.getByRole('region', { name: 'About Irodori' }).getByRole('status')
+    await expect(status).toHaveText(
+      'The latest version of Irodori isn’t compatible with this system.',
+    )
+    await expect(status.locator('svg')).toHaveCount(0)
+    await expect(button(page, 'Update')).toHaveCount(0)
+    await expect(button(page, 'Check for updates')).toBeEnabled()
+  })
+
   test('manual verification and connectivity failures retire stale offers; untrusted senders are rejected', async ({
     irodori: { app, page },
   }) => {
@@ -256,11 +284,8 @@ test.describe('signed fixture in the isolated main process', () => {
     ])
     const invalid = signed(feed())
     invalid[1] ^= 1
-    for (const bytes of [invalid.toString('base64'), null]) {
-      await app.evaluate((_electron, value) => {
-        const fixture = (globalThis as unknown as FixtureMain).__irodoriTestUpdates
-        fixture.signed = value
-      }, bytes)
+    for (const bytes of [invalid, null]) {
+      await setFeed(app, bytes)
       await activateButton(button(page, 'Check for updates'))
       await expect(
         page.getByRole('region', { name: 'About Irodori' }).getByRole('alert'),
@@ -321,7 +346,9 @@ test.describe('installed version matches the signed feed', () => {
       await activateButton(about)
       if (checkUpdates) {
         await activateButton(button(page, 'Check for updates'))
-        await expect(footer.getByText('No other compatible update is available.')).toBeVisible()
+        const status = footer.getByRole('region', { name: 'About Irodori' }).getByRole('status')
+        await expect(status).toHaveText('Irodori is up to date.')
+        await expect(status.locator('svg')).toBeVisible()
       }
       await expectAnchored('About Irodori')
       if (capture) await page.screenshot({ path: info.outputPath('about.png'), scale: 'css' })

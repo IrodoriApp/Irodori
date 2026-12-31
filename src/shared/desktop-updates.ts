@@ -46,7 +46,8 @@ export function canUpdateNow(offer: UpdateOffer) {
 export interface UpdateView {
   automatic: boolean | null
   skipped: string | null
-  status: 'unavailable' | 'idle' | 'checking' | 'current' | 'available' | 'later' | 'failed'
+  status:
+    'unavailable' | 'idle' | 'checking' | 'current' | 'no-offer' | 'available' | 'later' | 'failed'
   message: string
   offer: UpdateOffer | null
   notes: ReleaseNote[]
