@@ -81,7 +81,6 @@ export async function desktopRuntime(signal: AbortSignal): Promise<DesktopRuntim
 }
 
 function supports(build: DesktopBuild, runtime: DesktopRuntime) {
-  if (build.arch !== runtime.arch || build.platform !== runtime.platform) return false
   if (build.platform === 'darwin' && runtime.platform === 'darwin')
     return supportsMacOS(runtime.productVersion, build.requirements.minimumMacOS)
   if (build.platform !== 'linux' || runtime.platform !== 'linux') return false
@@ -94,23 +93,50 @@ function supports(build: DesktopBuild, runtime: DesktopRuntime) {
   )
 }
 
+type DesktopUpdateResult =
+  | { build: DesktopBuild }
+  | { build: null; reason: 'current' | 'unknown' | 'incompatible' | 'upgrade-path' }
+
 /** Call only on a verified feed. A newer tag or history entry is not a build. */
-export function selectDesktopUpdate(
+export function discoverDesktopUpdate(
   feed: DesktopFeed,
   installed: string,
   runtime: DesktopRuntime,
   installation: 'manual',
-) {
-  if (!feed.history.some((entry) => entry.version === installed)) return null
+): DesktopUpdateResult {
+  if (
+    !feed.history.some((entry) => entry.version === installed) ||
+    (runtime.platform === 'darwin' && !productVersion(runtime.productVersion))
+  )
+    return { build: null, reason: 'unknown' }
+  // The newest published build for this platform can differ from the newest eligible upgrade.
+  let latest: DesktopBuild | null = null
   let selected: DesktopBuild | null = null
   for (const build of feed.builds) {
     if (
-      build.installation === installation &&
+      build.installation !== installation ||
+      build.platform !== runtime.platform ||
+      build.arch !== runtime.arch
+    )
+      continue
+    if (!latest || compareStableVersions(build.version, latest.version) > 0) latest = build
+    if (
       compareStableVersions(installed, build.upgradeFrom) >= 0 &&
       compareStableVersions(build.version, selected?.version ?? installed) > 0 &&
       supports(build, runtime)
     )
       selected = build
   }
-  return selected
+  if (selected) return { build: selected }
+  if (!latest || compareStableVersions(latest.version, installed) < 0)
+    return { build: null, reason: 'unknown' }
+  if (latest.version === installed)
+    return { build: null, reason: supports(latest, runtime) ? 'current' : 'unknown' }
+  if (compareStableVersions(installed, latest.upgradeFrom) < 0)
+    return { build: null, reason: 'upgrade-path' }
+  return { build: null, reason: 'incompatible' }
+}
+
+export function selectDesktopUpdate(...args: Parameters<typeof discoverDesktopUpdate>) {
+  return discoverDesktopUpdate(...args).build
 }

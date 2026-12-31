@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **About Irodori** now says “Irodori is up to date.” when a check confirms you have the latest version for your platform. A compatibility message appears only when a newer version has system requirements your computer doesn’t meet.
+
 ## 0.3.16 — Clearer popups and finer sky masks
 
 - **Select Sky** now uses EoMT-S, a model that permits commercial use and keeps more fine branches out of sky masks. **About Irodori** and **What’s new** stay above the version button when you open or resize Console.

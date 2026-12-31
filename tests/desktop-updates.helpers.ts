@@ -48,15 +48,15 @@ export function build(
   }
 }
 
-export function feed(now = Date.now()): DesktopFeed {
+export function feed(now = Date.now(), latest = '0.3.10'): DesktopFeed {
   return {
     schema: 'irodori-desktop-v1',
     revision: 5,
     issuedAt: now - 1_000,
     expiresAt: now + 7 * 86400_000,
     notice: legacySkyModelNotice,
-    history: desktopHistory(changelog, '0.3.10'),
-    builds: [build('0.3.10'), build('0.3.10', linux), build('0.3.9'), build('0.3.8')],
+    history: desktopHistory(changelog, latest),
+    builds: [build(latest), build(latest, linux), build('0.3.9'), build('0.3.8')],
   }
 }
 

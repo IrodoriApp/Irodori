@@ -188,6 +188,70 @@ Version needs section '.gnu.version_r' contains 2 entries:
   expect(await bazziteRuntime('ID=bazzite', maps, async () => 'GLIBCXX_99.9.4')).toBeNull()
 })
 
+test('the same signed revision offers 0.3.15 to 0.3.14 and confirms 0.3.15 is current on Apple Silicon', async () => {
+  const pins = { ...config, minimumRevision: 2 }
+  response = signed({ ...feed(now, '0.3.15'), revision: 2 })
+  const previous = await launch({ version: '0.3.14', config: pins })
+  await previous.check()
+  expect(view).toMatchObject({ status: 'available', offer: { version: '0.3.15' } })
+  await previous.stop()
+
+  const current = await launch({ version: '0.3.15', config: pins })
+  await current.check(false)
+  expect(view).toMatchObject({
+    status: 'current',
+    message: 'Irodori is up to date.',
+    offer: null,
+    skipped: null,
+  })
+})
+
+test('only a matching platform build can confirm the installed version is current', async () => {
+  const app = await launch({ version: '0.3.9' })
+  const other = build('0.3.10', linux)
+  let revision = feed(now).revision
+  for (const builds of [[other], [build('0.3.8'), other]]) {
+    response = signed({ ...feed(now), revision: revision++, builds })
+    await app.check()
+    expect(view).toMatchObject({
+      status: 'no-offer',
+      message: expect.stringContaining('Could not confirm'),
+      offer: null,
+    })
+  }
+  response = signed({ ...feed(now), revision, builds: [build('0.3.9'), other] })
+  await app.check()
+  expect(view).toMatchObject({ status: 'current', message: 'Irodori is up to date.', offer: null })
+})
+
+test('missing history and a restricted direct upgrade do not imply system incompatibility', async () => {
+  const app = await launch()
+  const value = feed(now)
+  const newer = build('0.3.10')
+  response = signed({
+    ...value,
+    history: value.history.filter((entry) => entry.version !== '0.3.8'),
+    builds: [newer],
+  })
+  await app.check()
+  expect(view).toMatchObject({
+    status: 'no-offer',
+    message: expect.stringContaining('Could not confirm'),
+    offer: null,
+  })
+  response = signed({
+    ...value,
+    revision: value.revision + 1,
+    builds: [{ ...newer, upgradeFrom: '0.3.9' }],
+  })
+  await app.check()
+  expect(view).toMatchObject({
+    status: 'no-offer',
+    message: expect.stringContaining('can’t update directly'),
+    offer: null,
+  })
+})
+
 test('the verified offer contains every skipped change and opens only its two qualified links', async () => {
   const app = await launch()
   await app.check()
@@ -283,7 +347,7 @@ test('Later, skip, restore and device opt-out persist without caching a stale of
   const reopened = await launch()
   expect(view.skipped).toBe('0.3.10')
   await reopened.check(false)
-  expect(view.offer).toBeNull()
+  expect(view).toMatchObject({ status: 'idle', skipped: '0.3.10', offer: null })
   await reopened.setAutomatic(false)
   await reopened.stop()
   const disabled = await launch()
@@ -307,6 +371,11 @@ test('no startup, dev, no pins, unknown host and damaged local policy never make
     const app = await launch(option)
     await app.check()
     expect(view.offer).toBeNull()
+    if (option.runtime)
+      expect(view).toMatchObject({
+        status: 'failed',
+        message: expect.stringContaining('system information'),
+      })
     await app.stop()
   }
   const path = join(directory, 'desktop-updates.json')
