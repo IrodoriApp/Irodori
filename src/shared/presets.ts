@@ -82,6 +82,11 @@ export interface PresetWorkspace {
   search: string
   anchor: { id: string; index: number; inset: number } | null
 }
+// Existing checkpoints store the Settings list directly. Keep each list's selection and anchor independent.
+export interface PresetPanelWorkspace extends PresetWorkspace {
+  category?: 'settings' | 'agent'
+  agent?: PresetWorkspace
+}
 export const DEFAULT_PRESET_WORKSPACE: PresetWorkspace = {
   selectedId: null,
   search: '',
@@ -107,7 +112,7 @@ export function validatePresetRevision(value: unknown): asserts value is number 
 export function presetName(value: unknown): string {
   if (typeof value !== 'string') throw new Error('Enter a preset name.')
   const name = value.trim()
-  if (!name || name.length > 100 || /[\p{Cc}\p{Cf}]/u.test(name))
+  if (!name || name.length > 100 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(name))
     throw new Error('Use a preset name of 1–100 characters without control characters.')
   return name
 }
@@ -239,9 +244,18 @@ export function validateEditingPreset(value: unknown, allowLegacy = false) {
   validatePresetDefinition(p.definition)
   if (!allowLegacy || p.appearance !== undefined) validatePresetAppearance(p.appearance)
 }
-export function validPresetWorkspace(value: unknown): value is PresetWorkspace {
-  if (!exactPresetFields(value, ['selectedId', 'search', 'anchor'])) return false
-  const p = value as PresetWorkspace
+const listFields = ['selectedId', 'search', 'anchor']
+export function validPresetWorkspace(value: unknown): value is PresetPanelWorkspace {
+  if (!exactPresetFields(value, listFields, ['category', 'agent'])) return false
+  const panel = value as PresetPanelWorkspace
+  return (
+    (panel.category === undefined || panel.category === 'settings' || panel.category === 'agent') &&
+    validPresetList(panel) &&
+    (panel.agent === undefined ||
+      (exactPresetFields(panel.agent, listFields) && validPresetList(panel.agent)))
+  )
+}
+function validPresetList(p: PresetWorkspace) {
   try {
     if (p.selectedId !== null) validatePresetId(p.selectedId)
     if (p.anchor !== null) {

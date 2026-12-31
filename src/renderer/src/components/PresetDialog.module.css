@@ -14,3 +14,159 @@
   padding: 2px 4px 2px 2px;
   margin-right: -4px;
 }
+.confirmation {
+  overflow-wrap: anywhere;
+}
+.error {
+  flex: none;
+  margin: 10px 0 0;
+  max-height: 80px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--error);
+}
+.instructions {
+  padding: 7px;
+  line-height: 1.5;
+  color: var(--text);
+  resize: vertical;
+  min-height: 88px;
+  max-height: 45vh;
+}
+.dialog.withPreview {
+  width: min(770px, calc(100vw - 40px));
+}
+.withPreview .body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 278px;
+  grid-auto-rows: max-content;
+  column-gap: 22px;
+  align-items: start;
+}
+.withPreview .reference {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  border-top: 0;
+  padding-top: 10px;
+}
+.preview {
+  flex: none;
+  margin: 0;
+}
+.preview img {
+  display: block;
+  width: 100%;
+  height: min(32vh, 260px);
+  object-fit: contain;
+  background: var(--canvas);
+  border-radius: var(--radius);
+}
+.preview figcaption {
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+.reference {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-subtle);
+  font-size: 11px;
+}
+.reference img {
+  height: 174px;
+}
+.reference label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.reference input {
+  margin: 0;
+}
+.reference label:has(input:disabled) {
+  color: var(--quiet);
+}
+.referenceActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.referenceActions button {
+  padding: 4px 7px;
+}
+.reference dl {
+  margin: 6px 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+}
+.reference dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+}
+.reference dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.starting {
+  padding: 10px 0;
+  border-block: 1px solid var(--line-subtle);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.starting p[data-selectable-text] {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.starting p[role='status'] {
+  color: var(--warning);
+}
+.starting p[role='alert'] {
+  color: var(--error);
+}
+.chooser[open] {
+  overflow: hidden;
+  height: min(562px, calc(100vh - 40px));
+}
+.choices {
+  flex: 1;
+  padding: 4px;
+  margin-inline: -4px;
+}
+.choices input {
+  flex: none;
+  width: 100%;
+}
+.choices [role='listbox'] {
+  min-height: 88px;
+}
+.choices [role='option']:focus-visible {
+  outline-offset: -2px;
+}
+.values {
+  flex: none;
+  overflow: auto;
+  max-height: 42%;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  font-variant-numeric: tabular-nums;
+  scrollbar-gutter: stable;
+}
+.values h3 {
+  font-size: 11px;
+  margin: 8px 0 2px;
+}

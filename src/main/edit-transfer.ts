@@ -112,6 +112,44 @@ export class EditTransfers {
       source.definition.groups,
     ) as Promise<PresetApplicationPreparation>
   }
+  /** Run an already approved snapshot through the normal journal and wait for its one destination. */
+  async applyPresetToPhoto(
+    source: EditingPreset,
+    photoId: string,
+    expectedRevision: number,
+    signal: AbortSignal,
+  ) {
+    signal.throwIfAborted()
+    const preparation = await this.preparePreset(source, [photoId])
+    try {
+      signal.throwIfAborted()
+      // Preparation flushes manual edits. It must not rebase the agent's inspection onto those edits.
+      const [target] = preparation.targets
+      if (target.revision !== expectedRevision && !target.unavailable)
+        return {
+          photoId,
+          outcome: 'conflict' as const,
+          message: 'Edits changed during preparation. This photo was skipped.',
+        }
+      const taskId = await this.start(preparation.id, 'preset', signal)
+      if (this.active?.id === taskId) await this.active.work
+      const [result] = this.store.results(taskId).results
+      if (!result || result.outcome === 'pending')
+        throw new Error(
+          this.failure?.message ??
+            'Could not confirm the Settings preset result. Check the photo history before continuing.',
+        )
+      return {
+        taskId,
+        photoId,
+        outcome: result.outcome,
+        ...(result.resultingRevision !== undefined && { revision: result.resultingRevision }),
+        ...(result.message && { message: result.message }),
+      }
+    } finally {
+      this.dispose(preparation.id)
+    }
+  }
   private async prepareSource(
     source: EditApplicationSource,
     ids: string[],
@@ -179,12 +217,16 @@ export class EditTransfers {
   dispose(id: string) {
     this.preparations.delete(id)
   }
-  start(id: string, kind: 'clipboard' | 'preset' = 'clipboard'): Promise<string> {
+  start(
+    id: string,
+    kind: 'clipboard' | 'preset' = 'clipboard',
+    signal?: AbortSignal,
+  ): Promise<string> {
     if (this.failure)
       return Promise.reject(new Error('Restart Irodori before starting another edit application.'))
     if (this.admission || this.active)
       return Promise.reject(new Error('Finish or cancel the current edit application first.'))
-    const admission = this.begin(id, kind)
+    const admission = this.begin(id, kind, signal)
     this.admission = admission
     void admission
       .finally(() => {
@@ -193,7 +235,7 @@ export class EditTransfers {
       .catch(() => {})
     return admission
   }
-  private async begin(preparationId: string, kind: 'clipboard' | 'preset') {
+  private async begin(preparationId: string, kind: 'clipboard' | 'preset', signal?: AbortSignal) {
     const entry = this.preparations.get(preparationId)
     if (
       this.closed ||
@@ -205,6 +247,7 @@ export class EditTransfers {
     if (('kind' in source ? 'preset' : 'clipboard') !== kind)
       throw new Error('This preparation belongs to a different edit source.')
     await this.flush(value.targets.map((target) => target.photoId))
+    signal?.throwIfAborted()
     if (this.closed) throw new Error('This library is closed.')
     const id = randomUUID(),
       abort = new AbortController()
@@ -243,8 +286,9 @@ export class EditTransfers {
     if (this.closed) abort.abort()
     const active = { id, abort, work: Promise.resolve() }
     this.active = active
+    const lifetime = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal
     active.work = this.scheduler
-      .detached(() => this.run(id, value, source, abort.signal))
+      .detached(() => this.run(id, value, source, lifetime))
       .catch((error) => {
         this.failure = { id, message: message(error) }
         this.changed()

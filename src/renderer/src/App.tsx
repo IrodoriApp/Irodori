@@ -1,7 +1,14 @@
 import { useDepthBlur } from './hooks/useDepthBlur'
 import { useObjectSelection } from './hooks/useObjectSelection'
 import { configureCollections } from './collections/controller'
-import type { AgentNavigation } from '../../shared/agent'
+import type { AgentNavigation, AgentPresetUseAttachment } from '../../shared/agent'
+import type {
+  AgentBatchAttachment,
+  AgentBatchMode,
+  AgentBatchPlan,
+} from '../../shared/agent-preset-batch'
+import { useAgentPresetBatch } from './hooks/useAgentPresetBatch'
+import { AgentBatchDialog } from './components/AgentBatchDialog'
 import { APP_NAME } from '../../shared/app-identity'
 import { authoredGainMap } from '../../shared/lens'
 import { useWorkspaceCheckpoint } from './hooks/useWorkspaceCheckpoint'
@@ -58,10 +65,17 @@ import { Library } from './components/Library'
 import { AllPhotos } from './components/AllPhotos'
 import type { BrowsePhoto } from '../../shared/browse'
 import { Inspector } from './components/Inspector'
+import { PresetDialog } from './components/PresetDialog'
+import type {
+  AgentPresetImage,
+  AgentPresetSource,
+  AgentSettingsLink,
+} from '../../shared/agent-presets'
+import type { AgentPresetDraft } from '../../shared/agent-preset-draft'
 import {
   DEFAULT_PRESET_WORKSPACE,
   type EditingPreset,
-  type PresetWorkspace,
+  type PresetPanelWorkspace,
 } from '../../shared/presets'
 import { Console } from './components/Console'
 import { WorkspaceErrors } from './components/WorkspaceErrors'
@@ -165,9 +179,10 @@ export function App() {
     ids: string[]
     preset: EditingPreset
   } | null>(null)
-  const [presetWorkspace, setPresetWorkspace] = useState<PresetWorkspace>(DEFAULT_PRESET_WORKSPACE)
+  const [presetWorkspace, setPresetWorkspace] =
+    useState<PresetPanelWorkspace>(DEFAULT_PRESET_WORKSPACE)
   const changePresetWorkspace = useCallback(
-    (presets: PresetWorkspace) => {
+    (presets: PresetPanelWorkspace) => {
       setPresetWorkspace(presets)
       saveWorkspace({ presets })
     },
@@ -187,6 +202,20 @@ export function App() {
   const [importOpen, setImportOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [error, setError] = useState('')
+  const [pendingPreset, setPendingPreset] = useState<
+    | AgentPresetSource
+    | ((
+        | AgentPresetUseAttachment
+        | { attachmentId: string; batch: AgentBatchAttachment; mode: AgentBatchMode }
+      ) & {
+        name: string
+        filename: string
+        reference?: AgentPresetImage
+        settingsPreset?: AgentSettingsLink
+      })
+  >()
+  const presetUse = pendingPreset && 'attachmentId' in pendingPreset ? pendingPreset : undefined
+  const [presetDraft, setPresetDraft] = useState<AgentPresetDraft>()
   const [consoleOpen, setConsoleOpen] = useState(false)
   const [followAgentEdits, setFollowAgentEdits] = useState(true)
   const [consoleHeight, setConsoleHeight] = useState<number | null>(null)
@@ -264,6 +293,33 @@ export function App() {
     if (opened) await changeFolder(opened.folderId)
   }
   const flushEdits = edits.flush
+  const batch = useAgentPresetBatch(async () => {
+    await flushEdits()
+    return (await getSelection()).map((photo) => photo.id)
+  })
+  const showBatchReview = useEffectEvent((plan: AgentBatchPlan, mode: AgentBatchMode) =>
+    batch.review(plan, mode),
+  )
+  useEffect(
+    () => window.irodori.onAgentPresetBatchReview((plan, mode) => showBatchReview(plan, mode)),
+    [],
+  )
+  const activeBatch: BackgroundTask | undefined =
+    batch.report?.status === 'running' && batch.report.progress
+      ? {
+          id: batch.report.id,
+          kind: 'agent-batch',
+          status: 'running',
+          errorCount: 0,
+          title:
+            batch.report.name + (batch.report.mode === 'sample' ? ' · Sample' : ' · Selection'),
+          detail: `${batch.report.progress.completed} of ${batch.report.progress.total} reviewed in this run. Open Batch report in Console for details.`,
+          progress: {
+            ...batch.report.progress,
+            unit: 'items',
+          },
+        }
+      : undefined
   const flushPresentationFailure = useCallback(() => {
     // Save the active draft before its input is disabled; useEdits owns history and errors.
     void flushEdits().catch(() => undefined)
@@ -575,72 +631,140 @@ export function App() {
     masks.rangeCreating,
     closeObjectSelection,
   ])
-  const agentContextRef = useRef({
+  const activePhotoId = photo?.id ?? null
+  const captureAgentSource = useCallback(async () => {
+    if (!activePhotoId) throw new Error('Open a finished photo in the Editor first.')
+    return window.irodori.captureAgentPresetSource(activePhotoId)
+  }, [activePhotoId])
+  // Disarm before another photo or workspace can inherit this prompt.
+  if (
+    pendingPreset &&
+    (workspace !== 'editor' ||
+      ('photoId' in pendingPreset && activePhotoId !== pendingPreset.photoId) ||
+      ('batch' in pendingPreset && batch.view?.kind === 'preparing') ||
+      !consoleOpen)
+  )
+    setPendingPreset(undefined)
+
+  const agentContext = {
     workspace,
     folderId: library.folderId,
-    photoId: photo?.id ?? null,
+    photoId: activePhotoId,
     browserId: browserPhoto?.id ?? null,
     crop: crop.active || crop.pending,
     retouch: !!retouch.session,
+    unfinishedMask: masks.drawing || masks.movingGradient,
+    writable,
+    presetBlocked: !!(
+      masks.creatingGradient ||
+      masks.rangeCreating ||
+      masks.rangePicking ||
+      objectSelection.active ||
+      checkpoints.active ||
+      depth.draft ||
+      depth.busy
+    ),
     saving: edits.saving,
     selected,
     inspection: inspection.pending,
-  })
+    pendingPreset,
+  }
+  const agentContextRef = useRef(agentContext)
   useLayoutEffect(() => {
-    agentContextRef.current = {
-      workspace,
-      folderId: library.folderId,
-      photoId: photo?.id ?? null,
-      browserId: browserPhoto?.id ?? null,
-      crop: crop.active || crop.pending,
-      retouch: !!retouch.session,
-      saving: edits.saving,
-      selected,
-      inspection: inspection.pending,
-    }
+    agentContextRef.current = agentContext
   })
   useEffect(
     () =>
-      window.irodori.onAgentContextQuery(async () => {
+      window.irodori.onAgentContextQuery(async (purpose) => {
         const captured = agentContextRef.current
         if (captured.crop)
           throw new Error('Apply or cancel the crop, then submit the request again.')
-        await flushEdits()
-        if (captured.inspection) {
-          const confirmed = await window.irodori.getEdits(captured.inspection.photoId)
-          const context = await window.irodori.getPreviewContext(
-            captured.inspection.photoId,
-            confirmed.revision,
+        if (captured.unfinishedMask)
+          throw new Error('Finish or cancel the mask gesture before continuing.')
+        if (typeof purpose === 'object') {
+          const pending = captured.pendingPreset
+          if (
+            !pending ||
+            !('attachmentId' in pending) ||
+            pending.attachmentId !== purpose.acceptPresetAttachment ||
+            captured.workspace !== 'editor' ||
+            ('photoId' in pending &&
+              (!captured.writable || pending.photoId !== captured.photoId)) ||
+            captured.presetBlocked ||
+            captured.retouch ||
+            document.querySelector('dialog[open]')
           )
-          if (context.gridIdentity !== captured.inspection.gridIdentity)
+            throw new Error('The attached preset or photo changed during submission. Submit again.')
+          setPendingPreset(undefined)
+          return {
+            workspace: captured.workspace,
+            activePhotoId: captured.photoId,
+            selectedIds: [],
+            transient: { crop: false, saving: false },
+          }
+        }
+        const armed = purpose === 'submit' ? captured.pendingPreset : undefined
+        const use = armed && 'attachmentId' in armed ? armed : undefined
+        const sourceOnly = !!use || purpose === 'local-preset' || purpose === 'managed-preset'
+        await flushEdits()
+        const region = sourceOnly || armed ? undefined : captured.inspection
+        if (region) {
+          const confirmed = await window.irodori.getEdits(region.photoId)
+          const context = await window.irodori.getPreviewContext(region.photoId, confirmed.revision)
+          if (context.gridIdentity !== region.gridIdentity)
             throw new Error(
               'The inspection region is stale. Select the region again before submitting.',
             )
         }
-        const selection = await getSelection()
+        const selection = sourceOnly ? [] : await getSelection()
         const current = agentContextRef.current
         if (
           captured.workspace !== current.workspace ||
           captured.folderId !== current.folderId ||
           captured.photoId !== current.photoId ||
           captured.browserId !== current.browserId ||
-          captured.selected !== current.selected ||
+          (!sourceOnly && captured.selected !== current.selected) ||
           captured.crop !== current.crop ||
           captured.retouch !== current.retouch ||
-          JSON.stringify(captured.inspection) !== JSON.stringify(current.inspection)
+          current.unfinishedMask ||
+          (purpose === 'submit' && armed !== current.pendingPreset) ||
+          (!sourceOnly &&
+            !armed &&
+            JSON.stringify(captured.inspection) !== JSON.stringify(current.inspection))
         )
           throw new Error('The editor changed during submission. Submit the request again.')
+        const blocked =
+          current.presetBlocked ||
+          (purpose !== 'local-preset' && !!document.querySelector('dialog[open]'))
+        const draft = armed && 'expectedRevision' in armed ? armed : undefined
+        if (draft) setPendingPreset(undefined)
         return {
           workspace: captured.workspace,
-          folderId: captured.folderId,
+          folderId: use ? undefined : captured.folderId,
           activePhotoId: captured.workspace === 'editor' ? captured.photoId : captured.browserId,
+          ...(current.workspace === 'editor' &&
+            !current.writable && { activePhotoNotWritable: true as const }),
           selectedIds: selection.map((item) => item.id),
           transient: {
             crop: captured.crop,
             saving: captured.saving,
             ...(captured.retouch ? { retouch: true as const } : {}),
+            ...(blocked ? { presetBlocked: true as const } : {}),
           },
-          ...(captured.inspection ? { inspection: structuredClone(captured.inspection) } : {}),
+          ...(region ? { inspection: structuredClone(region) } : {}),
+          ...(draft ? { agentPresetDraft: draft } : {}),
+          ...(use && 'batch' in use
+            ? { agentPresetBatch: use.batch }
+            : use
+              ? {
+                  agentPresetUse: {
+                    attachmentId: use.attachmentId,
+                    photoId: use.photoId,
+                    presetId: use.presetId,
+                    expectedPresetRevision: use.expectedPresetRevision,
+                  },
+                }
+              : {}),
         }
       }),
     [getSelection, flushEdits],
@@ -995,7 +1119,13 @@ export function App() {
     }
   }, [checkpoint, hydrate, focusBrowserPhoto, refresh, refreshTasks])
   const photoBrowserCovered =
-    importOpen || settingsOpen || !!deleteTargets || !!mergeTargets || !!contextMenu || tasksOpen
+    importOpen ||
+    settingsOpen ||
+    !!deleteTargets ||
+    !!mergeTargets ||
+    !!contextMenu ||
+    tasksOpen ||
+    !!batch.view
   const canShowAgentPhoto = useEffectEvent((id: string, move?: AgentNavigation) => {
     if (move) {
       if (move.folderId !== library.folderId) return false
@@ -1060,6 +1190,7 @@ export function App() {
     })
     const unsubscribe = window.irodori.onLibraryEvent((event) => {
       onEvent(event)
+      if (event.agentPresetDraft) setPresetDraft(event.agentPresetDraft)
       if (event.tasksChanged) void refreshTasks()
       if (event.editsChanged?.followAgent)
         void show(event.editsChanged.photoId).catch((error) => setError(String(error)))
@@ -1861,7 +1992,33 @@ export function App() {
           presets={presetWorkspace}
           onPresetsChange={changePresetWorkspace}
           selectionCount={selected.size}
+          batch={batch}
           onApplyPreset={requestPresetApplication}
+          captureAgentSource={captureAgentSource}
+          onUseAgentPreset={(preset, reference) => {
+            if (
+              !photo ||
+              workspace !== 'editor' ||
+              !writable ||
+              photo.id !== agentContextRef.current.photoId
+            )
+              return
+            setPendingPreset({
+              attachmentId: crypto.randomUUID(),
+              photoId: photo.id,
+              filename: photo.filename,
+              presetId: preset.id,
+              expectedPresetRevision: preset.revision,
+              name: preset.name,
+              settingsPreset: preset.settingsPreset,
+              reference,
+            })
+            setConsoleOpen(true)
+          }}
+          onDraftInConsole={(source) => {
+            setPendingPreset(source)
+            setConsoleOpen(true)
+          }}
           toneCurves={toneCurves}
           group={inspectorGroup}
           colorTab={colorTab}
@@ -1886,7 +2043,8 @@ export function App() {
           onSectionsChange={changeInspectorSections}
           creativeColor={creativeColorSelection}
           onCreativeColorChange={changeCreativeColorSelection}
-          suspended={workspace !== 'editor' || !writable || crop.active || crop.pending}
+          editorSuspended={workspace !== 'editor' || crop.active || crop.pending}
+          writable={writable}
           tools={presentationTools}
           photo={photo}
           edits={edits}
@@ -1938,7 +2096,11 @@ export function App() {
       </div>
 
       <Console
+        batch={batch}
         inspection={workspace === 'editor' ? inspection.pending : undefined}
+        presetPending={!!pendingPreset && !presetUse}
+        presetUse={presetUse}
+        onCancelPreset={() => setPendingPreset(undefined)}
         host={workspace === 'editor' ? editorConsoleHost : libraryConsoleHost}
         open={consoleOpen}
         followEdits={followAgentEdits}
@@ -1987,10 +2149,14 @@ export function App() {
           <PerformanceControl panel={statusPanel} setPanel={setStatusPanel} />
           <TaskCenter
             onOpenResult={openResult}
-            tasks={tasks}
+            tasks={activeBatch ? [activeBatch, ...tasks] : tasks}
             open={tasksOpen}
             onOpenChange={setTasksOpen}
-            onCancel={window.irodori.cancelTask}
+            onCancel={(id) =>
+              id === activeBatch?.id
+                ? window.irodori.cancelAgentPresetBatch(id)
+                : window.irodori.cancelTask(id)
+            }
             onDismiss={dismissTask}
             getErrors={window.irodori.getTaskErrors}
           />
@@ -2065,6 +2231,44 @@ export function App() {
           onStarted={() => {
             setTasksOpen(true)
             void refreshTasks()
+          }}
+        />
+      )}
+      <AgentBatchDialog
+        canAttach={workspace === 'editor'}
+        batch={batch}
+        onAttach={(attachment, plan) => {
+          const { preset, reference } = plan
+          const count = attachment.photoIds.length
+          setPendingPreset({
+            attachmentId: attachment.attachmentId,
+            batch: attachment,
+            mode: attachment.mode,
+            name: preset.name,
+            filename: `${attachment.mode === 'sample' ? 'Sample' : 'Selection'} · ${count} ${count === 1 ? 'photo' : 'photos'}`,
+            reference,
+            settingsPreset: preset.settingsPreset,
+          })
+          setConsoleOpen(true)
+        }}
+      />
+      {presetDraft && (
+        <PresetDialog
+          action={{ mode: 'draft-agent', draft: presetDraft }}
+          onClose={() => setPresetDraft(undefined)}
+          onSaved={(preset) => {
+            if (preset?.kind !== 'agent-preset') return
+            setInspectorGroup('presets')
+            saveWorkspace({ inspectorGroup: 'presets' })
+            changePresetWorkspace({
+              ...presetWorkspace,
+              category: 'agent',
+              agent: {
+                selectedId: preset.id,
+                search: '',
+                anchor: { id: preset.id, index: 0, inset: 0 },
+              },
+            })
           }}
         />
       )}

@@ -12,12 +12,22 @@ import { mkdir, writeFile, rename, rm, chmod } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PhotoLibrary } from './library'
 import { AgentRequestGate } from './agent/request-gate'
+import { applyBaseTool } from './agent/preset-use'
+import { prepareBatchTool, nextPhotoTool, finishPhotoTool } from './agent/preset-batch'
 import type { EditorContextSnapshot } from '../shared/agent'
 import type { EditPatch } from '../shared/edits'
 import type { RetouchAlignmentGuide, RetouchCoverageSource, RetouchMode } from '../shared/retouch'
 import type { InspectionBounds } from '../shared/inspection'
 import type { MaskStroke } from '../shared/mask-brush'
 import { validatePhotoDiagnosticsRequest } from '../shared/photo-diagnostics'
+import { AGENT_PRESET_INSTRUCTIONS_LIMIT } from '../shared/agent-preset-limits'
+import { validateAgentPresetSource, type LocalAgentPreset } from '../shared/agent-presets'
+import { exactPresetFields, presetName } from '../shared/presets'
+
+function consolePreset({ reopenedSourceIds, ...preset }: LocalAgentPreset) {
+  void reopenedSourceIds
+  return preset
+}
 
 function retouchInputImage(label: 'context' | 'guide', image: string) {
   const prefix = 'data:image/png;base64,'
@@ -103,8 +113,9 @@ export async function startEditorEndpoint(
     }
     try {
       let body = ''
-      for await (const chunk of request) {
-        body += chunk.toString()
+      // Instructions can span chunks, including a split UTF-8 character.
+      for await (const chunk of request.setEncoding('utf8')) {
+        body += chunk
         if (body.length > 8 * 1024 * 1024) throw new Error('Editor request is too large.')
       }
       const args = JSON.parse(body)
@@ -183,9 +194,7 @@ export async function startEditorEndpoint(
         preparationId: string
         presetId: string
         expectedPresetRevision: number
-        presetRequest:
-          | import('../shared/presets').CreatePresetRequest
-          | import('../shared/presets').UpdatePresetRequest
+        presetRequest: unknown
         presetApplication: import('../shared/presets').PresetApplicationRequest
         allowOutsidePhoto?: boolean
         points?: import('../shared/masks').MaskPoint[]
@@ -196,8 +205,15 @@ export async function startEditorEndpoint(
         >
         presetQuery?: import('../shared/presets').PresetQuery
       }
+      // Allow escaped JSON code units and the bounded request envelope only on text writes.
+      const bodyLimit =
+        operation === 'irodori_create_agent_preset' ||
+        operation === 'irodori_update_agent_preset' ||
+        operation === 'irodori_draft_agent_preset'
+          ? 6 * AGENT_PRESET_INSTRUCTIONS_LIMIT + 2048
+          : 16384
       if (
-        body.length > 16384 &&
+        body.length > bodyLimit &&
         ![
           'irodori_get_browse_summary',
           'irodori_get_gallery_summary',
@@ -210,6 +226,14 @@ export async function startEditorEndpoint(
         ].includes(operation)
       )
         throw new Error('Editor request is too large.')
+      if (operation === 'irodori_agent_accept_preset_attachment') {
+        if (!gate) throw new Error('This operation requires a managed console connection.')
+        if (!exactPresetFields(args, ['operation', 'sessionId', 'turnId', 'requestId']))
+          throw new Error('Invalid preset attachment acknowledgement.')
+        await gate.acceptPresetAttachment(args.sessionId, args.turnId, args.requestId)
+        response.end(JSON.stringify({ result: { accepted: true } }))
+        return
+      }
       if (
         operation === 'irodori_agent_begin_request' ||
         operation === 'irodori_agent_end_request'
@@ -222,6 +246,58 @@ export async function startEditorEndpoint(
         response.end(JSON.stringify({ result }))
         return
       }
+      // Validate before the gate narrows this request to a single photo.
+      if ([prepareBatchTool, nextPhotoTool, finishPhotoTool].includes(operation)) {
+        if (!gate) throw new Error('Agent Preset batches require the managed Irodori Console.')
+        const envelope = ['operation', 'requestId']
+        if (operation === prepareBatchTool) {
+          if (
+            !exactPresetFields(args, [...envelope, 'name', 'mode']) ||
+            !['selection', 'sample'].includes(args.mode)
+          )
+            throw new Error('Choose a named Agent Preset and a sample or selection.')
+          presetName(args.name)
+        } else if (operation === nextPhotoTool) {
+          if (!exactPresetFields(args, envelope))
+            throw new Error('The next photo is chosen by Irodori.')
+        } else {
+          if (
+            !exactPresetFields(
+              args,
+              [...envelope, 'photoId', 'expectedRevision', 'outcome'],
+              ['message'],
+            ) ||
+            !['reviewed', 'skipped', 'failed'].includes(args.outcome) ||
+            ((args.message !== undefined || args.outcome !== 'reviewed') &&
+              (typeof args.message !== 'string' ||
+                !args.message.trim() ||
+                args.message.length > 1000))
+          )
+            throw new Error('Report a review or a short reason for skipping or failing this photo.')
+          validateAgentPresetSource({ photoId, expectedRevision })
+        }
+      }
+      if (operation === 'irodori_use_agent_preset' || operation === applyBaseTool) {
+        if (!gate) throw new Error('Using an Agent Preset requires the managed Irodori Console.')
+        if (
+          !exactPresetFields(
+            args,
+            ['operation', 'requestId', 'photoId', 'expectedRevision'],
+            operation === applyBaseTool ? [] : ['name'],
+          )
+        )
+          throw new Error('Invalid Agent Preset request.')
+        validateAgentPresetSource({ photoId, expectedRevision })
+        if (args.name !== undefined) presetName(args.name)
+      }
+      if (
+        args.refineLinkedSettings !== undefined &&
+        (!gate ||
+          operation !== 'irodori_update_edits' ||
+          typeof args.refineLinkedSettings !== 'boolean')
+      )
+        throw new Error('Invalid linked Settings refinement request.')
+      let completedBatchTask: string | undefined
       const execute = async () => {
         let result: unknown
         switch (operation) {
@@ -274,6 +350,7 @@ export async function startEditorEndpoint(
             result = list ? gate.listFolderPhotos(offset) : await gate.navigateFolder(args.steps)
             break
           }
+          case 'irodori_inspect_agent_preset_source':
           case 'irodori_get_photo_preview':
           case 'irodori_get_preview_context': {
             const lifetime = new AbortController()
@@ -284,7 +361,22 @@ export async function startEditorEndpoint(
             response.once('close', gone)
             const signal = gate ? AbortSignal.any([gate.signal, lifetime.signal]) : lifetime.signal
             try {
-              if (operation === 'irodori_get_preview_context') {
+              if (operation === 'irodori_inspect_agent_preset_source') {
+                if (!gate) throw new Error('Photo drafts require the managed Irodori Console.')
+                const { operation: transportOperation, requestId, ...source } = args
+                void transportOperation
+                void requestId
+                const { image, settings } = await library.inspectAgentPresetSource(source, signal)
+                result = await describeInspectionDisplay(
+                  {
+                    ...image,
+                    revision: image.expectedRevision,
+                    rendition: 'sRGB SDR rendition',
+                    settings,
+                  },
+                  signal,
+                )
+              } else if (operation === 'irodori_get_preview_context') {
                 const { geometry, ...context } = await library.agentPreviews.context(
                   photoId,
                   expectedRevision,
@@ -637,6 +729,92 @@ export async function startEditorEndpoint(
             await releaseComparison(photoId, args.comparisonId)
             result = { disposed: true }
             break
+          case 'irodori_list_agent_presets':
+            result = library.listAgentPresets(presetQuery)
+            break
+          case 'irodori_get_agent_preset':
+            result = consolePreset(library.getAgentPreset(presetId))
+            break
+          case 'irodori_use_agent_preset': {
+            const { reference, preset, ...use } = gate!.agentPresetUse()
+            result = {
+              ...use,
+              preset: consolePreset(preset),
+              ...(reference && { data: reference.data }),
+            }
+            break
+          }
+          case applyBaseTool: {
+            const { settingsPreset } = gate!.agentPresetUse()
+            if (!settingsPreset) throw new Error('No approved Settings preset for this photo.')
+            // Stop can detach the batch while a previously admitted edit is committing.
+            const inBatch = !!gate!.activeBatchId
+            const receipt = await library.applyAgentPresetBase(
+              settingsPreset,
+              photoId,
+              expectedRevision,
+              gate!.signal,
+            )
+            if (inBatch && (receipt.outcome === 'applied' || receipt.outcome === 'unchanged')) {
+              const { taskId, ...photo } = receipt
+              completedBatchTask = taskId
+              result = photo
+            } else result = receipt
+            break
+          }
+          case 'irodori_get_agent_preset_reference':
+          case 'irodori_draft_agent_preset': {
+            if (!gate) throw new Error('Agent Preset photos require the managed Irodori Console.')
+            const { operation: transportOperation, requestId, ...request } = args
+            void transportOperation
+            if (operation === 'irodori_get_agent_preset_reference') {
+              result = {
+                ...library.getAgentPresetReference(request),
+                rendition: 'sRGB SDR rendition',
+              }
+              break
+            }
+            const lifetime = new AbortController()
+            const gone = () => {
+              if (!response.writableFinished)
+                lifetime.abort(new Error('Agent Preset client disconnected.'))
+            }
+            response.once('close', gone)
+            try {
+              result = await library.draftAgentPreset(
+                request,
+                AbortSignal.any([gate.signal, lifetime.signal]),
+                gate.inspectedPresetHash,
+                () => gate.checkPresetSource(requestId, photoId, expectedRevision),
+              )
+            } finally {
+              response.removeListener('close', gone)
+            }
+            break
+          }
+          case 'irodori_create_agent_preset':
+            result = await library.createAgentPreset(
+              presetRequest as import('../shared/agent-presets').CreateAgentPresetRequest,
+            )
+            break
+          case 'irodori_update_agent_preset':
+            result = await library.updateAgentPreset(
+              presetRequest as import('../shared/agent-presets').UpdateAgentPresetRequest,
+            )
+            break
+          case 'irodori_duplicate_agent_preset':
+            result = await library.duplicateAgentPreset(
+              presetRequest as import('../shared/agent-presets').DuplicateAgentPresetRequest,
+            )
+            break
+          case 'irodori_delete_agent_preset': {
+            const { operation: transportOperation, requestId, ...request } = args
+            void transportOperation
+            void requestId
+            await library.deleteAgentPreset(request)
+            result = { deleted: true }
+            break
+          }
           case 'irodori_list_presets':
             result = library.listPresets(presetQuery)
             break
@@ -1196,6 +1374,9 @@ export async function startEditorEndpoint(
         return result
       }
       const result = gate ? await gate.run(operation, args, execute) : await execute()
+      // Only after the batch recorded the receipt. A failed dismissal leaves the ordinary
+      // journal entry available without turning a confirmed edit into a tool failure.
+      if (completedBatchTask) await library.dismissTask(completedBatchTask).catch(() => {})
       response.end(JSON.stringify({ result }))
     } catch (error) {
       response

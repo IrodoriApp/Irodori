@@ -283,6 +283,26 @@ export interface IrodoriApi extends NativeHdrMaskBridge, AgentApi, DesktopUpdate
     inspection: Omit<import('./inspection').InspectionOptions, 'comparison'>,
   ): Promise<import('./edit-comparisons').EditComparisonInspectionResult>
   disposeEditComparison(photoId: string, sessionId: string): Promise<void>
+  listAgentPresets(
+    query?: import('./presets').PresetQuery,
+  ): Promise<import('./agent-presets').AgentPresetPage>
+  getAgentPreset(id: string): Promise<import('./agent-presets').LocalAgentPreset>
+  captureAgentPresetSource(photoId: string): Promise<import('./agent-presets').AgentPresetImage>
+  getAgentPresetReference(
+    request: import('./presets').PresetRevisionRequest,
+  ): Promise<import('./agent-presets').AgentPresetImage>
+  createAgentPreset(
+    request: import('./agent-presets').CreateAgentPresetRequest,
+    capture?: import('./agent-preset-draft').AgentPresetCapture,
+  ): Promise<import('./agent-presets').AgentPreset>
+  updateAgentPreset(
+    request: import('./agent-presets').UpdateAgentPresetRequest,
+    capture?: import('./agent-preset-draft').AgentPresetCapture | null,
+  ): Promise<import('./agent-presets').AgentPreset>
+  duplicateAgentPreset(
+    request: import('./agent-presets').DuplicateAgentPresetRequest,
+  ): Promise<import('./agent-presets').AgentPreset>
+  deleteAgentPreset(request: import('./presets').PresetRevisionRequest): Promise<void>
   listPresets(query?: import('./presets').PresetQuery): Promise<import('./presets').PresetPage>
   getPreset(id: string): Promise<import('./presets').EditingPreset>
   createPreset(
@@ -592,7 +612,15 @@ export interface BackgroundTask {
   }
   exportWorkerProgress?: import('./export').ExportWorkerProgressSnapshot
   mergeMeasurements?: import('./merge').MergeMeasurements
-  kind: 'open' | 'import' | 'delete' | 'merge' | 'capture-grouping' | 'export' | 'edit-application'
+  kind:
+    | 'open'
+    | 'import'
+    | 'delete'
+    | 'merge'
+    | 'capture-grouping'
+    | 'export'
+    | 'edit-application'
+    | 'agent-batch'
   export?: {
     exported: number
     skipped: number
@@ -711,6 +739,8 @@ export interface LibraryEvent {
   depthDraft?: { photoId: string; draft: import('./depth-blur').DepthDraft | null }
   editCheckpointsChanged?: { photoId: string }
   presetsChanged?: boolean
+  agentPresetsChanged?: boolean
+  agentPresetDraft?: import('./agent-preset-draft').AgentPresetDraft
   editsChanged?: { photoId: string; revision: number; followAgent?: boolean }
   lensChanged?: { photoId: string; revision: number }
   geometryChanged?: { photoId: string; revision: number }

@@ -18,7 +18,8 @@ import {
   PROCESSING_METADATA_VERSION,
   type ProcessingOptions,
 } from '../../shared/lens'
-import type { CatalogCommand } from './contracts'
+import type { AgentPresetAttachment, CatalogCommand } from './contracts'
+import { agentPresetSettings, validateAgentPresetSource } from '../../shared/agent-presets'
 import { StackMutations } from './stack-mutations'
 import { BrowseMutations } from './browse-mutations'
 import { WorkspaceMutations } from './workspace-mutations'
@@ -27,6 +28,7 @@ import { ImportSourceMutations } from './import-source-mutations'
 import { EditApplicationMutations } from '../edit-application-store'
 import { ExportMutations } from './export-mutations'
 import { PresetMutations } from '../preset-store'
+import { AgentPresetMutations } from '../agent-preset-store'
 import { EditCheckpointMutations } from '../edit-checkpoint-store'
 
 /** Only the dedicated writer uses this after the explicit startup phase ends. */
@@ -39,6 +41,7 @@ export class CatalogMutations {
   readonly editApplications: EditApplicationMutations
   readonly exports: ExportMutations
   readonly presets: PresetMutations
+  readonly agentPresets: AgentPresetMutations
   readonly checkpoints: EditCheckpointMutations
   constructor(readonly db: DatabaseSync) {
     this.stacks = new StackMutations(db)
@@ -49,6 +52,7 @@ export class CatalogMutations {
     this.exports = new ExportMutations(db)
     this.editApplications = new EditApplicationMutations(db)
     this.presets = new PresetMutations(db)
+    this.agentPresets = new AgentPresetMutations(db)
     this.checkpoints = new EditCheckpointMutations(db)
   }
   transaction<T>(work: () => T): T {
@@ -99,6 +103,21 @@ export class CatalogMutations {
     this.db.prepare('INSERT INTO edits (id, data) VALUES (?, ?)').run(id, JSON.stringify(history))
     return history
   }
+  /** Confirm the frame again under the writer lock. Retained copies never reopen a source. */
+  private confirmCapture({ source, reference }: AgentPresetAttachment): AgentPresetAttachment {
+    if (reference && source === undefined)
+      source = { photoId: reference.photoId, expectedRevision: reference.expectedRevision }
+    if (source !== undefined) {
+      validateAgentPresetSource(source)
+      this.photo(source.photoId)
+      const history = this.readEdits(source.photoId)
+      if (history.revision !== source.expectedRevision)
+        throw new Error('The photo changed. Create a fresh agent preset draft.')
+      if (reference?.settings)
+        reference = { ...reference, settings: agentPresetSettings(history.settings) }
+    }
+    return { source, reference }
+  }
   execute(command: CatalogCommand): unknown {
     switch (command.operation) {
       case 'portable.bind':
@@ -145,6 +164,18 @@ export class CatalogMutations {
         return this.transaction(() =>
           this.presets.delete(command.payload.presetId, command.payload.expectedPresetRevision),
         )
+      case 'agent-preset.create':
+        return this.transaction(() =>
+          this.agentPresets.create(command.payload.request, this.confirmCapture(command.payload)),
+        )
+      case 'agent-preset.update':
+        return this.transaction(() =>
+          this.agentPresets.update(command.payload.request, this.confirmCapture(command.payload)),
+        )
+      case 'agent-preset.duplicate':
+        return this.transaction(() => this.agentPresets.duplicate(command.payload.request))
+      case 'agent-preset.delete':
+        return this.transaction(() => this.agentPresets.delete(command.payload.request))
       case 'processing.publish': {
         const { id, data, createdAt } = command.payload
         return this.transaction(() => {

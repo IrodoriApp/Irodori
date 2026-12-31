@@ -194,9 +194,28 @@ Console arrangement and date/month/year browser.
 - **Upscaling:** follows Geometry. Show current and proposed working dimensions
   with linked scale, width and height fields. Apply and Reset to 1× use photo
   history; Export can reduce the committed working size. See [Editor Upscaling](features/upscaling.md).
-- **Presets:** compact 44px rows with a 16px scenario icon, name and included
-  groups; neutral fill and Sunflower selection/focus outline. The nine named
-  marker colors stay on icons. New/Update and Edit details show a 24px preview,
+- **Presets:** the **Settings** and **Agent** tabs share a search field and
+  New action above compact 44px rows. Each row has a 16px scenario icon,
+  name and either the included groups or the Agent marker description.
+  Selected rows retain the Sunflower outline on a neutral fill. Saved
+  instructions scroll independently above **Use on current photo**, **Try on
+  sample**, **Use on selection** and the Edit, Duplicate and Delete actions.
+  Selection review pairs a searchable list of photos with the saved look
+  and temporary instructions. Keep the count, online work notice and
+  attachment action visible at minimum size. The **Batch report** uses
+  the same list with per-photo outcomes, a readable reason below the
+  list and an explicit **Review remaining** action. In Agent, **Create
+  from current photo** sits below search. Photo drafts pair
+  editable prose with a captioned SDR preview and optional read-only settings.
+  **Starting settings** opens a separate searchable list with the same 44px
+  rows and a scrollable review of the selected revision's values. The Agent
+  panel and Console show the linked name, revision and groups separately
+  from the reference image. Changed or missing links show a warning and
+  recovery actions in Edit.
+  A pending draft request appears above the Console terminal with a Cancel
+  action. A pending use shows the name, destination filename, optional SDR
+  thumbnail and **Remove preset** in the same space. The nine named marker
+  colors stay on icons. New/Update and Edit details show a 24px preview,
   closed grouped icon disclosure and native radio choices with checkmarks and
   focus outlines. The icon collection scrolls inside the dialog body; Save and
   Cancel remain visible at minimum size with Console open. See

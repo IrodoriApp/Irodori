@@ -1,4 +1,5 @@
-.panel {
+.panel,
+.panel > [role='tabpanel'] {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -6,22 +7,29 @@
   gap: 6px;
   font-size: 11px;
 }
-.panel header {
+.panel > [role='tablist'] {
+  margin: 0;
+  flex: none;
+}
+.panel > [role='tabpanel'] {
+  flex: 1;
+  overflow: auto;
+}
+.panel > [role='tabpanel']:has(.instructions) {
+  gap: 4px;
+}
+.panel > [role='tabpanel'] > header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
 }
-.panel h2 {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-}
-.panel button {
+.panel > [role='tabpanel'] button {
   font-size: 10px;
   min-height: 26px;
 }
 .search {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 26px;
   padding: 4px 7px;
   border: 1px solid var(--line);
@@ -118,6 +126,44 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.instructions:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  min-height: 48px;
+  max-height: 42%;
+  padding-top: 2px;
+  border-top: 1px solid var(--line-subtle);
+}
+.instructions h3 {
+  display: flex;
+  align-items: baseline;
+  margin: 0 0 1px;
+  gap: 8px;
+  font: inherit;
+  line-height: 14px;
+}
+.instructions strong {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.instructions span {
+  color: var(--quiet);
+  font-size: 10px;
+}
+.instructions [data-selectable-text] {
+  overflow-y: auto;
+  line-height: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1px 3px;
+  scrollbar-gutter: stable;
+}
+.instructions p {
+  color: var(--muted);
+  margin: 0;
+}
 .actions {
   flex: none;
   display: flex;
@@ -133,7 +179,8 @@
   padding: 3px 2px;
 }
 .error {
-  color: var(--danger);
+  flex: none;
+  color: var(--error);
   max-height: 80px;
   overflow: auto;
   margin: 0;
@@ -141,4 +188,22 @@
 .panel :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
+}
+.instructions .link {
+  flex: none;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.instructions .link[data-warning='true'] {
+  color: var(--warning);
+}
+.actions[data-agent='true'] {
+  gap: 4px;
+}
+.actions > .pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }

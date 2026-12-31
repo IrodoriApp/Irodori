@@ -11,10 +11,24 @@ import type { CameraBinding, CameraSourceKey } from '../camera-recognition'
 import type { ImportSourceWitness } from '../import-source-records'
 import type { ExportFile, ExportManifest } from '../export/types'
 import type { Grant } from '../export/store'
+import type {
+  AgentPreset,
+  AgentPresetImage,
+  AgentPresetSource,
+  CreateAgentPresetRequest,
+  DuplicateAgentPresetRequest,
+  UpdateAgentPresetRequest,
+} from '../../shared/agent-presets'
 
 export interface FolderRegistration {
   folderSource: import('../folder-sources').FolderEntry
   portable: import('../portable-folder').PortableBindRequest
+}
+
+/** Only main can supply a rendered image. Omit to keep the current copy, null to remove. */
+export interface AgentPresetAttachment {
+  source?: AgentPresetSource
+  reference?: AgentPresetImage | null
 }
 
 /** Main-only domain operations. No renderer, SQL text, callback or file execution API. */
@@ -46,6 +60,19 @@ export interface CatalogOperations {
     output: import('../../shared/presets').EditingPreset
   }
   'preset.delete': { input: import('../../shared/presets').PresetRevisionRequest; output: void }
+  'agent-preset.create': {
+    input: { request: CreateAgentPresetRequest } & AgentPresetAttachment
+    output: AgentPreset
+  }
+  'agent-preset.update': {
+    input: { request: UpdateAgentPresetRequest } & AgentPresetAttachment
+    output: AgentPreset
+  }
+  'agent-preset.duplicate': { input: { request: DuplicateAgentPresetRequest }; output: AgentPreset }
+  'agent-preset.delete': {
+    input: { request: import('../../shared/presets').PresetRevisionRequest }
+    output: void
+  }
   'processing.publish': {
     input: { id: string; data: ProcessingOptions; createdAt: string }
     output: void
