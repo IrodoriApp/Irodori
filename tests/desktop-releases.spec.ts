@@ -4,6 +4,9 @@ import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { access, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { publishedReminder } from '../scripts/release/mac-feed-reminder'
+import { desktopFeedEndpoint } from '../src/main/desktop-updates/discovery/source'
 import {
   desktopHistory,
   stageDesktopHighlights,
@@ -26,7 +29,7 @@ import { bundledHistory } from '../src/main/desktop-updates/store'
 import { DesktopUpdates } from '../src/main/desktop-updates/coordinator'
 import type { UpdateView } from '../src/shared/desktop-updates'
 import { SETTINGS_VERSION } from '../src/shared/edits'
-import { skyModelNotice } from '../src/shared/sky-model-license'
+import { legacySkyModelNotice, skyModelCredit } from '../src/shared/sky-model-license'
 
 // Synthetic ABI versions and tiny fixture bytes, NOT qualification data for historical downloads.
 const linux = {
@@ -96,7 +99,8 @@ test('a late Mac ZIP on an older tag coexists with Linux; source-only tags offer
   expect(first.feed.builds).toHaveLength(2)
   const { bytes, feed, name } = await generate([...supported, await archive('0.3.6', mac)], 2)
   expect(verify(null, bytes.subarray(64), publicKey, bytes.subarray(0, 64))).toBe(true)
-  expect(feed.notice).toBe(skyModelNotice)
+  // 0.3.15 validates the literal, independently of local model attribution.
+  expect(feed.notice).toBe('Select Sky model: noncommercial use only (CC BY-NC 4.0).')
   expect(feed.builds).toHaveLength(3)
   expect(feed.builds.slice(1)).toEqual(first.feed.builds)
   const base = 'https://github.com/VaclavKlima/Irodori/releases'
@@ -166,6 +170,90 @@ test('build pin generation rejects malformed keys, duplicates and invalid revisi
   }
 })
 
+test('only the exact verified live feed sets a deadline seven days before expiration', async () => {
+  const { bytes, feed } = await generate([await archive('0.3.10', mac)], 7)
+  const config = {
+    minimumRevision: 7,
+    installation: 'manual' as const,
+    publicKeys: [publicKey.export({ type: 'spki', format: 'der' }).toString('base64')],
+  }
+  const serve =
+    (body: Buffer): typeof fetch =>
+    async (url, options) => {
+      expect(url).toBe(desktopFeedEndpoint)
+      expect(options).toMatchObject({ redirect: 'error', credentials: 'omit', cache: 'no-store' })
+      return new Response(new Uint8Array(body))
+    }
+  const plan = await publishedReminder(bytes, config, serve(bytes))
+  expect(plan).toEqual({
+    revision: 7,
+    digest: createHash('sha256').update(bytes).digest('hex'),
+    alarm: Math.floor((feed.expiresAt - 7 * 86400_000) / 60_000) * 60_000,
+    expires: new Date(feed.expiresAt).toISOString(),
+  })
+  const changed = Buffer.from(bytes)
+  changed[0] ^= 1
+  await expect(publishedReminder(bytes, config, serve(changed))).rejects.toThrow(/Pages/)
+  await expect(publishedReminder(changed, config, serve(changed))).rejects.toThrow(/signature/)
+  await expect(
+    publishedReminder(bytes, { ...config, minimumRevision: 8 }, serve(bytes)),
+  ).rejects.toThrow(/Stale/)
+  for (const remaining of [0, 7 * 86400_000]) {
+    const body = Buffer.from(JSON.stringify({ ...feed, expiresAt: Date.now() + remaining }))
+    const wire = Buffer.concat([sign(null, body, privateKey), body])
+    await expect(publishedReminder(wire, config, serve(wire))).rejects.toThrow(
+      remaining ? /Refresh/ : /Stale/,
+    )
+  }
+  expect(cli('verify-published', 'feed-7.signed', 'public.der', '.').stderr).toContain('Usage:')
+})
+
+test('the Mac reminder reuses its own task, refuses conflicts and confirms the saved alarm', async () => {
+  // Exercise the JXA script with an in-memory object model only, never Reminders.
+  const source = await readFile('scripts/release/mac-reminders-automation.js', 'utf8')
+  const records: Record<string, unknown>[] = []
+  const app = {
+    reminders: {
+      whose:
+        ({ name }: { name: string }) =>
+        () =>
+          records
+            .filter((r) => r.name === name)
+            .map((r) => new Proxy(r, { get: (record, key: string) => () => record[key] })),
+    },
+    Reminder: (data: object) => ({ ...data, completed: false }),
+    defaultList: () => ({ reminders: records }),
+  }
+  const alarm = Math.floor(Date.now() / 60_000) * 60_000 + 86400_000
+  const set = (revision: number, when = alarm, digest = 'bc'.repeat(32)) => {
+    const expires = new Date(when + 7 * 86400_000).toISOString()
+    return runInNewContext(`${source}\nrun([input])`, {
+      Application: () => app,
+      input: JSON.stringify({ revision, alarm: when, digest, expires }),
+    })
+  }
+  expect(set(3)).toBe('scheduled')
+  expect(set(3)).toBe('scheduled')
+  expect(records).toHaveLength(1)
+  const task = records[0]
+  task.completed = true
+  expect(set(4, alarm + 60_000)).toBe('scheduled')
+  expect(task.completed).toBe(false)
+  expect((task.remindMeDate as Date).getTime()).toBe(alarm + 60_000)
+  expect(() => set(4, alarm, 'cd'.repeat(32))).toThrow(/Changed/)
+  expect(() => set(3)).toThrow(/Conflicting/)
+  records.push({ ...task })
+  expect(() => set(5)).toThrow(/Check reminders/)
+  records.pop()
+  task.body = 'A personal note'
+  expect(() => set(5)).toThrow(/Conflicting/)
+  expect(task.body).toBe('A personal note')
+  expect((task.remindMeDate as Date).getTime()).toBe(alarm + 60_000)
+  records.length = 0
+  app.Reminder = (data) => ({ ...data, completed: true })
+  expect(() => set(6)).toThrow(/not confirmed/)
+})
+
 test('ordinary signing and Pages staging both refuse reserved trial history', async () => {
   const version = trialVersions[0]
   const entry = await archive(version, mac)
@@ -187,7 +275,7 @@ test('ordinary signing and Pages staging both refuse reserved trial history', as
       issuedAt: Date.now() - 1000,
       expiresAt: Date.now() + 60000,
       history: trialHistory(changelog, version),
-      notice: skyModelNotice,
+      notice: legacySkyModelNotice,
       builds: [{ ...entry, ...asset, installation: 'manual', size }],
     }),
   )
@@ -259,6 +347,7 @@ test('discovery consumes the staged Pages feed, not the newest tag or a source-o
     await app.start()
     await app.check()
     expect(requests).toEqual(['https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed'])
+    expect(views.at(-1)?.notice).toBe(skyModelCredit)
     const offer = views.at(-1)?.offer
     expect(offer).toMatchObject({ version: '0.3.6', sha256: zip.sha256 })
     expect(offer?.changes.map((note) => note.version)).toEqual(['0.3.6'])
@@ -331,7 +420,7 @@ test('offline and signed highlights retain skipped migrations without warning tw
   const { feed } = await generate([await archive('0.3.10', linux)])
   await stageDesktopHighlights('.', directory, '0.3.10')
   const offline = JSON.parse(await readFile(join(directory, highlightsFile), 'utf8'))
-  expect(offline).toEqual({ schema: 1, notice: skyModelNotice, history: feed.history })
+  expect(offline).toEqual({ schema: 1, notice: skyModelCredit, history: feed.history })
   expect(feed.history.find((entry) => entry.version === '0.3.6')).toMatchObject({
     catalogVersion: 33,
     settingsVersion: 21,
@@ -422,6 +511,7 @@ test('even correctly signed metadata must satisfy the desktop contract', async (
   expect(() => check({ ...feed, schema: 'unknown' })).toThrow()
   expect(() => check({ ...feed, publicKey: 'not a trust input' })).toThrow()
   expect(() => check({ ...feed, notice: '' })).toThrow()
+  expect(() => check({ ...feed, notice: skyModelCredit })).toThrow()
   expect(() => check({ ...feed, expiresAt: feed.expiresAt + 1 })).toThrow()
   feed.history = feed.history.filter((entry) => entry.version !== '0.3.9')
   expect(() => check(feed)).toThrow(/warning/)

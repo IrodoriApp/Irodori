@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
+import { skyModelCredit } from '../../src/shared/sky-model-license.ts'
 import {
   desktopAsset,
   desktopChanges,
@@ -148,7 +149,7 @@ function prepare(root: string) {
   assert.deepEqual(verified.history, history)
   assert.deepEqual(JSON.parse(readFileSync(join(module, highlightsFile), 'utf8')), {
     schema: 1,
-    notice: verified.notice,
+    notice: skyModelCredit,
     history,
   })
   rmSync(build, { recursive: true })

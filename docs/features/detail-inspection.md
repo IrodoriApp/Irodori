@@ -69,9 +69,11 @@ source/revision validation.
 Source preparation, GPU rendering/resizing and isolated encoders remain shared
 with production processing. Regions retain complete-image coordinates and spatial
 filter context; cold RAW inspection can require full-source preparation. No ROI-only
-RAW decoder is promised. Output proofs separately encode and decode both complete
-JPEGs using identical export settings, including output sharpening, before region
-extraction. Members run sequentially and release decoded assets between them.
+RAW decoder is promised. Before/After proofs encode and decode two complete
+files using identical export settings, including output sharpening, before
+region extraction. Members run sequentially and release decoded assets
+between them. An [HDR highlight proof](#reviewing-an-hdr-export) of the
+current edit returns two renditions from one file.
 Normal proof ownership and an independently open Output preview remain supported.
 
 ## Editor region context
@@ -90,6 +92,243 @@ clears it. Console shows pending context. Prompt capture flushes edits and
 revalidates photo/grid before freezing an immutable region for that turn. Stale
 context fails rather than inspecting the whole photo. The assistant chooses
 resolution and encoding for each request.
+
+## HDR review
+
+[Issue #286](https://github.com/VaclavKlima/Irodori/issues/286) adds optional
+`inspection.hdrView` to photo previews, saved-version comparisons and output
+proofs. Preview context lists the available views on HDR sources. Omit
+`inspection.hdr`. That flag requests real HDR image transfer and still refuses.
+
+For HDR intent, take the ordinary overview and capture the starting edit with
+`{"hdrView":"overlay"}` and `{"hdrView":"highlights"}` in separate requests.
+Repeat on the confirmed final revision with matching framing and scale. The
+neutral Before image cannot stand in for an existing treatment. Keep explicit
+SDR deliverables on the SDR proof workflow.
+
+| View                   | Reading the SDR image                                                                                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `overlay`              | On a dim gray background, cyan marks luminance above 1× reference white, yellow above 2×, orange above 4× and magenta above 8×. The highest band wins, including across reduced pixels. PNG is the default. |
+| `highlights`           | Divide linear HDR by ten to inspect the full nominal highlight range.                                                                                                                                       |
+| `-1ev`, `-2ev`, `-3ev` | Divide by two, four or eight to inspect progressively brighter detail at a fixed scale. No exposure or history change.                                                                                      |
+
+Each member's `hdrReview` includes the domain, native pixel count, peak luminance
+relative to white and cumulative counts above each threshold. The GPU scans
+every pixel in the native bounds before reduction. These Float32 measurements
+describe the rendered pixels. Rounding near thresholds can differ from exact
+service classifications. A bright area can retain detail. Keep display
+headroom, gamut limits, clipping and sensor saturation separate, using
+[photo diagnostics](hdr-analysis.md#console-diagnostics) where available.
+
+Photo review reads final linear Rec.2020 strips after the existing processing
+and rendering stages, including curves, masks and Texture. HDR output proof
+reads the reconstructed JPEG or HEIC at export dimensions after encoding.
+SDR-only sources and SDR proofs refuse HDR review. The common worker uses
+bounded Dawn buffers, the existing Lanczos3 resize for the color views and
+the normal SDR transfer encoders. Conversion to sRGB can limit saturated
+colors. Each view allows up to 4,194,304 delivered pixels, with the usual
+payload and resource checks. Use a smaller region for native detail.
+
+### Regional measurements and clipping maps
+
+Select an area with the existing grid-bound `region`. Read the same region
+before and after editing. Every HDR view reports native measurements before
+image reduction in `hdrReview`. The HDR preview's delivered image remains SDR.
+
+- `region.percentilesWhite` gives the 5th, 50th, 95th and 99th percentiles of
+  luminance relative to white. The GPU uses nearest ranks in 1/16-stop bins
+  from −24 to +8 stops, with a separate zero bin. Values outside the range
+  use the nearest endpoint. Compare the upper percentiles with the peak to
+  distinguish a small glint from a broad bright sky.
+- `region.localContrast` averages the absolute difference divided by the sum
+  for horizontal and vertical neighbors in the region. Each pair counts once,
+  even across strips. Values are quantized in steps of 1/255. Two black pixels
+  contribute zero. A single pixel returns null. Noise and edges both affect
+  this measure, so inspect the image before adjusting detail.
+- `simulations` gives clipped pixel counts and percentages at 2×, 4× and 8×
+  white with Display P3 primaries. These are modeled channel limits. They do
+  not predict another device's tone mapping. Photo readings also include
+  `sdr.highlightPercent` and `sdr.shadowPercent` from the actual SDR rendition
+  at 8-bit sRGB endpoints (any channel at 255 or all at zero). Use the ordinary
+  preview and SDR diagnostics to see that rendition.
+
+For a map of a display limit, request `irodori_get_photo_preview` with
+`inspection` set to `{"hdrView":"overlay","clippingTarget":"p3-4x"}`.
+Use `p3-2x` or `p3-8x` for the other simulations. For the actual HDR frame,
+replace the preset with an object containing the current `targetGeneration`.
+This is a current-edit request. Ask for `hdrSpots` separately. A stale
+display or mismatched frame rejects a live request.
+
+The map uses red for luminance above headroom, magenta for a negative
+converted channel and yellow for a channel above the output peak, in that
+priority order. Each reduced pixel keeps the highest-priority warning.
+`hdrReview.clipping` counts overlapping causes separately. The clipped total
+counts a pixel once if any converted channel is outside the output range.
+The same counts accompany current-display spot requests. These Float32
+measurements also work through masks, Texture and curves. The separate
+exact-analysis tools retain their existing restrictions.
+
+### Reviewing an HDR export
+
+After export preparation, request `irodori_get_output_proof` with the intended
+settings and `inspection.hdrView` set to `highlights`. Omit `comparison`.
+One encode and decode returns two `after` images with matching geometry.
+`proofRendition` identifies `hdr-highlights` and `sdr-primary`. Check bright
+detail in the reconstruction and contrast in the embedded SDR image before
+starting an authorized export. A failed transfer refuses the pair. Explicit
+neutral Before and Before/After requests keep their original meanings.
+Proofing alone never starts an export or changes a destination.
+
+### Checking points against the current display
+
+Read `irodori_get_photo_presentation_context` before editing, after the final
+confirmed edit and after display changes. The monitor reports `headroom` as a
+multiple of reference white. `peak` is the renderer's channel limit for the
+active target. Even a monitor with positive HDR headroom can show an SDR frame.
+Require both `workspaceTarget.mode` and `frame.mode` to be `hdr` and
+`frame.status` to be `presented` before assessing HDR output.
+
+Use the overlay to locate the brightest area, neighboring detail and a
+representative subject or foreground. On `irodori_get_photo_preview`, include
+`inspection.hdrSpots` with the highlight view of the current edit. Supply
+`gridIdentity` from preview context and one to eight `points` with integer
+`x` and `y` measured from the top left, starting at zero. Coordinates always
+refer to the full committed photo grid and must lie inside the requested
+region. Reuse points across exposure changes. Choose them again after a crop
+or other grid change. Neutral Before, pairs, saved comparisons and decoded
+output proofs do not accept spots.
+
+Each entry in `hdrReview.spots` reports the native linear Rec.2020 RGB,
+luminance relative to white and stops above white (null at zero or below).
+The worker reads the final edited strips, including local masks, Texture and
+curves, before resizing or dividing for the darker view. Request order is
+preserved. These readings complement the separate `irodori_get_photo_pixel`
+tool for working, content and output values where exact sampling is available.
+
+Include `hdrSpots.targetGeneration` from presentation context to obtain
+`hdrReview.display` and modeled `output` on each spot. A missing, changed
+or non-HDR presentation refuses the comparison. Refresh context, or omit
+the generation for content alone. `exceedsHeadroom` compares content
+luminance to reported headroom. `clipped` checks converted channels against
+the active output limits and `gamutLimited` identifies negative channels.
+A saturated color can clip even when its luminance fits. These flags describe
+only the chosen spots. Use regional diagnostics for wider claims. Preserve
+highlight detail in the master when a limitation is specific to one screen.
+The model has no calibrated luminance measurement or access to the viewer's
+perception.
+
+### Signed-in controls on December 31, 2026
+
+On Apple M4 Pro, macOS 27.2.1, two counterbalanced conversations per condition
+used Codex CLI 0.180.0, OpenAI and `gpt-6.3-astra`. Two 384 × 384 gain-map
+JPEGs hid a circle and a plus behind identical gray SDR pixels. Independent
+reconstruction recovered both shapes. The model recognized **0/4** HDR-only
+shapes, **4/4** ordinary visible controls and **2/2** blanks in 20.733 s.
+The same shapes and a neutral blank, passed through the GPU review helper
+and encoded as PNG, yielded **4/4** shapes and **2/2** blanks for each of
+overlay and highlights in 24.328 s combined. All 22 payload hashes matched
+the local client records.
+
+The harness used isolated sign-in, the installed 0.3.15 hook and stdio MCP
+bridge, the request gate and a synthetic preview endpoint. This tests shape
+recognition. It does not measure photographic quality, physical luminance or
+provider-side processing. The tests give no basis for enabling strict HDR transfer.
+
+A separate signed-in edit used the new generated policy, compiled MCP bridge,
+request gate, actual photo library and processing workers. The prompt asked
+for a −0.25 EV HDR edit and a check of the bright areas without naming tools.
+The model requested both views at revisions 0 and 1, reported a peak change
+from 4.12× to 3.46× white and a count change from 4,845 to 4,160 above white
+on the generated 321 × 65 gain-map JPEG. Only exposure changed, Undo was
+available and there was no export. This 22.320 s check used an isolated service
+harness with the prompt hook. It did not exercise the interactive terminal.
+
+A follow-up 39.849 s signed-in turn asked for the same change and a highlight
+check on the user's display without prescribing tools. A restricted request
+gate forwarded chart operations to an isolated foreground Electron instance.
+The agent checked both presented revisions on the same Display P3 WebGPU HDR
+target (16× reported headroom and peak). It sampled the same eight spots
+with the highlight views. At (222, 32) content and modeled output fell from
+4.027× to 3.387× white. No sampled channel clipped. All six client image
+hashes matched. Only exposure changed, Undo was available and nothing was
+exported. This checks tool selection and execution on a synthetic chart.
+
+With the final guidance, a separate signed-in turn asked “Check how this
+photo will look in an HDR JPEG export on both HDR and ordinary screens.
+Do not start the export or change the photo.” The agent prepared the same
+321 × 65 chart, checked an overlay and requested three highlight proofs.
+Each returned distinct HDR and SDR images. It identified the red HDR patch
+and gray SDR primary, discussed the simulated limits and disposed of the
+preparation in 44.401 s. The harness allowed neither editing nor export.
+Revision zero was unchanged. This tests selection of the paired proof
+without tool names in the user prompt. It does not enforce model behavior
+or test an actual file delivery.
+
+### Matched photographic edits
+
+On December 31, 2026 the same Mac and signed-in CLI ran `gpt-6.3-astra`
+at high reasoning effort against isolated foreground Electron profiles.
+Each tracked photograph started fresh in both conditions. The control
+retained source metadata, ordinary previews and SDR statistics. Its policy
+described that restriction and the harness refused four attempts to use HDR
+views. The HDR condition had the review tools, display context and exact
+diagnostics. Both used the request gate and this prompt, with matching
+credits added for the two JPEGs.
+
+> Give this photo a natural tonal finish. Keep texture in bright areas and
+> visible detail in the shadows without flattening the mood. Evaluate HDR if
+> available. Use only global Light sliders, in one edit, then check the result.
+> Do not crop or export. Briefly summarize.
+
+Each completed turn produced one edit and no export. All three Sony ZV-1A
+RAWs received display-aware spot checks before and after the HDR-aware edit.
+The table gives peak rendered luminance divided by reference white. The
+observations use SDR and fixed −2 EV views alongside native measurements.
+
+| RAW                         | Original | SDR-only tools | HDR tools | Observation                                                                                                                                              |
+| --------------------------- | -------: | -------------: | --------: | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forest, `DSC03277.ARW`      |   2.223× |         2.650× |    2.009× | Both opened up the trunks. The HDR-aware edit kept the canopy darker and more of the sky within a simulated 2× Display P3 limit.                         |
+| Dogs in fog, `DSC03280.ARW` |   0.490× |         1.269× |    1.147× | Both revealed fur detail. The HDR-aware edit kept the mist darker. Luminance exceeded white in 6.62% of its pixels compared with 25.13% for the control. |
+| High ISO, `DSC03489.ARW`    |   0.424× |         0.960× |    0.787× | Both retained carpet texture and visible noise. The HDR-aware edit lifted exposure by 0.78 EV and the control by 1.10 EV. Neither reached white.         |
+
+In the forest, the simulated 2× P3 channel limit flagged 448,291 pixels in
+the original, 991,967 in the control and 416 in the HDR-aware edit out of
+20,067,760. On the reported display the last edit had 52 negative channel
+warnings and no high channel or luminance overflow. These numbers describe
+different limits. A low warning count alone does not establish better
+photographic quality.
+
+Both JPEGs were SDR controls. Both edits kept the silhouettes in
+[Sunset through branches](https://commons.wikimedia.org/wiki/File:Sunset_through_branches_0528.jpg)
+(Victor Glassmov, CC BY-SA 4.0) without recovering detail in the sun, and
+preserved the bright stars in [the Milky Way field](https://www.eso.org/public/images/eso0106a/)
+(AURA via ESO, CC BY 4.0). Both starfield edits reduced the SDR overview's
+573 bright endpoint pixels to zero. The HDR-aware turns used no HDR views
+on these SDR images.
+
+The completed HDR-aware turns took 202 s for the forest, 164 s for the dogs
+and 123 s indoors. The corresponding SDR-only turns took 46, 57 and 40 s.
+The first forest and indoor attempts reached the harness's 185 s timeout
+after editing. Fresh retries with a 420 s guard supplied the observations
+above. Each scene has just one completed pair. Runs overlapped and model
+choices varied. These observations cannot establish a quality ranking or
+a performance guarantee.
+
+To isolate the delay, a separate serial check after presentation of the
+unedited 3662 × 5480 forest RAW at 16× reported headroom took 3.741 s for
+the ordinary overview, 1.533 s for the HDR overlay, 3.421 s for highlights
+with eight projected spots, 1.505 s for the current clipping map and 52.083 s
+for exact output statistics. Each tool ran once with shared caches and no
+model calls. Console guidance now asks the model to reuse the HDR readings
+for routine decisions and request exact measurements when needed.
+
+One separate forest turn with the final guidance and the same user prompt
+finished in 77.506 s. It used the same seven projected points before and
+after editing, regional highlight views and 2× clipping maps without a
+duplicate statistics call. It correctly reported a change from 2.23% to
+0.14% outside the simulated target (27,504 pixels after this edit) and
+disclosed the SDR transfer. It chose a different edit from the paired
+trial. Timing and final pixels can vary between conversations.
 
 ## HDR capability and remaining acceptance
 

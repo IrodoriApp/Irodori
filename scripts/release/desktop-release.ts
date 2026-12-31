@@ -26,7 +26,7 @@ import {
   readBrewFile,
 } from '../../src/main/desktop-updates/homebrew/files.ts'
 import { hashFile } from '../../src/main/export/files.ts'
-import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
+import { skyModelCredit } from '../../src/shared/sky-model-license.ts'
 import { desktopHistory } from './desktop-highlights.ts'
 import { buildCandidate } from './desktop-release-build.ts'
 import { privateQueue } from './desktop-release-queue.ts'
@@ -97,7 +97,7 @@ function prepare(commit: string, selection: string) {
     .slice(1)
     .find((text) => text.startsWith(`${version} — `))
   assert(section && history.at(-1)?.version === version, 'Missing release notes.')
-  const notes = Buffer.from(`## ${section.trim()}\n\n${skyModelNotice}\n`)
+  const notes = Buffer.from(`## ${section.trim()}\n\n${skyModelCredit}\n`)
   assert(notes.length <= 256 * 1024, 'Release notes too long.')
   const request = encode({
     schema: 'irodori-release-request-v1',

@@ -5,6 +5,7 @@ import { hdrDisplaySupport, type PreviewPreference } from './hdr-display'
 import { outputSharpeningMode, type OutputSharpeningMode } from './output-sharpening'
 import {
   validateInspectionOptions,
+  type InspectionImage,
   type InspectionOptions,
   type InspectionResult,
 } from './inspection'
@@ -64,7 +65,12 @@ export interface OutputProofOverview extends Omit<OutputProof, 'primary' | 'line
   }
   readonly data: string
 }
+export interface OutputProofImage extends InspectionImage {
+  /** Matched views from a single encoded HDR file share the same edit label. */
+  proofRendition?: 'hdr-highlights' | 'sdr-primary'
+}
 export interface OutputProofInspection extends InspectionResult {
+  members: OutputProofImage[]
   /** Complete export settings are independent of each inspection transfer encoding. */
   export: Pick<
     OutputProof,

@@ -40,9 +40,15 @@ flowchart LR
 
 Try **Crop and straighten**, shape contrast with a [tone curve](features/tone-curves.md), or open **Masks** to [brush or draw a gradient](features/local-adjustments.md) over just part of the frame. Use **Undo** to step back. In **Versions**, save two looks, compare the same region and restore the one you prefer. Saved Versions survive a restart.
 
-To deepen a blue sky without changing its reflection, select the sky in **Masks** and open **Adjustments → Color Mixer**. Choose **Blue** and lower **Luminance**. A dot marks each edited band. **Color → Vibrance** favors less saturated colors. **Color Grading** lets you tint shadows, midtones and highlights separately; expand **Tone blending** to adjust how they overlap. Each section resets independently. Use **Coverage** only when you want to change the selection itself.
+To deepen a blue sky without changing its reflection, choose **Masks → Create mask → Select Sky**. Zoom to **100%** and check the overlay around leaves, branches and reflections. Choose **Use mask**, then use **Paint** or **Erase** in **Coverage** to correct any missed gaps or unwanted areas. See the [model terms for your version](licensing.md#select-sky).
+
+In the mask’s **Adjustments → Color Mixer**, choose **Blue** and lower **Luminance**. A dot marks each edited band. **Color → Vibrance** favors less saturated colors. **Color Grading** lets you tint shadows, midtones and highlights separately. Expand **Tone blending** to adjust how they overlap. Each section resets independently.
 
 Manual editing works locally without sign-in. If you want help, install a compatible Codex CLI, open **Console → Connect Codex**, sign in and review the hooks. Try “Lift the shadows a little, but leave the exposure alone.” The online assistant can receive prompts, photo previews and tool results. Its supported edits appear in the same controls and Undo history as yours. See [Console setup and limits](features/agent-console.md#using-the-console).
+
+For an HDR photo, try “Keep the sunset bright. Check the sun, cloud edges and foreground on my HDR display before and after editing.” The assistant can inspect a [brightness overlay and darker views](features/detail-inspection.md#hdr-review) made from the edited HDR image. It can sample the same spots through local edits and check whether their colors fit the current HDR display. The assistant receives SDR images and calculated readings. Judge the final brightness on your screen.
+
+For sharing, try “Compare the sky on a 2× and a 4× HDR screen, then check the embedded SDR image. Don't export yet.” The Console can mark clipped colors, compare contrast in a region and inspect both renditions of a proposed HDR file. The simulated screens use Display P3 channel limits. They leave the workspace display setting alone.
 
 For a longer job, choose a specific **Photo folder** before sending your request. Codex can read its name, list filenames, and inspect and edit photos in it **even if they aren’t selected**. Try “List the next ten photos,” “Go back three photos,” or “Brighten the next five photos individually.” The [folder and its contents](features/agent-console.md#working-through-a-folder) are fixed for the request. To limit access to just the active photo and selection, choose **All Photos** before submitting.
 
@@ -112,9 +118,13 @@ Dismiss with **Done** or Escape and reopen them from About. A first launch
 without a previous version record (including older apps that never kept one)
 establishes a baseline; it does not report an upgrade.
 
-Versions through 0.3.11 predate this feature. **0.3.13 includes offline notes,
-but no production verification key or live feed.** Unconfigured builds cannot
-check and say so in About. In a [configured release](desktop-integration.md#optional-update-discovery):
+The [Mac 0.3.16 and Linux 0.3.15 downloads](install.md) can check a signed list
+for compatible updates. **Installation is manual.** On Linux, update offers
+require Bazzite x86-64 and `/usr/bin/readelf` to check library compatibility.
+
+Versions through 0.3.11 predate in-app notes. The 0.3.13 and 0.3.14 downloads
+include offline notes only. If a build lacks [update checks](desktop-integration.md#optional-update-discovery),
+About explains why it cannot check online.
 
 - Leave **Check for updates automatically** on for quiet checks after startup,
   normally daily, or turn it off on this device. **Check for updates** still works

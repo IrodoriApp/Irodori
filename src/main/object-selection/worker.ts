@@ -12,7 +12,15 @@ import {
 import { packObjectSelectionPrompts } from './prompts'
 import { AUTOMATIC_SELECTION_ID, loadAutomaticSelectionGraph } from './automatic-model'
 import { refineAutomaticSelection } from './automatic-gpu'
-import { accumulateAutomaticCoverage } from './automatic-coverage'
+import { backgroundCoverage } from './automatic-coverage'
+import {
+  noSkyMessage,
+  prepareSkyInput,
+  skyGuideEdge,
+  skyInputEdge,
+  skyScoreShape,
+  SkyPrediction,
+} from './eomt'
 import { maskCapabilities } from '../../shared/masks'
 import type {
   ObjectSelectionPrepared,
@@ -86,8 +94,8 @@ async function automatic(
   )
     throw new Error('The native WebGPU selection provider is unavailable. Retry GPU.')
   if (encoder || (automaticSession && automaticSession.kind !== selection)) await close()
-  const edge = selection === 'sky' ? 512 : 1024
-  const guideEdge = selection === 'sky' ? 128 : 1024
+  const edge = selection === 'sky' ? skyInputEdge : 1024
+  const guideEdge = selection === 'sky' ? skyGuideEdge : 1024
   const temporary = `${request.outputPath}.tmp`
   let input: ort.Tensor | undefined
   let outputs: ort.InferenceSession.ReturnType | undefined
@@ -101,42 +109,42 @@ async function automatic(
         ),
       }
     const rgba = await readFile(source.path)
-    const mask = new Float32Array(guideEdge * guideEdge)
-    let selected = 0
+    const sky = selection === 'sky' ? new SkyPrediction() : undefined
+    const preparedSky = sky ? await prepareSkyInput(rgba, source.width, source.height) : undefined
+    let background: Float32Array | undefined
+    gpu = await createObjectSelectionGpu(guideEdge, !sky)
     // The same sky model sees color and luminance, so strong sunset casts do not
     // hide disconnected sky. Views run sequentially within the same reservation.
     for (const monochrome of selection === 'sky' ? [false, true] : [false]) {
-      gpu = await createObjectSelectionGpu(edge, true, monochrome)
-      input = new ort.Tensor('float32', await gpu.preprocess(rgba, source.width, source.height), [
-        1,
-        3,
-        edge,
-        edge,
-      ])
-      gpu.close()
-      gpu = undefined
+      const pixels = preparedSky
+        ? preparedSky.normalize(monochrome)
+        : await gpu.preprocess(rgba, source.width, source.height)
+      input = new ort.Tensor('float32', pixels, [1, 3, edge, edge])
       outputs = await automaticSession.session.run({
         [selection === 'sky' ? 'pixel_values' : 'input_image']: input,
       })
       const tensor = outputs[selection === 'sky' ? 'semantic' : 'output_image']
-      const expected = selection === 'sky' ? '1,150,128,128' : '1,1,1024,1024'
+      const expected = sky ? skyScoreShape.join(',') : '1,1,1024,1024'
       if (tensor?.type !== 'float32' || tensor.dims.join(',') !== expected)
         throw new Error('Automatic selection returned an unsupported model grid.')
       const values = tensor.data as Float32Array
       if (!values.every(Number.isFinite))
         throw new Error('Automatic selection returned non-finite model output. Retry GPU.')
-      selected += accumulateAutomaticCoverage(selection, values, mask)
+      if (sky && preparedSky)
+        sky.addView(await gpu.projectSky(values, preparedSky.width, preparedSky.height))
+      else background = backgroundCoverage(values)
       input.dispose()
       input = undefined
       Object.values(outputs).forEach((value) => value.dispose())
       outputs = undefined
     }
-    if (selection === 'sky' && !selected)
-      throw new Error(
-        'No sky was found. Existing masks are unchanged. Use Paint/Erase or indicate an object instead.',
-      )
-    gpu = await createObjectSelectionGpu(guideEdge)
-    const guide = await gpu.preprocess(rgba, source.width, source.height)
+    const mask = sky ? sky.mask() : background
+    if (!mask) throw new Error('Automatic selection returned no mask.')
+    if (!sky) {
+      gpu.close()
+      gpu = await createObjectSelectionGpu(guideEdge)
+    }
+    const guide = await gpu.preprocess(rgba, source.width, source.height, Boolean(sky))
     const coverage = await refineAutomaticSelection(
       gpu.device,
       rgba,
@@ -145,8 +153,10 @@ async function automatic(
       source.width,
       source.height,
       guideEdge,
+      sky?.foliage(guide),
     )
     if (gpu.failure) throw new Error(gpu.failure)
+    if (sky && !coverage.some(Boolean)) throw new Error(noSkyMessage)
     await sharp(coverage, { raw: { width: source.width, height: source.height, channels: 1 } })
       .toColourspace('b-w')
       .png()

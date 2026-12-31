@@ -53,8 +53,8 @@ const cases = photos.flatMap((photo) =>
 )
 const officialPins = {
   sky: {
-    revision: 'c8cf1b5e823aee214d937d0d001c1850ba44ef6a',
-    checkpointSha256: '97bb47771b1f679d0d8b2de75f2d48ce8ad53a60ab56d489c792d48ccb044500',
+    revision: '10f5326794a8ce7e0e975791033ae1c13aec3767',
+    checkpointSha256: '516b0b23acace639cc27739593881dda1c0010b3bec06aae138b615717fb8855',
   },
   background: {
     revision: '7838f1c3472f827cd8ce13ab5ccc2ce48077360f',
@@ -85,9 +85,22 @@ async function readTensor(directory, descriptor, shape) {
   return values
 }
 
+async function prepareInput(data, { width, height }, fixture) {
+  if (fixture.selection === 'sky') {
+    const { prepareSkyInput } = await import('../../../src/main/object-selection/eomt.ts')
+    return (await prepareSkyInput(data, width, height)).normalize(fixture.monochrome)
+  }
+  const { createObjectSelectionGpu } = await import('../../../src/main/object-selection/gpu.ts')
+  const gpu = await createObjectSelectionGpu(1024, true)
+  try {
+    return await gpu.preprocess(data, width, height)
+  } finally {
+    gpu.close()
+  }
+}
+
 async function prepare() {
   const sharp = (await import('sharp')).default
-  const { createObjectSelectionGpu } = await import('../../../src/main/object-selection/gpu.ts')
   const { automaticSelectionGraphs } =
     await import('../../../src/main/object-selection/automatic-model.ts')
   const manifest = {
@@ -97,7 +110,7 @@ async function prepare() {
       generator,
       generatorSha256: hash(await readFile(join(root, generator))),
       host: { platform: process.platform, arch: process.arch, node: process.version },
-      scope: 'Exact common GPU-normalized Float32 inputs; no model inference or quality claim.',
+      scope: 'Exact production Float32 inputs before model inference.',
     },
     models: automaticSelectionGraphs,
     cases: [],
@@ -110,21 +123,16 @@ async function prepare() {
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true })
-    const edge = fixture.selection === 'sky' ? 512 : 1024
-    const gpu = await createObjectSelectionGpu(edge, true, fixture.monochrome)
-    try {
-      const input = await gpu.preprocess(data, info.width, info.height)
-      const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength)
-      const file = `${fixture.id}.input.f32`
-      await writeFile(join(referenceDirectory, file), bytes, { flag: 'wx' })
-      manifest.cases.push({
-        ...fixture,
-        photoSha256: hash(original),
-        input: { file, shape: [1, 3, edge, edge], sha256: hash(bytes) },
-      })
-    } finally {
-      gpu.close()
-    }
+    const edge = fixture.selection === 'sky' ? 640 : 1024
+    const input = await prepareInput(data, info, fixture)
+    const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength)
+    const file = `${fixture.id}.input.f32`
+    await writeFile(join(referenceDirectory, file), bytes, { flag: 'wx' })
+    manifest.cases.push({
+      ...fixture,
+      photoSha256: hash(original),
+      input: { file, shape: [1, 3, edge, edge], sha256: hash(bytes) },
+    })
   }
   await json(join(referenceDirectory, 'manifest.json'), manifest)
 }
@@ -193,17 +201,26 @@ function compareValues(actual, expected, selection) {
     if (selection === 'background' && actual[index] > 0 !== expected[index] > 0) flips++
   }
   if (selection === 'sky') {
-    const pixels = 128 * 128
+    const pixels = 160 * 160
     for (let pixel = 0; pixel < pixels; pixel++) {
       let actualLabel = 0,
         expectedLabel = 0
-      for (let label = 1; label < 150; label++) {
+      for (let label = 1; label < 133; label++) {
         if (actual[label * pixels + pixel] > actual[actualLabel * pixels + pixel])
           actualLabel = label
         if (expected[label * pixels + pixel] > expected[expectedLabel * pixels + pixel])
           expectedLabel = label
       }
-      if ((actualLabel === 2) !== (expectedLabel === 2)) flips++
+      // Both labels affect the mask, including foliage recovery (COCO tree=116, sky=119).
+      const sky = 119 * pixels + pixel
+      if (
+        (actualLabel === 119) !== (expectedLabel === 119) ||
+        (actualLabel === 116) !== (expectedLabel === 116) ||
+        actual[sky] > 0.85 !== expected[sky] > 0.85 ||
+        actual[sky] > 0.15 !== expected[sky] > 0.15 ||
+        actual[sky] > 0.5 !== expected[sky] > 0.5
+      )
+        flips++
     }
   }
   return { values: actual.length, maxAbsoluteError, maxGateRatio, violations, flips }
@@ -246,8 +263,8 @@ async function compare() {
       )
       try {
         for (const fixture of manifest.cases.filter((entry) => entry.selection === selection)) {
-          const edge = selection === 'sky' ? 512 : 1024
-          const shape = selection === 'sky' ? [1, 150, 128, 128] : [1, 1, 1024, 1024]
+          const edge = selection === 'sky' ? 640 : 1024
+          const shape = selection === 'sky' ? [1, 133, 160, 160] : [1, 1, 1024, 1024]
           const values = await readTensor(referenceDirectory, fixture.input, [1, 3, edge, edge])
           const expected = await readTensor(referenceDirectory, fixture.reference, shape)
           const input = new ort.Tensor('float32', values, [1, 3, edge, edge])

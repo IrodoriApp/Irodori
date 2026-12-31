@@ -23,7 +23,7 @@ instead of new literal greys or warm-tinted surfaces.
 | ----------------------------- | --------------------- | --------------------------------- |
 | `--canvas`                    | `#161616`             | Photograph surround, input wells  |
 | `--surface`                   | `#202020`             | Panels and dialogs                |
-| `--surface-raised`            | `#303030`             | Controls and selection            |
+| `--surface-raised`            | `#303030`             | Controls, selection and popups    |
 | `--surface-hover`             | `#3c3c3c`             | Pointer feedback                  |
 | `--surface-overlay`           | `#202020eb`           | Floating photograph controls      |
 | `--line` / `--line-subtle`    | `#606060` / `#3d3d3d` | Visible borders / separators      |
@@ -35,7 +35,8 @@ instead of new literal greys or warm-tinted surfaces.
 | `--error` / `--error-surface` | `#f0a4a4` / `#352626` | Destructive actions and failures  |
 | `--success` / `--warning`     | `#afd0b7` / `#e2c18c` | Completed tasks and limitations   |
 
-Yellow marks decisions and focus; it never tints the photograph's surround.
+Yellow marks actions, selection, focus and the top edge of an open popup.
+Keep the photograph's surround neutral.
 Histograms, clipping overlays and creative color swatches retain domain colors.
 Use text, a checkmark, outline or status icon in addition to color.
 
@@ -289,6 +290,29 @@ inspection errors belong to the current Editor photo. Leave dialog failures in
 their dialog, failed jobs in **Background tasks**, and source-folder and preview
 recovery actions beside the affected photograph.
 
+### Floating popups
+
+The [December 31 popup design](https://github.com/VaclavKlima/Irodori/issues/290)
+applies to temporary panels and command menus in both workspaces. Compose
+`surface` from [Popup.module.css](../src/renderer/src/components/ui/Popup.module.css)
+on the outer panel. It supplies an opaque raised surface, 1px border, 5px
+corners, a 2px Sunflower top edge and a shadow that separates the popup from
+both the inspector and Console. Use `--popup-divider` between sections and
+`--surface` for a fixed action row. Keep persistent photograph controls,
+inline sections, native pickers and modal dialogs on their own styles.
+
+- Anchor each popup to its opener. Keep the existing alignment and fit rules
+  for [command menus](menu-design.md), Display details, histogram legends and
+  [header Update](design/update-placement.md). Only the header Update panel
+  measures Console to stay above it.
+- Compose `trigger` on status-bar buttons. The yellow label and underline show
+  which popup is open. Keep the keyboard outline independent and use the
+  [existing dismissal and focus rules](input-design.md#desktop-shortcuts-and-text-selection).
+- Keep short panels compact. Use 14px bold headings for details and tasks.
+  Leave compact menus and legends free of extra headers. On longer panels,
+  let the body scroll while the title and actions stay visible. Preserve
+  selectable values, warning text and disabled reasons.
+
 ### Workspace status bar
 
 The [approved footer layout](https://github.com/VaclavKlima/Irodori/issues/132)
@@ -299,6 +323,18 @@ active tasks, omit the task button; do not reserve an empty slot. Task details
 open above the button, aligned to its right edge. The version opens **About
 Irodori**, with the installed version (selectable), platform, manual check,
 automatic-check preference and bundled **What’s new** when available.
+
+About and What’s new share a 312px-wide [popup](#floating-popups). Align its
+right edge with the version button and leave 8px above the status bar. It
+overlays Console at any height. Switching views keeps the same bottom-right
+corner, including when notes open automatically after an upgrade.
+
+Use the 40px Little Jizō mark beside a 16px bold title. About groups the
+selectable version number and platform on one line. Show a green check only
+when the update service reports a current build. Keep the actual compatibility,
+skipped-version or failure message visible. Place **What’s new** on the left
+and the primary check or review action on the right. Release notes retain
+their warnings, selectable text and **Done** action.
 
 - **Performance** opens on hover or keyboard focus without moving focus out of
   the workspace. Sample only while open, about every two seconds. CPU is the
@@ -315,6 +351,18 @@ automatic-check preference and bundled **What’s new** when available.
   navigation and renderer reload in the same app session. Dismissal acknowledges
   the warning; it does not replay the edit. Batch edit results stay in Background
   tasks. Workspace recovery retains its separate Retry.
+
+**Popup verification, December 31, 2026.** On Apple M4 Pro, macOS 27.2.1 and
+Electron 44.12.1, all 25 cases across `desktop-updates-ui`, `status-bar-ui`,
+`background-import`, `photo-menu-ui` and `sunflower-fidelity` passed in hidden
+windows. At 1100 × 700 both version views kept the measured width, alignment
+and gap over Console at its default and maximum height in Editor, then in
+Library with Console open and closed. The checks covered pointer hit-testing,
+Escape, version selection, offline notes and header Update clearance. Signed
+fixtures simulated update availability. The run took 138.60s including fast
+checks (1,234 passed, 36 Linux-only RAW checks skipped, exit 2). Follow
+[Bazzite and Windows verification](https://github.com/VaclavKlima/Irodori/issues/291)
+for the remaining desktops.
 
 The [other-device follow-up](https://github.com/VaclavKlima/Irodori/issues/168)
 covers Bazzite GPU attribution, Windows process sampling and native acceptance.

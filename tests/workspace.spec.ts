@@ -154,6 +154,11 @@ test('starts the built desktop application with its isolated preload bridge', as
     info: { version: nativeInfo.version, platform: nativeInfo.platform },
     inactiveFit: null,
     keys: [
+      'prepareAgentPresetBatch',
+      'getAgentPresetBatch',
+      'cancelAgentPresetBatch',
+      'onAgentPresetBatch',
+      'onAgentPresetBatchReview',
       'getAgentSession',
       'connectAgent',
       'chooseAgentExecutable',

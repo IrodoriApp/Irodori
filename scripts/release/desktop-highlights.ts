@@ -6,8 +6,13 @@ import {
   validateDesktopHistory,
   type DesktopRelease,
 } from '../../src/main/desktop-updates/discovery/releases.ts'
-import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
+import { skyModelCredit } from '../../src/shared/sky-model-license.ts'
 import { trialBaseVersion, trialVersions } from '../../src/main/desktop-updates/homebrew/layout.ts'
+
+// Only the separately bundled practice entry accepts this synthetic version.
+// No request field, CLI flag or environment variable enables it at runtime.
+declare const __IRODORI_FEED_PRACTICE__: boolean
+export const practiceVersion = '0.270.1'
 
 // First release writing each format pair, newest change first, independent of platform.
 // The verification target checks the final pair against the application constants.
@@ -28,7 +33,19 @@ function plain(markdown: string) {
 }
 
 export function requireReleaseHistory(history: DesktopRelease[]) {
-  if (history.some(({ version }) => trialVersions.includes(version)))
+  if (typeof __IRODORI_FEED_PRACTICE__ !== 'undefined' && __IRODORI_FEED_PRACTICE__) {
+    if (history.length !== 2 || history[1].version !== practiceVersion)
+      throw Error('Expected only the practice history.')
+    return
+  }
+  // The cross-machine handoff used a normal package with a disposable
+  // version, not the Homebrew trial identity. Neither is a public release.
+  if (
+    history.some(
+      ({ version }) =>
+        version === '0.265.1' || version === practiceVersion || trialVersions.includes(version),
+    )
+  )
     throw Error('Trial versions cannot enter the release history.')
 }
 
@@ -92,7 +109,7 @@ export async function stageDesktopHighlights(
 ) {
   const changelog = await readFile(join(root, 'CHANGELOG.md'), 'utf8')
   const history = trial ? trialHistory(changelog, version) : desktopHistory(changelog, version)
-  const offline = JSON.stringify({ schema: 1, notice: skyModelNotice, history })
+  const offline = JSON.stringify({ schema: 1, notice: skyModelCredit, history })
   await writeFile(join(stage, highlightsFile), offline)
   return offline
 }

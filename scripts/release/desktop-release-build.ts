@@ -39,8 +39,7 @@ export async function buildCandidate(
       tool('package-macos', join(build, 'Irodori-darwin-arm64'), cache, download)
     } else {
       const name = 'Irodori-linux-x64'
-      const audit = (location: string) =>
-        tool('check-linux-download', join(location, name), '--edition', 'noncommercial-sky')
+      const audit = (location: string) => tool('check-linux-download', join(location, name))
       audit(build)
       const unpacked = join(download, 'unpacked')
       await mkdir(unpacked, { recursive: true })

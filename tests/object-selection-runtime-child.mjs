@@ -116,8 +116,8 @@ try {
   if (automatic) {
     const pins = {
       sky: {
-        bytes: 287296604,
-        sha256: '2035d1c38fff88ee792d32002b269fe29f5c561009e9256200bdd9e3fbfb515f',
+        bytes: 96025697,
+        sha256: 'dd16a542f7693a595c276eb0acf390582a3a01d1e9819aeb46aec257da9bba83',
       },
       background: {
         bytes: 199681624,
@@ -130,7 +130,7 @@ try {
       const graph = await loadBundledSelectionGraph(
         join(modelDirectory, 'automatic'),
         kind,
-        'mask2former-sky-birefnet-background-fp32-v1',
+        'eomt-small-coco-sky-birefnet-background-fp32-v2',
         pins[kind],
       )
       sessions.push(
@@ -143,7 +143,7 @@ try {
     }
     report.before = await drmClients()
     for (let index = 0; index < 2; index++) {
-      const edge = index === 0 ? 512 : 1024
+      const edge = index === 0 ? 640 : 1024
       const input = new ort.Tensor('float32', new Float32Array(3 * edge * edge), [1, 3, edge, edge])
       tensors.push(input)
       const result = await sessions[index].run({

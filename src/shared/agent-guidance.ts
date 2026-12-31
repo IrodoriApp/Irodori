@@ -1,7 +1,12 @@
 import { AGENT_PREVIEW_LIMIT } from './agent'
 import { SETTINGS_VERSION } from './edits'
 import { defaultExportOptions } from './export'
-import { INSPECTION_IMAGE_LIMIT, INSPECTION_PAIR_LIMIT } from './inspection'
+import {
+  HDR_REVIEW_PIXEL_LIMIT,
+  HDR_SPOT_LIMIT,
+  INSPECTION_IMAGE_LIMIT,
+  INSPECTION_PAIR_LIMIT,
+} from './inspection'
 import { defaultLuminanceMaskRange, maskRangeCapabilities } from './mask-ranges'
 import { maskBrushExample } from './mask-brush'
 import { maskCapabilities } from './masks'
@@ -469,6 +474,15 @@ const guidance: Record<EditingGuidanceTopic, Omit<EditingGuidance, 'version' | '
       'Read preview context for authoritative dimensions, grid, encodings and payload limits, and presentation context for selected/effective display mode versus delivered rendition. Coordinates address the complete current oriented/lens-corrected/cropped photo, independently of zoom/pan.',
       'A frozen editor inspection region remains the requested assessment extent. Use its exact photoId/region/gridIdentity; an additional whole-photo overview supplies scene context without replacing that region. Geometry changes need fresh context and a stale region must not silently become the whole photo.',
       'inspection supports pixel/normalized grid-bound regions, resolutionPercent independent of JPEG quality, SDR PNG/JPEG and comparison after/before/pair. 100 percent means photo-native for previews and export-native for decoded output proofs.',
+      'When HDR is requested or the confirmed frame is HDR, check sourceDynamicRange in preview context. On an HDR source, capture the usual overview and separate inspection.hdrView images for "overlay" and "highlights" at the starting and final revisions. Use matching framing and scale. The views include active masks, Texture and curves. Preserve an explicit SDR delivery goal.',
+      'The overlay shows the brightest band in each displayed pixel. Cyan, yellow, orange and magenta mark luminance above 1×, 2×, 4× and 8× reference white respectively. Use hdrReview for native counts in the selected bounds. These thresholds overlap. Above-white light can be intentional. Check texture with "highlights" (10× white mapped to white) or "-1ev", "-2ev", "-3ev" for fixed darker views without changing exposure.',
+      'Read irodori_get_photo_presentation_context at both revisions and after display changes. workspaceTarget.headroom is a reported ratio to white and peak is the active output limit. Match the presented photo, revision and targetGeneration before judging a display. Only include targetGeneration in hdrSpots if frame.status is "presented" and both frame.mode and workspaceTarget.mode are "hdr". Refresh stale context. Otherwise omit targetGeneration for content alone.',
+      `On the current photo preview, use the overlay to choose a bright highlight, nearby detail and subject or foreground. Request "highlights" with inspection.hdrSpots using gridIdentity from irodori_get_preview_context and 1–${HDR_SPOT_LIMIT} points inside the inspected region. Use zero-based integer pixels on the full photo grid even for a reduced preview. Repeat the same points after editing. Remap them if geometry changes. Omit spots on neutral previews, pairs, saved versions and proofs.`,
+      'Read hdrReview.spots for linear Rec.2020 RGB, relativeLuminance and stopsAboveReferenceWhite. With hdrReview.display, compare each modeled output to its content. A channel can clip even below peak luminance. Check output.clipped, exceedsHeadroom and gamutLimited separately. Protect meaningful texture without flattening the HDR master to fit one display. These readings cannot establish physical nits or what a viewer perceives.',
+      'Use inspection.region on HDR views to compare key areas of the same photo before and after the edit. For example, inspect the sun, a cloud edge and shaded foreground separately. Read hdrReview.region.percentilesWhite (p05, p50, p95, p99) alongside the peak to distinguish a few intense pixels from a broad bright area. localContrast is the mean Michelson contrast of adjacent pixels on a 0–1 scale. A null value means no measurement. Check the image for texture and noise before deciding what to adjust.',
+      'Compare hdrReview.simulations by clippedPercent for Display P3 at 2×, 4× and 8× white. These targets model channel limits. They cannot predict device tone mapping. For photo views check hdrReview.sdr.highlightPercent and shadowPercent against the ordinary SDR preview and SDR diagnostics. Judge the subject and intentional light sources separately.',
+      'For a clipping map request a separate current photo preview with hdrView:"overlay" and inspection.clippingTarget, without hdrSpots. Pass {targetGeneration} only for the matching presented HDR frame, or choose "p3-2x", "p3-4x" or "p3-8x" to simulate a target. Red marks excess luminance, magenta negative out-of-gamut channels and yellow high channels. Read hdrReview.clipping for the target, clipped, clippedPercent, exceedingHeadroom, gamutLimited and highChannel. Use clipped for the total, since warnings can overlap. Omit clippingTarget for ordinary brightness bands.',
+      'Reuse the native counts, percentiles and display limits in hdrReview for routine HDR decisions. Full-image exact statistics can be slow. Request them for exact measurements or questions the review cannot answer. Use irodori_get_photo_diagnostics for exact regional output clipping where supported. For statistics, content-hdr defaults to an SDR target for output limits. Pass target:"current" and targetGeneration to check current limits. Report unavailable measurements and distinguish the SDR diagnostic images from the shared HDR edits.',
       `Legacy calls omit inspection and return a whole-image 1024-pixel SDR JPEG at quality 80 within ${AGENT_PREVIEW_LIMIT / 1024 ** 2} MiB. Extended image/pair limits are ${INSPECTION_IMAGE_LIMIT / 1024 ** 2}/${INSPECTION_PAIR_LIMIT / 1024 ** 2} MiB. Explicitly reduce extent/resolution/transfer quality after a payload refusal.`,
       'Matched members share the current confirmed revision, geometry, extent, dimensions, encoding and rendition. Before neutralizes tonal/color/local edits and denoise/sharpening while preserving current crop/lens; it is not historical. Capture each edited photo’s actual current appearance before the first mutation. After the last mutation or correction, inspect the latest confirmed whole-photo overview alongside any requested/native regions. Compare the confirmed result with that captured starting image and requested intent; assess its fit with the whole scene, revise observed problems and inspect the confirmed correction before completion.',
       'Review lighting coherence for bold styling as well as natural edits. Dramatic, cinematic or expressive styling alone does not request relighting; explicitly requested relighting still needs internally consistent subject/surrounding light and clean transitions.',
@@ -480,10 +494,14 @@ const guidance: Record<EditingGuidanceTopic, Omit<EditingGuidance, 'version' | '
       'irodori_get_preview_context',
       'irodori_get_photo_presentation_context',
       'irodori_get_photo_preview',
+      'irodori_get_photo_diagnostics',
+      'irodori_get_photo_statistics',
+      'irodori_get_photo_pixel',
       'irodori_get_mask_preview',
       'irodori_get_output_proof',
     ],
     limitations: [
+      `Each hdrView returns up to ${HDR_REVIEW_PIXEL_LIMIT} image pixels. Use a smaller region or resolutionPercent if necessary. Omit the separate hdr flag because native HDR delivery is unavailable.`,
       'JPEG quality 100 is lossy. SDR images of HDR sources remain SDR; metadata/statistics do not qualify true HDR image delivery or physical luminance. Never substitute thumbnails or obtain originals by another route.',
     ],
     examples: [
@@ -509,6 +527,60 @@ const guidance: Record<EditingGuidanceTopic, Omit<EditingGuidance, 'version' | '
         },
         'Use a current requested region and its grid identity; these numeric bounds only illustrate the shape.',
       ),
+      example(
+        'irodori_get_photo_preview',
+        { photoId, expectedRevision: 0, inspection: { hdrView: 'overlay' } },
+        'Locate bright areas on an HDR photo before choosing sample points.',
+      ),
+      example(
+        'irodori_get_photo_preview',
+        {
+          photoId,
+          expectedRevision: 0,
+          inspection: { hdrView: 'overlay', clippingTarget: { targetGeneration: 3 } },
+        },
+        'Use the target generation of this confirmed HDR frame to locate clipped channels.',
+      ),
+      example(
+        'irodori_get_photo_preview',
+        {
+          photoId,
+          expectedRevision: 0,
+          inspection: {
+            hdrView: 'overlay',
+            clippingTarget: 'p3-4x',
+            region: {
+              units: 'normalized',
+              x: 0.3,
+              y: 0.3,
+              width: 0.2,
+              height: 0.2,
+              gridIdentity: 'b'.repeat(64),
+            },
+          },
+        },
+        'Choose an important region and compare its clipping and luminance distribution at simulated 4× headroom.',
+      ),
+      example(
+        'irodori_get_photo_preview',
+        {
+          photoId,
+          expectedRevision: 0,
+          inspection: {
+            hdrView: 'highlights',
+            hdrSpots: {
+              gridIdentity: 'b'.repeat(64),
+              points: [
+                { x: 300, y: 120 },
+                { x: 320, y: 155 },
+                { x: 200, y: 410 },
+              ],
+              targetGeneration: 3,
+            },
+          },
+        },
+        'Use points from this photo and the matching HDR frame generation. Omit targetGeneration when an HDR frame is unavailable.',
+      ),
     ],
   },
   export: {
@@ -517,6 +589,8 @@ const guidance: Record<EditingGuidanceTopic, Omit<EditingGuidance, 'version' | '
     workflow: [
       'Read export capabilities/preferences and create an owned export preparation. Request output proofs with explicit options and a fresh proofToken; release the preparation afterward. Proofs require no destination and change no photo history or Last custom preferences.',
       'For an explicit SDR deliverable, proof the confirmed artistic grade and masks with output:"sdr" even when the editor displays HDR. Existing RAW/merge SDR rendering already performs tone/chroma/gamut mapping; absence of an editor-mode tool is not absence of SDR rendering.',
+      'After preparation and before starting an authorized HDR export, use irodori_get_output_proof with inspection.hdrView "highlights" and omit comparison. Inspect both proofRendition members from the same encoded file. The decoded HDR proof "hdr-highlights" shows reconstructed bright detail. The embedded "sdr-primary" shows the fallback for SDR viewing. Compare important areas for texture, color and subject visibility. Request "overlay" separately for brightness bands. Omit hdrSpots and clippingTarget on proofs.',
+      'Report any failed check or visible compromise. If edits or export settings change, prepare and proof the new result again. Do not treat successful proofing as authorization to export.',
       'Proofs encode/decode each complete export before extracting regions. Set format:"heic" for HEIC only when heic.available is true; otherwise report heic.reason instead of silently substituting JPEG. Omitted format means JPEG. Transfer JPEG quality is independent of export quality; matched members retain identical export options and output sharpening.',
       `Use outputSharpening:${outputSharpeningCapabilities.modes.map((mode) => JSON.stringify(mode)).join(', ')}. For requested output sharpening without a strength, use Standard as the starting point; absent sharpening remains Off. Do not change saved detailSharpening for an export-only request.`,
       'Preserve explicit pixel options between proof and export, report effective sharpening strength/operator version from metadata, and use export-native inspection for detail. Export publication needs the existing destination and authorization.',
@@ -542,6 +616,17 @@ const guidance: Record<EditingGuidanceTopic, Omit<EditingGuidance, 'version' | '
           proofToken: '00000000-0000-0000-0000-000000000004',
         },
         'Prepare this confirmed photo first and use its returned preparationId; this requests an SDR proof, not an export.',
+      ),
+      example(
+        'irodori_get_output_proof',
+        {
+          preparationId: '00000000-0000-0000-0000-000000000003',
+          photoId,
+          options: { ...defaultExportOptions, output: 'hdr' },
+          proofToken: '00000000-0000-0000-0000-000000000005',
+          inspection: { hdrView: 'highlights' },
+        },
+        'Use an HDR-eligible preparation and the intended export options to review both decoded highlights and the embedded SDR primary before delivery.',
       ),
     ],
   },

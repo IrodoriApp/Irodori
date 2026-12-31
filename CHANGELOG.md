@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Console** can now check HDR highlights before and after an edit, even with curves and local masks. Ask it to check a bright area against your display’s reported limits or compare how the HDR and SDR versions of an export look.
+- **About Irodori** now says “Irodori is up to date.” when a check confirms you have the latest version for your platform. A compatibility message appears only when a newer version has system requirements your computer doesn’t meet.
+
+## 0.3.16 — Clearer popups and finer sky masks
+
+- **Select Sky** now uses EoMT-S, a model that permits commercial use and keeps more fine branches out of sky masks. **About Irodori** and **What’s new** stay above the version button when you open or resize Console.
+- Click the version number in the status bar to open **About Irodori**, then choose **What’s new** to read release notes offline. A brighter edge and a deeper shadow make menus, status panels and display details easier to see against the editor.
+- Select Sky can find sky through gaps in foliage. Use **Paint** or **Erase** to refine the result. Existing masks keep their saved coverage. The previous model’s noncommercial restriction still applies to downloads through 0.3.15.
+
 ## 0.3.15 — Desktop update checks and release notes
 
 - In builds with update checks enabled, Irodori quietly checks for a compatible download after startup. Choose **Update** beside Settings to review it, or keep editing. Checking never downloads or installs the app.

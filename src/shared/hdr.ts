@@ -292,7 +292,10 @@ export function outputHdr(rgb: RGB, target: DisplayTarget, source?: HdrSource) {
   return { ...presentHdrContent(renderHdrContent(rgb).rgb, target), gamutCompressed: false }
 }
 /** Reference proof: convert primaries, limit representable channels, then encode once. */
-export function presentHdrContent(content: RGB, target: DisplayTarget) {
+export function presentHdrContent(
+  content: RGB,
+  target: Pick<DisplayTarget, 'colorSpace' | 'peak'>,
+) {
   const rendered = matrixRgb(
     target.colorSpace === 'display-p3' ? REC2020_TO_P3 : REC2020_TO_SRGB,
     content,

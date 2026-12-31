@@ -20,6 +20,7 @@ import {
   type OutputProofOverview,
   type OutputProofRequest,
   type OutputProofInspection,
+  type OutputProofImage,
 } from '../../shared/export-proof'
 import type { CropAdmission } from '../../shared/crop-resources'
 import type { PreviewAssetStreamLease } from '../preview-asset-stream'
@@ -42,7 +43,6 @@ import {
   inspectionHdrCapability,
   resolveInspection,
   validateInspectionOptions,
-  type InspectionImage,
   type InspectionOptions,
 } from '../../shared/inspection'
 import { inspectionContext, neutralInspectionSource } from '../agent/inspection-source'
@@ -63,7 +63,7 @@ interface Entry {
   releaseSource: () => void
   releaseDisk: () => void
   draining?: () => void
-  inspection?: InspectionImage
+  inspection?: OutputProofImage[]
 }
 interface InspectionMemberRequest {
   options: InspectionOptions
@@ -198,13 +198,18 @@ export class OutputProofs {
     const assets = new Map<string, Asset>(),
       id = randomUUID(),
       directory = join(this.root, 'cache', 'output-proofs', id)
-    let retained = false
+    let retained = false,
+      loadingBytes = 0
     try {
       if (heic) await verifyHeicCodec()
       await sourceLease.validate()
       signal.throwIfAborted()
       const pixelKey = outputProofPixelKey(request.options, source.hdr),
         hdr = JSON.parse(pixelKey).output === 'hdr'
+      if (inspection?.options.hdrView && !hdr)
+        throw new Error(
+          'HDR review requires HDR output. Choose HDR or Auto for an eligible photograph.',
+        )
       if (
         source.photo.assetKind !== 'derived' &&
         (await hashFile(source.path)) !== (source.photo.sourceSha256 ?? source.photo.id)
@@ -228,10 +233,15 @@ export class OutputProofs {
       )
       const grid = workingSize(input, source.processing.upscaling)
       const estimate = exportGeometry(grid.width, grid.height, request.options.size)
+      const reviewView = inspection?.options.hdrView
+      // Reduced color views stage linear RGB after gain-map reconstruction.
+      const reviewScratch =
+        reviewView && reviewView !== 'overlay' ? estimate.width * estimate.height * 12 : 0
       // Reserve source preparation, spatial intermediates, output planes and bounded compressed bytes.
       releaseDisk = await this.reserveDisk(
         dimensions.width * dimensions.height * 32 +
           estimate.width * estimate.height * 24 +
+          reviewScratch +
           (outputSharpeningMode(request.options) === 'off'
             ? 0
             : estimate.width * estimate.height * (hdr ? 24 : 12)) +
@@ -293,12 +303,18 @@ export class OutputProofs {
           inspection && context
             ? resolveInspection(inspection.options, context, result.geometry)
             : undefined
+      // Neutral Before and explicit Before/After pairs keep their existing semantics.
+      const dual =
+        resolved?.hdrView === 'highlights' &&
+        resolved.labels.length === 1 &&
+        resolved.labels[0] === 'after'
       const decodeJob = {
         ...result.geometry,
         heic,
         hdr,
         admission: await this.admission(signal),
         ...(resolved ? { inspection: resolved } : {}),
+        ...(dual && { includeSdrPrimary: true }),
       }
       requireExportAllocation(
         exportProofDecodePlan(
@@ -419,55 +435,79 @@ export class OutputProofs {
             }
           : {}),
       }
-      let inspectionImage: InspectionImage | undefined
+      const images: OutputProofImage[] = []
       if (inspection && context && resolved) {
-        const transfer = decoded.inspection
-        if (
-          !transfer ||
-          transfer.width !== resolved.width ||
-          transfer.height !== resolved.height ||
-          transfer.byteLength > INSPECTION_IMAGE_LIMIT ||
-          transfer.byteLength < 1 ||
-          transfer.mimeType !== (resolved.encoding.format === 'png' ? 'image/png' : 'image/jpeg')
-        )
-          throw new Error('Invalid decoded output inspection image.')
-        const path = join(
-          directory,
-          'decoded',
-          `inspection.${resolved.encoding.format === 'png' ? 'png' : 'jpg'}`,
-        )
-        await addAsset('inspection', path, transfer.byteLength, transfer.sha256)
-        const bytes = await readFile(path)
-        inspectionImage = {
-          label: inspection.label,
-          photoId: proof.photoId,
-          revision: proof.revision,
-          renderingIdentity: createHash('sha256')
-            .update(JSON.stringify({ identity, label: inspection.label, resolved }))
-            .digest('hex'),
-          gridIdentity: context.gridIdentity,
-          width: transfer.width,
-          height: transfer.height,
-          native: 'export-native',
-          photoBounds: resolved.photoBounds,
-          bounds: resolved.bounds,
-          nativeGrid: result.geometry,
-          encoding: resolved.encoding,
-          mimeType: transfer.mimeType,
-          colorSpace: 'srgb',
-          sourceDynamicRange: context.sourceDynamicRange,
-          sourceMetadata: context.sourceMetadata,
-          requestedRendition: 'sdr',
-          effectiveRendition: 'sdr',
-          hdr: { ...inspectionHdrCapability },
-          rendition: 'sRGB SDR rendition',
-          comparison:
-            inspection.label === 'before'
-              ? 'neutral rendition derived from current revision'
-              : 'current revision',
-          byteLength: bytes.byteLength,
-          data: bytes.toString('base64'),
+        const append = async (
+          transfer: OutputProofDecoded['inspection'],
+          proofRendition?: OutputProofImage['proofRendition'],
+        ) => {
+          signal.throwIfAborted()
+          const primaryView = proofRendition === 'sdr-primary'
+          if (
+            !transfer ||
+            transfer.hdrReview?.view !== (primaryView ? undefined : resolved.hdrView) ||
+            (transfer.hdrReview && transfer.hdrReview.domain !== 'decoded-hdr-export') ||
+            transfer.width !== resolved.width ||
+            transfer.height !== resolved.height ||
+            !Number.isSafeInteger(transfer.byteLength) ||
+            transfer.byteLength > INSPECTION_IMAGE_LIMIT ||
+            transfer.byteLength < 1 ||
+            transfer.mimeType !== (resolved.encoding.format === 'png' ? 'image/png' : 'image/jpeg')
+          )
+            throw new Error('Invalid decoded output inspection image.')
+          const name = primaryView ? 'inspection-primary' : 'inspection'
+          const path = join(
+            directory,
+            'decoded',
+            `${name}.${resolved.encoding.format === 'png' ? 'png' : 'jpg'}`,
+          )
+          await addAsset(name, path, transfer.byteLength, transfer.sha256)
+          const bytes = await assets.get(name)!.file.readFile()
+          if (
+            bytes.length !== transfer.byteLength ||
+            createHash('sha256').update(bytes).digest('hex') !== transfer.sha256
+          )
+            throw new Error('The output inspection image is damaged.')
+          const data = bytes.toString('base64')
+          this.overviewBytes += data.length
+          loadingBytes += data.length
+          images.push({
+            label: inspection.label,
+            ...(proofRendition && { proofRendition }),
+            photoId: proof.photoId,
+            revision: proof.revision,
+            renderingIdentity: createHash('sha256')
+              .update(
+                JSON.stringify({ identity, label: inspection.label, resolved, proofRendition }),
+              )
+              .digest('hex'),
+            gridIdentity: context.gridIdentity,
+            width: transfer.width,
+            height: transfer.height,
+            native: 'export-native',
+            photoBounds: resolved.photoBounds,
+            bounds: resolved.bounds,
+            nativeGrid: { width: proof.width, height: proof.height },
+            encoding: resolved.encoding,
+            mimeType: transfer.mimeType,
+            colorSpace: 'srgb',
+            sourceDynamicRange: context.sourceDynamicRange,
+            sourceMetadata: context.sourceMetadata,
+            ...(transfer.hdrReview && { hdrReview: transfer.hdrReview }),
+            requestedRendition: 'sdr',
+            effectiveRendition: 'sdr',
+            hdr: { ...inspectionHdrCapability },
+            rendition: 'sRGB SDR rendition',
+            comparison:
+              inspection.label === 'before'
+                ? 'neutral rendition derived from current revision'
+                : 'current revision',
+            byteLength: bytes.byteLength,
+            data,
+          })
         }
+        await append(decoded.inspection, dual ? 'hdr-highlights' : undefined)
+        if (dual) await append(decoded.sdrPrimary, 'sdr-primary')
       }
       // No retained source preparation or rendered intermediates in a completed proof.
       await rm(join(directory, 'preparation'), { recursive: true, force: true })
@@ -489,11 +529,12 @@ export class OutputProofs {
         abort: new AbortController(),
         releaseSource: sourceLease.release,
         releaseDisk,
-        inspection: inspectionImage,
+        inspection: images,
       })
       retained = true
       return structuredClone(proof)
     } finally {
+      this.overviewBytes -= loadingBytes
       working?.release()
       primary?.release()
       if (!retained) {
@@ -564,7 +605,7 @@ export class OutputProofs {
     if (inspection.hdr) throw new Error(inspectionHdrCapability.reason)
     const owner = `console:${randomUUID()}`,
       frozen = this.exports.acquireProofSource(request.preparationId, request.photoId),
-      members: InspectionImage[] = []
+      members: OutputProofImage[] = []
     let exportMetadata: OutputProofInspection['export'] | undefined,
       retainedBytes = 0
     try {
@@ -579,9 +620,9 @@ export class OutputProofs {
           label,
         })
         try {
-          const image = this.entries.get(proof.id)?.inspection
-          if (!image) throw new Error('Output inspection did not produce an image.')
-          members.push(structuredClone(image))
+          const images = this.entries.get(proof.id)?.inspection
+          if (!images?.length) throw new Error('Output inspection did not produce an image.')
+          members.push(...images)
           const {
             version,
             format,
@@ -604,7 +645,7 @@ export class OutputProofs {
             pixelKey,
             pipeline,
           }
-          const bytes = Buffer.byteLength(image.data)
+          const bytes = images.reduce((sum, image) => sum + image.data.length, 0)
           this.overviewBytes += bytes
           retainedBytes += bytes
         } finally {

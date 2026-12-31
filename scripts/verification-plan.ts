@@ -147,6 +147,13 @@ const definitions: Suite[] = [
   { file: 'object-selection-model', group: 'node', scopes: [], explicitOnly: true },
   { file: 'automatic-selection-model', group: 'node', scopes: [], explicitOnly: true },
   {
+    file: 'sky-photographic-gpu',
+    group: 'raw-gpu',
+    scopes: [],
+    explicitOnly: true,
+    exclusive: true,
+  },
+  {
     file: 'automatic-selection-reference-gpu',
     group: 'raw-gpu',
     scopes: [],
@@ -1060,6 +1067,8 @@ const definitions: Suite[] = [
   { file: 'desktop-update-brew', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-update-bridge', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-release-keys', group: 'node', scopes: [], explicitOnly: true },
+  { file: 'desktop-feed-signer', group: 'node', scopes: [], explicitOnly: true },
+  { file: 'desktop-feed-upgrade', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-update-distribution', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-update-enrollment', group: 'node', scopes: [], explicitOnly: true },
   { file: 'desktop-update-handoff', group: 'node', scopes: [], explicitOnly: true },

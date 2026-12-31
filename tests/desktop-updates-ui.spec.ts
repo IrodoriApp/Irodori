@@ -1,6 +1,7 @@
 import type { ElectronApplication, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { testUiMode } from '../scripts/test-ui-mode.mjs'
 import { minimumAdjustmentWindow } from './adjustment-input.helpers'
 import { activateButton } from './button.helpers'
 import {
@@ -22,6 +23,16 @@ const panel = (page: Page) => page.getByRole('region', { name: 'Irodori 0.3.10 i
 async function check(page: Page) {
   await activateButton(button(page, 'About Irodori'))
   await activateButton(button(page, 'Check for updates'))
+}
+
+async function setFeed(app: ElectronApplication, bytes: Buffer | null) {
+  await app.evaluate(
+    (_electron, value) => {
+      const fixture = (globalThis as unknown as FixtureMain).__irodoriTestUpdates
+      fixture.signed = value
+    },
+    bytes?.toString('base64') ?? null,
+  )
 }
 
 async function switchAway(app: ElectronApplication, page: Page) {
@@ -118,7 +129,8 @@ test.describe('signed fixture in the isolated main process', () => {
       await expect(panel(page)).toContainText('Color inside masks')
       await expect(panel(page)).toContainText('More room for photos')
       await expect(panel(page)).toContainText('Mac 0.3.6')
-      await expect(panel(page)).toContainText('noncommercial use only')
+      await expect(panel(page)).toContainText('EoMT-S')
+      await expect(panel(page)).not.toContainText('noncommercial use only')
       await expect(
         panel(page).getByRole('button', { name: /restart|install|discard|cancel download/i }),
       ).toHaveCount(0)
@@ -212,6 +224,7 @@ test.describe('signed fixture in the isolated main process', () => {
       reopened.page.getByRole('checkbox', { name: 'Check for updates automatically' }),
     ).not.toBeChecked()
     await expect(reopened.page.getByText(/0.3.10 is skipped/)).toBeVisible()
+    await expect(reopened.page.getByText('Ready to check for updates.')).toBeVisible()
     expect(
       await reopened.app.evaluate(
         () => (globalThis as unknown as FixtureMain).__irodoriTestUpdates.requests,
@@ -220,6 +233,24 @@ test.describe('signed fixture in the isolated main process', () => {
     await activateButton(button(reopened.page, 'Check for updates'))
     await expect(button(reopened.page, 'Update')).toBeVisible()
     await expect(reopened.page.getByText(/0.3.10 is skipped/)).toHaveCount(0)
+  })
+
+  test('About reserves the compatibility message for a newer Mac build this system cannot run', async ({
+    irodori: { app, page },
+  }) => {
+    const newer = build('0.3.10', {
+      platform: 'darwin',
+      requirements: { minimumMacOS: '28.0' },
+    })
+    await setFeed(app, signed({ ...feed(), revision: 6, builds: [newer, build('0.3.8')] }))
+    await check(page)
+    const status = page.getByRole('region', { name: 'About Irodori' }).getByRole('status')
+    await expect(status).toHaveText(
+      'The latest version of Irodori isn’t compatible with this system.',
+    )
+    await expect(status.locator('svg')).toHaveCount(0)
+    await expect(button(page, 'Update')).toHaveCount(0)
+    await expect(button(page, 'Check for updates')).toBeEnabled()
   })
 
   test('manual verification and connectivity failures retire stale offers; untrusted senders are rejected', async ({
@@ -253,11 +284,8 @@ test.describe('signed fixture in the isolated main process', () => {
     ])
     const invalid = signed(feed())
     invalid[1] ^= 1
-    for (const bytes of [invalid.toString('base64'), null]) {
-      await app.evaluate((_electron, value) => {
-        const fixture = (globalThis as unknown as FixtureMain).__irodoriTestUpdates
-        fixture.signed = value
-      }, bytes)
+    for (const bytes of [invalid, null]) {
+      await setFeed(app, bytes)
       await activateButton(button(page, 'Check for updates'))
       await expect(
         page.getByRole('region', { name: 'About Irodori' }).getByRole('alert'),
@@ -265,6 +293,82 @@ test.describe('signed fixture in the isolated main process', () => {
       await expect(button(page, 'Update')).toBeHidden()
     }
     expect(await links(app)).toEqual([])
+  })
+})
+
+test.describe('installed version matches the signed feed', () => {
+  const version = '0.3.10'
+  test.use({
+    desktopUpdates: {
+      launch: () => ({
+        version,
+        highlights: highlights(version),
+        config,
+        signed: signed(feed()).toString('base64'),
+      }),
+    },
+  })
+
+  test('About and What’s new stay above the version button at every Console height', async ({
+    irodori: { app, page },
+  }, info) => {
+    await minimumAdjustmentWindow(app, page)
+    const about = button(page, 'About Irodori')
+    const footer = page.getByRole('contentinfo')
+    const consolePanel = page.getByTestId('console-panel')
+    const expectAnchored = async (name: string) => {
+      const popup = footer.getByRole('region', { name, exact: true })
+      await expect(popup).toBeVisible()
+      const layout = await popup.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        const trigger = document.getElementById('app-version')!.getBoundingClientRect()
+        const bar = element.closest('footer')!.getBoundingClientRect()
+        const target = document.elementFromPoint(box.right - 20, box.bottom - 20)
+        return {
+          width: box.width,
+          rightGap: trigger.right - box.right,
+          bottomGap: bar.top - box.bottom,
+          aboveConsole: element.contains(target),
+          gapTarget: element
+            .closest('footer')!
+            .contains(document.elementFromPoint(box.right - 20, box.bottom + 4)),
+        }
+      })
+      expect(layout.width).toBeCloseTo(312)
+      expect(layout.rightGap).toBeCloseTo(0)
+      expect(Math.abs(layout.bottomGap - 8)).toBeLessThan(1)
+      expect(layout.aboveConsole).toBe(true)
+      expect(layout.gapTarget).toBe(false)
+    }
+
+    const checkPanels = async (checkUpdates = false) => {
+      const capture = checkUpdates && testUiMode() === 'foreground'
+      await activateButton(about)
+      if (checkUpdates) {
+        await activateButton(button(page, 'Check for updates'))
+        const status = footer.getByRole('region', { name: 'About Irodori' }).getByRole('status')
+        await expect(status).toHaveText('Irodori is up to date.')
+        await expect(status.locator('svg')).toBeVisible()
+      }
+      await expectAnchored('About Irodori')
+      if (capture) await page.screenshot({ path: info.outputPath('about.png'), scale: 'css' })
+      await activateButton(button(page, 'What’s new'))
+      await expectAnchored(`What’s new in ${version}`)
+      if (capture) await page.screenshot({ path: info.outputPath('whats-new.png'), scale: 'css' })
+      await page.keyboard.press('Escape')
+      await expect(about).toBeFocused()
+      await expect(about).toHaveAttribute('aria-expanded', 'false')
+    }
+    await expect(consolePanel).toHaveCSS('height', '180px')
+    await checkPanels()
+    await page.getByRole('separator', { name: 'Resize agent console' }).press('End')
+    await expect.poll(async () => (await consolePanel.boundingBox())!.height).toBeGreaterThan(180)
+    await checkPanels(true)
+    await activateButton(button(page, 'Library'))
+    await checkPanels()
+    await activateButton(page.getByTestId('console-toggle'))
+    await expect(consolePanel).toBeHidden()
+    await checkPanels()
   })
 })
 

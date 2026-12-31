@@ -8,6 +8,9 @@ import {
   INSPECTION_IMAGE_LIMIT,
   INSPECTION_PAIR_LIMIT,
   inspectionHdrCapability,
+  hdrReviewViews,
+  HDR_REVIEW_PIXEL_LIMIT,
+  HDR_SPOT_LIMIT,
   type PreviewContext,
 } from '../../shared/inspection'
 import { neutralNoiseReduction, neutralDetailSharpening } from '../../shared/spatial-detail'
@@ -71,6 +74,13 @@ export function inspectionContext(
       authored?.state === 'supported' ? { authoredHeadroom: authored.headroom } : undefined,
     formats: ['jpeg', 'png'],
     hdr: { ...inspectionHdrCapability },
+    ...(source.hdr && {
+      hdrReview: {
+        views: hdrReviewViews,
+        maxOutputPixels: HDR_REVIEW_PIXEL_LIMIT,
+        maxPhotoSpots: HDR_SPOT_LIMIT,
+      },
+    }),
     limits: { imageBytes: INSPECTION_IMAGE_LIMIT, pairBytes: INSPECTION_PAIR_LIMIT },
   }
 }

@@ -141,6 +141,13 @@ test('HDR requests refuse before rendering and stale grids never silently become
       'no client/version/model/transport combination is qualified',
     )
     expect(calls).toBe(0)
+    const sdr = f.request()
+    sdr.options.output = 'sdr'
+    await expect(f.proofs.inspect(sdr, { hdrView: 'overlay' })).rejects.toThrow(
+      'HDR review requires HDR output',
+    )
+    expect(f.library.exports.leased([sdr.photoId])).toBe(false)
+    expect(calls).toBe(0)
     await expect(f.proofs.inspect(f.request(), { resolutionPercent: 0 })).rejects.toThrow(
       'resolutionPercent',
     )

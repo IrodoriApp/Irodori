@@ -26,6 +26,8 @@ export interface AgentPresentationContext {
     requestedPreference: DisplayTarget['requested']
     mode: DisplayTarget['mode']
     colorSpace: DisplayTarget['colorSpace']
+    /** Active rendering limit, which can be lower than reported monitor headroom. */
+    peak: number
     headroom: DisplayTarget['headroom']
     reason: string
     physicalOutputVerified: false

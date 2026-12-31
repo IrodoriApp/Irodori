@@ -1,52 +1,43 @@
 # Automatic sky and background models
 
-Issue [#86](https://github.com/VaclavKlima/Irodori/issues/86) uses two FP32
-models through the existing **onnxruntime-node 1.31.1 native WebGPU** worker.
-Only the requested model is loaded. CPU inference fallback is disabled. Setup and
-production inference need neither Python nor network access.
+The isolated Node worker loads one FP32 graph at a time with the native
+WebGPU provider in ONNX Runtime 1.31.1. Setup and inference run offline.
+A GPU failure leaves existing masks unchanged and allows an explicit retry.
 
-| Selection  | Pinned source                                                                                                                                                                   | Input and output                                                                         |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Sky        | [ShaderError/perspectra-mask2former](https://huggingface.co/ShaderError/perspectra-mask2former/tree/fe51622c751dcb93f8778f0e80abe5a685ffe416), `mask2former_swint_ade_512.onnx` | ImageNet-normalized RGB 512² → 150 semantic scores at 128²; ADE20K sky class 2           |
-| Background | [CoderViking/birefnet-lite-onnx](https://huggingface.co/CoderViking/birefnet-lite-onnx/tree/dc06453148f01ef4131f17e9b791345e32e8ee78), `birefnet-lite-1024.onnx`                | ImageNet-normalized RGB 1024² → salient-foreground logits 1024², inverted for background |
+## Select Sky
 
-The sky source exports the official Meta Mask2Former Swin Tiny ADE20K weights.
-Meta's [model zoo](https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/MODEL_ZOO.md#license)
-places its downloadable weights under CC BY-NC 4.0; the MIT project-code
-license and the ONNX exporter's MIT label do not override those terms.
-See the [weights license](LICENSE-Mask2Former-weights-CC-BY-NC-4.0.txt)
-and [attribution and modifications](NOTICE). A general-use desktop download
-must not present these weights as cleared for commercial use.
-The background source exports official ZhengPeng7 BiRefNet Lite weights with
-deformable convolution expressed using GridSample and Conv. The background graph
-is bundled unchanged. Sky needs static shape simplification, FP32 sampling
-coordinates, exact FP32 boolean counts, exact GELU expansion and equivalent
-opset-18 bilinear GridSample for this native provider. Shape/index integers remain
-int64. There is no precision change to trained weights.
+[TU/e's EoMT-S checkpoint](https://huggingface.co/tue-mps/coco_panoptic_eomt_small_640_2x/tree/10f5326794a8ce7e0e975791033ae1c13aec3767)
+and the [Greycard ONNX export](https://huggingface.co/jessolmstead/greycard-sky/tree/c30732066a8e738b971a458906af01ca02174728)
+use the [MIT license](LICENSE-EoMT.txt). The [training configuration](https://github.com/tue-mps/eomt/blob/aa017c34afbe023de9462b17ae6067b52fef9867/configs/dinov2/coco/panoptic/eomt_small_640_2x.yaml)
+identifies a [DINOv2 backbone](https://github.com/facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/README.md#license)
+under [Apache-2.0](LICENSE-DINOv2.txt). See [NOTICE](NOTICE) for credits and changes.
 
-`manifest.json` pins every archive, chunk and reconstructed graph. The eight gzip
-chunks total **353,762,781 bytes**; reconstructed sky/background graphs are
-287,296,604 / 199,681,624 bytes. Chunks are at most 49 MiB, below GitHub's file
-limit. Copy this entire directory, including licenses and NOTICE, when packaging.
-`npm run setup:object-selection` verifies all SAM, sky and background bytes offline;
-`--output <directory>` additionally reconstructs the four graphs.
+Irodori adds a semantic output to the fixed 640 × 640 export. It combines
+200 predictions into 133 COCO class scores on a 160 × 160 grid, preserving
+the original weights. The worker fits each photo inside the input, pads on
+the right or bottom, and runs ImageNet-normalized color and luminance views
+sequentially. It maps the unpadded image back to the 128 × 128 RGB guide.
+Sky (119) and tree (116) predictions help distinguish gaps in foliage from
+other regions, including water. The guide and colors sampled from confident
+sky regions refine the native-size coverage. Inspect fine edges before accepting.
 
-[The research recipe](../../../../scripts/research/sky-selection/README.md) pins
-source/checkpoint hashes, compatibility conversion and reference environments.
-Official unmodified PyTorch references agree with native WebGPU on 7,372,800 sky
-values across three photographs and 1,048,576 background values on the bird input,
-at absolute + relative tolerance `1e-3 + 1e-3 * abs(reference)`, with zero threshold
-or sky-label flips. This establishes sampled numerical agreement, not universal
-segmentation accuracy. The older onnx-community BiRefNet export differed and was
-rejected as an interchangeable reference; retained private diagnostics explain the
-comparison.
+## Select Background
 
-Sampling uses common antialiased bilinear RGB preparation. The same sky graph
-processes color and luminance views sequentially. Their union retains **all**
-class-2 pixels, including disconnected openings, with first-label tie breaking.
-Background is the inverse of salient-foreground probability, not depth or physical
-transparency. Common RGB guided reconstruction evaluates low-resolution local
-linear coefficients against native image RGB (radius 8, epsilon 0.001), then stores
-immutable native-size R8 coverage. Manual Paint/Erase and existing mask edges stay
-separate and editable. See the [feature contract](../../../../docs/features/sky-background-selection.md)
-for quality, device and resource limits.
+The [BiRefNet Lite ONNX export](https://huggingface.co/CoderViking/birefnet-lite-onnx/tree/dc06453148f01ef4131f17e9b791345e32e8ee78)
+remains unchanged under [MIT](LICENSE-BiRefNet.txt). It receives a 1024 × 1024
+ImageNet-normalized input. The worker inverts the predicted foreground
+probability and uses the existing RGB guide to reconstruct native coverage.
+
+## Packaging and verification
+
+Copy this directory including all licenses and [NOTICE](NOTICE).
+[The manifest](manifest.json) pins each chunk, gzip archive, reconstructed graph
+and source revision. Two sky chunks and four background chunks total
+**254,145,741 bytes**. The reconstructed graphs are 96,025,697 and 199,681,624
+bytes respectively. Each chunk is at most 49 MiB.
+
+Run `npm run setup:object-selection` for offline verification of all model
+bytes, including SAM. Append `-- --output <directory>` to reconstruct the
+four ONNX files. See the [reproduction and reference checks](../../../../scripts/research/sky-selection/README.md)
+and [selection contract](../../../../docs/features/sky-background-selection.md)
+for independent numerical tests and photographic limitations.

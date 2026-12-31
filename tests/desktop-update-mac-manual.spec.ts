@@ -26,7 +26,7 @@ import {
 import { desktopUpdateSource } from '../src/main/desktop-updates/discovery/source'
 import { bundledHistory } from '../src/main/desktop-updates/store'
 import { SETTINGS_VERSION } from '../src/shared/edits'
-import { skyModelNotice } from '../src/shared/sky-model-license'
+import { skyModelCredit } from '../src/shared/sky-model-license'
 import { fileHash, migrationEvidence } from './desktop-update-data.helpers'
 import { highlights, links } from './desktop-updates.helpers'
 import { foregroundTest, requiresForeground } from './foreground'
@@ -46,7 +46,7 @@ async function expectHighlights(page: Page, changes: DesktopRelease[]) {
         .filter((c) => c.migrationWarning)
         .map((c) => `${c.version} · ${c.migrationWarning}`),
       ...[...changes].reverse().map((c) => `${c.version} · ${c.title}\n${c.highlight}`),
-      skyModelNotice,
+      skyModelCredit,
     ],
     { useInnerText: true },
   )

@@ -1,4 +1,4 @@
-# Irodori 0.3.15 for Linux x86-64
+# Irodori 0.3.16 for Linux x86-64
 
 This is the unsigned portable photo editor for Bazzite. Extract the whole
 directory, keep it somewhere you own, then run `./irodori` from that directory.
@@ -64,15 +64,12 @@ usual library, but presents the window in SDR/sRGB. It does not change monitor
 settings, edits, or HDR JPEG export. To use HDR preview again, quit and launch
 `./irodori` without the option. A second launch only focuses the running editor.
 
-**Select Sky model: noncommercial use only (CC BY-NC 4.0).** Meta and the
-Mask2Former authors trained the Swin-T ADE20K weights. ShaderError converted
-them to ONNX; Irodori adapted the graph for native WebGPU. The [credits and
-modifications](resources/app/out/main/object-selection-model/automatic/NOTICE)
-and [full license](resources/app/out/main/object-selection-model/automatic/LICENSE-Mask2Former-weights-CC-BY-NC-4.0.txt)
-are included offline. [Meta's model zoo](https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/MODEL_ZOO.md#license)
-lists the weights separately from the MIT project code. Do not use this model
-for commercial work without separate permission. This restriction does not
-relicense Irodori's own code or apply to Select Background or manual masks.
+**Select Sky model: EoMT-S (MIT).** TU/e’s Mobile Perception Systems Lab trained
+the model with Meta’s DINOv2 backbone. Greycard converted it to ONNX and Irodori
+adapted the graph for native WebGPU. The [credits and changes](resources/app/out/main/object-selection-model/automatic/NOTICE),
+[EoMT license](resources/app/out/main/object-selection-model/automatic/LICENSE-EoMT.txt) and
+[DINOv2 license](resources/app/out/main/object-selection-model/automatic/LICENSE-DINOv2.txt)
+are included offline.
 
 Irodori's original code is [Apache-2.0](resources/app/LICENSE).
 See the [project notice](resources/app/NOTICE), [runtime notices](resources/app/licenses/desktop-runtime/README.md)

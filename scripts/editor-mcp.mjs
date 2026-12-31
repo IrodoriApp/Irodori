@@ -1,10 +1,15 @@
 import { agentDepthTools, agentRetouchTools, agentTools } from '../src/main/agent/policy.ts'
+import {
+  HDR_REVIEW_PIXEL_LIMIT,
+  HDR_SPOT_LIMIT,
+  hdrReviewViews,
+  hdrSimulations,
+} from '../src/shared/inspection.ts'
 import { maskBrushIdSchema, maskStrokeSchema } from '../src/shared/mask-brush.ts'
 import { presetGroupKeys } from '../src/shared/preset-controls.ts'
 import { presetIcons, presetColors } from '../src/shared/preset-appearance.ts'
 import { AGENT_PRESET_INSTRUCTIONS_LIMIT } from '../src/shared/agent-preset-limits.ts'
 import { retouchLimits } from '../src/shared/retouch.ts'
-import { skyModelNotice } from '../src/shared/sky-model-license.ts'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -85,7 +90,49 @@ const inspection = schema(
       ],
     },
     comparison: { enum: ['after', 'before', 'pair'] },
-    hdr: { type: 'boolean' },
+    hdr: {
+      type: 'boolean',
+      description: 'Strict HDR image transfer is unavailable. Omit for hdrView.',
+    },
+    hdrView: {
+      type: 'string',
+      enum: hdrReviewViews,
+      description: `SDR diagnostic from rendered HDR plus native brightness counts in hdrReview. Choose overlay (brightness bands, PNG default), highlights (10× white mapped to white) or a darker EV view. Limit ${HDR_REVIEW_PIXEL_LIMIT} delivered pixels. Requires HDR content. Leaves edits unchanged.`,
+    },
+  },
+  [],
+)
+const photoInspection = schema(
+  {
+    ...inspection.properties,
+    clippingTarget: {
+      oneOf: [
+        schema({ targetGeneration: { type: 'integer', minimum: 0 } }),
+        { type: 'string', enum: hdrSimulations },
+      ],
+      description:
+        'With hdrView overlay on the current photo, replace brightness bands with a clipping map. Supply the presented HDR generation or a simulated P3 display. Red exceeds luminance headroom, magenta is outside gamut, yellow exceeds a channel limit. Request hdrSpots separately.',
+    },
+    hdrSpots: {
+      ...schema(
+        {
+          gridIdentity: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+          points: {
+            type: 'array',
+            minItems: 1,
+            maxItems: HDR_SPOT_LIMIT,
+            items: schema({
+              x: { type: 'integer', minimum: 0 },
+              y: { type: 'integer', minimum: 0 },
+            }),
+          },
+          targetGeneration: { type: 'integer', minimum: 0 },
+        },
+        ['gridIdentity', 'points'],
+      ),
+      description:
+        'With hdrView on the current edit only. Use zero-based full photo pixels inside the inspected region and gridIdentity from preview context. Returns hdrReview.spots in order, with native linear Rec.2020 RGB and stops relative to white. Include targetGeneration from a matching presented HDR frame to calculate output RGB, clipping, gamut and headroom. Omit for content only.',
+    },
   },
   [],
 )
@@ -325,7 +372,7 @@ let tools = [
   {
     name: 'irodori_get_photo_presentation_context',
     description:
-      'Read the live workspace display target and the last reported application frame only when it belongs to this photo, revision and display-target generation. A target HDR mode does not establish a presented HDR frame. Other or stale frames return not-current. No source decoding, display preference changes or physical-output certification; image delivery HDR qualification remains separate.',
+      'Read monitor headroom and the active output peak as multiples of reference white. Verify the current photo, revision and display generation have a presented HDR frame before passing workspaceTarget.targetGeneration to hdrSpots. Other or stale frames return not-current. This does not measure physical luminance or change display preferences.',
     inputSchema: schema({ photoId, expectedRevision }),
   },
   {
@@ -352,19 +399,22 @@ let tools = [
   {
     name: 'irodori_get_preview_context',
     description:
-      'Read authoritative oriented, lens-corrected, cropped and upscaled working dimensions and grid identity, inspection formats, payload limits and HDR availability. Coordinates are independent of screen zoom/pan. Read before requesting a region.',
+      'Read authoritative oriented, lens-corrected, cropped and upscaled working dimensions and grid identity, inspection formats and payload limits. Check sourceDynamicRange and hdrReview for HDR diagnostic views independently of strict HDR transfer availability. Coordinates are independent of screen zoom/pan. Read before requesting a region.',
     inputSchema: schema({ photoId, expectedRevision }),
   },
   {
     name: 'irodori_get_photo_preview',
     description:
-      'Inspect the complete photograph or a grid-bound pixel/normalized region. Optional inspection controls resolutionPercent independently from JPEG quality or lossless SDR PNG, comparison after/before/pair, and strict HDR. 100 percent is photo-native; omitted resolution fits the selected extent within 1024 pixels without enlargement. Before is a neutral rendition of the confirmed revision with current crop, lens and working size, not a historical revision. Extended payload limits are 8 MiB per image and 16 MiB per pair; oversized requests fail without reducing quality/resolution. HDR delivery requires a qualified client; SDR images cannot establish physical HDR luminance. Omit inspection for legacy whole-image SDR JPEG 1024/q80/1 MiB.',
-    inputSchema: schema({ photoId, expectedRevision, inspection }, ['photoId', 'expectedRevision']),
+      'Inspect the complete photograph or a grid-bound pixel/normalized region. Optional inspection controls resolutionPercent independently from JPEG quality or lossless SDR PNG and comparison after/before/pair. For HDR edits use inspection.hdrView "overlay" and "highlights" separately to inspect the rendered result including masks, Texture and curves. Each HDR view reports regional luminance percentiles, local contrast and P3 clipping at 2×, 4× and 8× white. Above white alone does not mean clipping. 100 percent is photo-native. Omitted resolution fits the selected extent within 1024 pixels without enlargement. Before neutralizes the confirmed revision with current crop, lens and working size. Extended payload limits are 8 MiB per image and 16 MiB per pair. Oversized requests fail without reducing quality/resolution. Omit inspection for legacy whole-image SDR JPEG 1024/q80/1 MiB.',
+    inputSchema: schema({ photoId, expectedRevision, inspection: photoInspection }, [
+      'photoId',
+      'expectedRevision',
+    ]),
   },
   {
     name: 'irodori_get_output_proof',
     description:
-      'Encode/decode a frozen JPEG or HEIC export using shared Output preview including output sharpening. Prepare export first; use a unique UUID proofToken. Optional inspection shares photo region/grid, resolution, JPEG/PNG, matched neutral Before/After and HDR contracts. Regions map into the decoded export grid; 100 percent is export-native and may differ from photo-native. Both complete pair members are separately encoded/decoded with identical export settings before region extraction. Export quality in options and transfer JPEG quality in inspection are independent. No destination/history/preference writes. Omit inspection for legacy compact SDR overview. HDR vision remains capability gated.',
+      'Encode/decode a frozen JPEG or HEIC export using shared Output preview including output sharpening. Prepare export first and use a unique UUID proofToken. Optional inspection shares photo region/grid, resolution, JPEG/PNG and matched neutral Before/After. Before HDR export use inspection.hdrView="highlights" without comparison to inspect both the reconstructed HDR highlights and embedded SDR primary from one encode. Without hdrView the image shows the decoded SDR primary. Regions map into the decoded export grid. 100 percent is export-native and may differ from photo-native. For comparison:"pair" the before and after edits are separately encoded/decoded with identical export settings before region extraction. Export quality in options and transfer JPEG quality in inspection are independent. No destination/history/preference writes. Omit inspection for legacy compact SDR overview.',
     inputSchema: schema(
       {
         preparationId: { type: 'string' },
@@ -737,7 +787,7 @@ let tools = [
   {
     name: 'irodori_get_photo_statistics',
     description:
-      'Exact committed statistics. Omit domain for compatible SDR sRGB bins. working-hdr is scene-linear; content-hdr is fixed Rec.2020 HDR content; output is the presented rendition. Current display diagnostics require targetGeneration from display state.',
+      'Exact committed statistics. Omit domain for compatible SDR sRGB bins. working-hdr is scene-linear. content-hdr measures Rec.2020 HDR content with SDR target limits by default. output follows the selected target. For current display limits use target:"current" with targetGeneration from matching presentation context. If exact statistics are unavailable, inspect rendered HDR via irodori_get_photo_preview with inspection.hdrView.',
     inputSchema: schema(
       {
         photoId,
@@ -982,7 +1032,7 @@ let tools = [
         gridIdentity: { type: 'string', pattern: '^[a-f0-9]{64}$' },
         maskId: { type: 'string', format: 'uuid' },
         selectionTarget,
-        selection: { type: 'string', enum: ['sky', 'background'], description: skyModelNotice },
+        selection: { type: 'string', enum: ['sky', 'background'] },
         prompts: schema(
           {
             box: {
@@ -1711,7 +1761,7 @@ tools.push(
   {
     name: 'irodori_get_edit_comparison_preview',
     description:
-      'Inspect the two frozen versions as labelled A/B images using one shared native region, resolution, encoding and rendition. Use the prepared comparison grid, resolutionPercent:100 and a bounded region for exact detail inspection. JPEG remains lossy; PNG is lossless SDR. Limits are 8 MiB/image and 16 MiB/pair without silent reduction. HDR client delivery remains unavailable; SDR results are labelled explicitly.',
+      'Inspect the two frozen versions as labelled A/B images using one shared native region, resolution, encoding and rendition. Use the prepared comparison grid, resolutionPercent:100 and a bounded region for exact detail inspection. For HDR versions use inspection.hdrView to compare both edits under the same diagnostic mapping. JPEG remains lossy and PNG is lossless SDR. Limits are 8 MiB/image and 16 MiB/pair without silent reduction. Strict HDR image transfer remains unavailable.',
     inputSchema: schema({ photoId, comparisonId, inspection: comparisonInspection }, [
       'photoId',
       'comparisonId',

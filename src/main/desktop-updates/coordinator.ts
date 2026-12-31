@@ -12,7 +12,7 @@ import {
   type UpdateInstaller,
   type VerifiedInstall,
 } from './install'
-import { skyModelNotice } from '../../shared/sky-model-license'
+import { skyModelCredit } from '../../shared/sky-model-license'
 import {
   compareStableVersions,
   desktopChanges,
@@ -20,7 +20,7 @@ import {
   type DesktopBuild,
   type DesktopRelease,
 } from './discovery/releases'
-import { desktopRuntime, selectDesktopUpdate } from './discovery/runtime'
+import { desktopRuntime, discoverDesktopUpdate } from './discovery/runtime'
 import type { verifySetupDownload } from './setup/verify'
 import { desktopUpdateSource, fetchDesktopFeed, type DesktopUpdateConfig } from './discovery/source'
 import { bundledHistory, DesktopUpdateStore } from './store'
@@ -30,6 +30,12 @@ const downloadIntentLifetime = 10 * 60_000
 const unavailable = 'Update checks are not configured for this build.'
 const storageFailure = 'Update settings could not be read or saved. Checks are disabled.'
 const invalidFeed = 'Could not verify the release list. Check the date and time or try again later.'
+const noUpdateMessages = {
+  current: 'Irodori is up to date.',
+  unknown: 'Could not confirm the latest version of Irodori for this system.',
+  incompatible: 'The latest version of Irodori isn’t compatible with this system.',
+  'upgrade-path': 'You can’t update directly to the latest release from this version of Irodori.',
+}
 
 export interface DesktopUpdateOptions {
   version: string
@@ -83,7 +89,7 @@ export class DesktopUpdates {
     skipped: null,
     offer: null,
     notes: [],
-    notice: skyModelNotice,
+    notice: skyModelCredit,
   }
 
   constructor(options: DesktopUpdateOptions) {
@@ -281,7 +287,7 @@ export class DesktopUpdates {
       await this.store.save({ checkedAt: this.now() })
       await this.retiring
       signal.throwIfAborted()
-      failure = 'Could not confirm compatibility with this system.'
+      failure = 'Could not read the system information needed to check for updates.'
       const runtime = await (this.options.runtime ?? desktopRuntime)(signal)
       if (!runtime) throw new Error(failure)
       signal.throwIfAborted()
@@ -308,7 +314,8 @@ export class DesktopUpdates {
           record.settingsVersion !== local.settingsVersion)
       )
         throw new Error('Inconsistent release history.')
-      const build = selectDesktopUpdate(feed, installed, runtime, this.source.installation)
+      const result = discoverDesktopUpdate(feed, installed, runtime, this.source.installation)
+      const { build } = result
       const restore = check.manual && build?.version === this.store.current.skipped
       failure = storageFailure
       await this.store.save({
@@ -317,8 +324,15 @@ export class DesktopUpdates {
       })
       signal.throwIfAborted()
       failure = invalidFeed
-      if (!build || build.version === this.store.current.skipped) {
-        this.update('current', 'No other compatible update is available.')
+      if (!build) {
+        this.update(
+          result.reason === 'current' ? 'current' : 'no-offer',
+          noUpdateMessages[result.reason],
+        )
+        return
+      }
+      if (build.version === this.store.current.skipped) {
+        this.update('idle')
         return
       }
       let install: VerifiedInstall | undefined

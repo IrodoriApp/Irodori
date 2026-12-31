@@ -265,8 +265,17 @@ unchanged.
 
 These images support composition and broad tone/color assessment. They do not
 establish native-detail sharpness/noise quality or physical HDR luminance.
-Use the extended inspection API for native SDR detail. Strict HDR visual requests
-remain unavailable until client qualification.
+Use extended inspection for native SDR detail. On HDR photos the assistant can
+also request [HDR review](detail-inspection.md#hdr-review). The overlay locates
+bright areas and the fixed highlight view reveals their texture. Both are SDR
+images derived from the HDR rendition. Strict HDR image transfer remains gated.
+The assistant can [sample up to eight points](detail-inspection.md#checking-points-against-the-current-display)
+on the same photo before and after editing. When the current revision is
+presented in HDR, it can compare those readings with the active display's
+reported headroom and check for channel clipping. Without a matching frame
+it can still inspect the HDR content.
+For a sky, face or foreground, inspect a region and compare its luminance
+percentiles, local contrast and [clipping on different screens](detail-inspection.md#regional-measurements-and-clipping-maps).
 
 ## Verification and limitations
 
@@ -362,20 +371,24 @@ Final RAW cases pass in 8–12 seconds, without a new performance qualification.
 `irodori_get_output_proof` shares Custom export's [Output preview](output-proof.md)
 service. Use an owned export preparation, an authorized frozen photo ID, full
 validated export options and a distinct UUID `proofToken`, in addition to the
-current managed `requestId`. The proof uses the actual encoded/decoded JPEG,
-including output sizing and compression, without a destination or preference and
-history writes.
+current managed `requestId`. The proof decodes the actual JPEG or HEIC,
+including output sizing and compression. It requires no destination and
+leaves preferences and edit history unchanged.
 
-The image response is a clearly labelled SDR overview of the decoded JPEG primary,
+The default image response is a labelled SDR overview of the decoded primary,
 with its own dimensions (longest edge at most 1024) and payload at most 1 MiB.
 Noisy overviews can use a smaller edge to meet that limit; the full output's size
-and quality remain unchanged. Full-resolution/HDR inspection belongs to the
-dialog. Full proof assets are released before returning the response. Existing
-`irodori_get_photo_preview` behavior remains unchanged.
+and quality remain unchanged. Extended inspection can review the decoded HDR
+rendition with the same diagnostic views as photo inspection. For an authorized
+HDR export the assistant is instructed to [review both renditions](detail-inspection.md#reviewing-an-hdr-export)
+before starting. The current highlight proof includes the embedded SDR image
+from the same encoded file. Manual export is unchanged. Full proof assets
+are released before returning the response. Ordinary photo previews remain unchanged.
 
 Focused protocol tests cover both editing MCP and the managed Console request
-gate, including foreign preparations, outside targets and ended requests. A live
-signed-in Console client was not exercised. Restart Irodori and Resume/New Console
+gate, including foreign preparations, outside targets and ended requests. See
+the [signed-in HDR checks](detail-inspection.md#signed-in-controls-on-december-31-2026)
+for separate model evidence and limitations. Restart Irodori and Resume/New Console
 to load the updated tool registration in an existing session.
 
 ## Export-only output sharpening
@@ -401,7 +414,7 @@ report per-file success or failure. Frozen request IDs, target revisions,
 preparation ownership and task ownership retain their existing checks; this adds
 no tools, filesystem access or permissions.
 
-The assistant still receives only a bounded SDR overview. It can apply a
+The default request returns a bounded SDR overview. The assistant can apply a
 supported strength and report tool evidence, but that overview does not establish
 native sharpness, halos, noise or HDR appearance. Those judgments belong to
 Custom export's Output preview at 100%. The `export-proof-mcp` target exercises

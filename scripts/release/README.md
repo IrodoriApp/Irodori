@@ -9,8 +9,9 @@
   needs separate approval.
 - **Prepare signed discovery:** [qualify the inventory](#prepare-and-qualify),
   [provision a manual build](#provision-a-release-build), then
-  [sign and verify](#sign-verify-then-publish). For attended signing or a
-  replacement signing Mac, use the [key runbook](MACOS-RELEASE-KEYS.md).
+  [sign and verify](#sign-verify-then-publish). For owner approval in Finder
+  or renewal without a new build, use the [Mac feed signer](MACOS-FEED-SIGNER.md).
+  For a replacement signing Mac, use the [key runbook](MACOS-RELEASE-KEYS.md).
 - **Work on private Mac installation:** use the [Setup and shared candidate
   runbook](MACOS-BREW-DISTRIBUTION.md), not the normal download commands.
   The [isolated rehearsal](rehearsal/README.md) is a separate build with
@@ -239,8 +240,8 @@ Normal local packaging still uses `npm run package:desktop`.
 4. On a private display or an explicitly approved foreground session, set
    `IRODORI_PACKAGED_EXECUTABLE` to that candidate's `irodori` and run
    `npm run verify -- --target desktop-package --foreground`. Test the target artifact, not a dev window.
-5. On the re-extracted app, run `python3 scripts/release/check-linux-download.py /path/to/Irodori-linux-x64 --edition noncommercial-sky`.
-   It checks workstation paths, link destinations, file modes, helper hashes, model parts, exact attribution/license and the recipient-facing notice. Without that edition flag the **general-use** check must reject the same app.
+5. On the re-extracted app, run `python3 scripts/release/check-linux-download.py /path/to/Irodori-linux-x64`.
+   It checks workstation paths, link destinations, file modes, helper hashes, the exact model files and license texts, and the recipient-facing notice.
 6. Stage the source companion with `python3 scripts/release/stage-linux-sources.py artifacts/linux-distribution-inputs /path/to/new-companion-directory`.
    Publish the tested app archive, companion, byte-identical locked `ffmpeg-2b68d2ba.tar.gz` and checksums together.
    Use the [recipient's instructions](LINUX-SOURCES.md) on newly downloaded files. Keep verified upstream inputs available for the lifetime of the download. Never upload the entire private build tree or cache.
@@ -265,12 +266,17 @@ clearance or authorization to mirror upstream test photographs.
 
 ## Publication boundary
 
-The currently qualified **Select Sky** graph contains pretrained weights listed as **CC BY-NC 4.0**
-by [Meta](https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/MODEL_ZOO.md#license).
-The approved personal-project distribution keeps Select Sky with an explicit
-**noncommercial use only** notice in the app, README, archive and release notes.
-This is not commercial clearance. Another model or edition needs its own review;
-do not remove model chunks, bypass a failing hash, or move an existing tag.
+**Select Sky** uses [TU/e’s EoMT-S](https://huggingface.co/tue-mps/coco_panoptic_eomt_small_640_2x)
+under MIT with [Meta’s DINOv2](https://github.com/facebookresearch/dinov2#license)
+under Apache-2.0. Ship the [credits, changes and license texts](../../assets/app/object-selection/automatic/NOTICE).
+Both download audits verify the pinned manifest, parts and notices and reject
+extra files, including obsolete sky chunks. Review any new model before changing
+these pins.
+
+Published downloads through 0.3.15 retain [Meta’s noncommercial terms](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE).
+Use each release’s tagged tools and notices for historical package audits. Leave existing
+downloads and tags unchanged. In the first EoMT release, mention the model change in
+the first changelog bullet so users checking from an older app see it before upgrading.
 
 ## Signed desktop metadata (v1)
 
@@ -282,9 +288,10 @@ synthetic archive checks, **not** release qualification.
 
 The examples use offline signing by default. For owner-approved signing on
 an online Mac, see [1Password setup, backup and recovery](MACOS-RELEASE-KEYS.md).
-Only signing commands accept the opt-in flag; builds and verifiers never
-need vault access. Both signing methods, verification and Pages staging
-reject history containing the reserved trial versions `0.251.1`–`0.251.3`.
+Only signing commands accept the opt-in flag; builds, request preparation
+and verifiers never need vault access. Signing, verification and Pages staging
+reject the private trial versions `0.251.1`–`0.251.3`, the `0.265.1` rehearsal
+and the `0.270.1` signer practice.
 
 ### Prepare and qualify
 
@@ -376,7 +383,7 @@ discovery feed can authorize a Homebrew installation.
 
 **Local preparation only.** [Enrollment](../../docs/desktop-update-research.md#homebrew-enrollment)
 is separate from v1 discovery and never authorizes an upgrade. For a future
-Apple Silicon release newer than 0.3.15, verify a second, independent Ed25519
+Apple Silicon release newer than 0.3.16, verify a second, independent Ed25519
 SPKI DER public key out of band. Use it only with the [complete shared
 candidate inputs](MACOS-BREW-DISTRIBUTION.md#prepare-one-shared-candidate).
 An enrollment-only build or reuse of a discovery pin is refused.
@@ -469,6 +476,13 @@ synthetic versions with this procedure or the release inventory below.
 
 ### Sign, verify, then publish
 
+For an [owner-configured Mac signer](MACOS-FEED-SIGNER.md), use
+`node scripts/release/desktop-feed.ts request /private/inventory.json`
+and [open the checked request directly](MACOS-FEED-SIGNER.md#new-downloads).
+The owner reviews the native dialog and approves locally. After approval use the
+resulting `desktop-rN.signed` as the input to verification and staging.
+The public name is still `updates/desktop-v1.signed`.
+
 On a trusted offline host, from a reviewed checkout with the complete changelog, use Node 24+:
 
 ```sh
@@ -510,8 +524,16 @@ with the compromised pin removed out of band; never accept feed-directed key rep
   `desktopChanges(history, installed, target)` returns all highlights in `(installed, target]`.
   Surface every non-null `migrationWarning` before consent: 0.3.8 → 0.3.10 crosses 0.3.9
   (catalog 33 → 34, edit settings 21 → 22), 0.3.9 → 0.3.10 does not. Older apps including
-  Mac 0.3.6 cannot read upgraded edits. Preserve `notice` and `releaseUrl` for model terms
-  and matching sources. Treat highlights as text, not markup or commands.
+  Mac 0.3.6 cannot read upgraded edits. Preserve `releaseUrl` for matching sources.
+  Treat highlights as plain text.
+- The v1 feed’s exact `notice` is a compatibility constant. The 0.3.15 validator
+  rejects any other value and that app displays its own legacy warning until upgraded.
+  Current builds use a separate EoMT credit for the offline highlights, About,
+  update offers, Setup and release notes. Do not copy the feed notice into those surfaces.
+  The Mac signer verifies each new archive's offline highlights against its own
+  version. Published downloads through 0.3.15 require the original notice.
+  Later downloads require the EoMT credit, including in a mixed inventory.
+  Upgrade the signer kit before adding the first EoMT download.
 - Bind package verification to the exact `url`. Call `verifyDesktopArchive(localPath, verifiedBuild)`
   against the signed size and SHA-256. A metadata signature is neither
   Developer ID signing nor notarization. Never use a renderer-supplied path, URL or key.
@@ -557,7 +579,16 @@ node scripts/release/desktop-feed.ts stage-pages /private/desktop-v1.signed /tru
      node scripts/release/desktop-feed.ts verify /staging/served.signed /trusted/desktop.json /private
    ```
 
-4. Re-sign and refresh before the 30-day expiry, even without a new build. If a
+4. On the maintainer's Mac, finish every deployment with
+   [`verify-published`](MACOS-FEED-SIGNER.md#seven-day-reminder) to check the
+   exact public bytes and schedule the seven-day renewal alert in Reminders.
+   An unpublished signature never moves the alert.
+5. Re-sign **and deploy** the list before the 30-day expiry, even without a new
+   build. This limits how long an old signed list can hide a newer release.
+   The installed app, keys, downloads and offline notes do not expire. If a
+   refresh is missed, checks have no trusted offer until a fresh list arrives.
+   Use the [same-download refresh](MACOS-FEED-SIGNER.md#refresh-without-a-release)
+   or increment the inventory revision and sign again. If a
    published revision needs correction, sign a **higher** revision with the last
    qualified inventory. Do not roll back the revision or replace an existing release tag.
 

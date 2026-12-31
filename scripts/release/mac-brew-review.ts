@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash, verify } from 'node:crypto'
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { skyModelCredit } from '../../src/shared/sky-model-license.ts'
 import { brewFeed } from '../../src/main/desktop-updates/homebrew/feed.ts'
 import {
   compareStableVersions,
@@ -233,7 +234,7 @@ export async function review(trust: string, input: string, version: string, stag
     assert.deepEqual(history, highlights(changelog, history.at(-1)!.version))
     assert.deepEqual(await json(join(module, highlightsFile), maxDesktopFeedBytes), {
       schema: 1,
-      notice: feed.notice,
+      notice: skyModelCredit,
       history: highlights(changelog, version),
     })
     for (const other of builds)

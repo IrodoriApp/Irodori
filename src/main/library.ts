@@ -879,6 +879,8 @@ export class PhotoLibrary {
       },
       this.scheduler,
       this.exportRenderer,
+      (id, revision) =>
+        this.getPhotoPresentationContext({ photoId: id, expectedRevision: revision }),
     )
     const depthRoot = join(this.root, 'cache', 'depth-drafts')
     await rm(depthRoot, { recursive: true, force: true })

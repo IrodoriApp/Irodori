@@ -162,22 +162,29 @@ in the existing libvips companion are separate from this integration.
 Using system components avoids redistributing this codec implementation;
 it does not establish patent clearance. [HEVC licensing FAQ](https://accessadvance.com/faq/).
 
-**Select Sky is not MIT-only.** Meta explicitly lists **CC BY-NC 4.0** for its
-[pretrained models](https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/MODEL_ZOO.md#license).
-The downstream ONNX export calls itself MIT, but does not confer broader
-rights to the underlying Mask2Former weights. See the [actual attribution
-and changes](../assets/app/object-selection/automatic/NOTICE) and [full
-license](../assets/app/object-selection/automatic/LICENSE-Mask2Former-weights-CC-BY-NC-4.0.txt).
-The Linux and Apple Silicon downloads include this model for **noncommercial use only**.
-The app discloses this before invoking Select Sky, and the download and
-release notes carry the same restriction. It applies to the weights, not to
-Irodori's original code, Select Background or manual editing. The same
-package must not be advertised as cleared for unrestricted commercial use.
-
 The [Mac distribution guide](../scripts/release/MACOS-README.md) identifies
 the corresponding library sources, Mac build recipe and how to replace and
 locally re-sign a modified library. The installed app carries Electron’s
 Chromium notices and the licenses for its Mac frameworks inside the bundle.
+
+### Select Sky
+
+This source tree uses [TU/e’s EoMT-S model](https://huggingface.co/tue-mps/coco_panoptic_eomt_small_640_2x/tree/10f5326794a8ce7e0e975791033ae1c13aec3767)
+and [Greycard’s ONNX conversion](https://huggingface.co/jessolmstead/greycard-sky/tree/c30732066a8e738b971a458906af01ca02174728)
+under MIT, with Meta’s [DINOv2 backbone](https://github.com/facebookresearch/dinov2#license)
+under Apache-2.0. Both licenses permit commercial use. Irodori adds a step
+to the graph that combines mask predictions into scores for each class.
+The trained weights are unchanged. Keep the [model notice](../assets/app/object-selection/automatic/NOTICE),
+[MIT license](../assets/app/object-selection/automatic/LICENSE-EoMT.txt) and
+[Apache-2.0 license](../assets/app/object-selection/automatic/LICENSE-DINOv2.txt)
+with the model.
+
+**Irodori 0.3.0 through 0.3.15** bundled [Meta’s Mask2Former weights](https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/MODEL_ZOO.md#license)
+for **noncommercial use only**. See the [0.3.15 notice](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE)
+and [CC BY-NC 4.0 license](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/LICENSE-Mask2Former-weights-CC-BY-NC-4.0.txt).
+Older apps require the original warning in signed update metadata and may
+show it while offering an upgrade. Check the notice packaged with each
+download for the model it contains.
 
 ## Requirements before distributing an application binary
 

@@ -180,6 +180,24 @@ requires a separate terminal exercise. The vault is simulated. No live CLI authe
 1Password account, Touch ID or real signing directory is used. Only the
 owner should run the [separate disposable vault rehearsal](../scripts/release/MACOS-RELEASE-KEYS.md#rehearse-first).
 
+### Desktop feed signer
+
+Run `npm run verify -- --target desktop-feed-signer --target desktop-feed-upgrade --target desktop-release-keys --target desktop-releases --target desktop-updates --target desktop-release-manager --target verification`.
+The [owner signer](../scripts/release/MACOS-FEED-SIGNER.md) tests use
+disposable roles, simulated approvals and a fake vault. On Apple Silicon
+with the macOS 26+ SDK they also compile the native reviewer, check the
+launcher refuses piped input, read synthetic ZIP and Zstandard packages,
+and verify signed additions, expiry and refresh. The direct handoff tests
+check one-use selection, mismatched and stale inputs, display confirmation
+and cancellation without even the local key file. The upgrade tests use
+temporary kits and simulated signing records. `desktop-releases` checks
+the post-deployment deadline against simulated HTTPS and Reminders, including
+duplicate, conflicting and stale revisions. No real vault, Reminders data,
+foreground prompt, deployment or installation. Separately, the owner runs the
+[offline Finder practice](../scripts/release/MACOS-FEED-SIGNER.md#practice-before-setup)
+in an isolated Standard account and the disposable vault rehearsal above in
+a trusted signing session. Do not automate OS or credential approvals.
+
 ### Homebrew download only
 
 This explicit **network** check needs the active non-root desktop user on

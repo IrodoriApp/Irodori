@@ -42,6 +42,7 @@ import {
   setupArchiveName,
   setupPayload,
 } from '../src/main/desktop-updates/setup/proof'
+import { skyModelCredit } from '../src/shared/sky-model-license'
 import { DesktopUpdateStore } from '../src/main/desktop-updates/store'
 import { DesktopUpdates } from '../src/main/desktop-updates/coordinator'
 import { der, dir, key, privateKey, seal, signedBundle } from './desktop-update-brew.helpers'
@@ -60,7 +61,7 @@ test.beforeEach(() => {
 test.afterEach(() => rmSync(root, { force: true, recursive: true }))
 
 test('real enrollment excludes the manual releases and the offline trial channel', () => {
-  for (const v of ['0.3.11', '0.3.13', '0.3.14', '0.3.15', ...trialVersions])
+  for (const v of ['0.3.11', '0.3.13', '0.3.14', '0.3.15', '0.3.16', ...trialVersions])
     expect(eligibleBrewVersion(v)).toBe(false)
   expect(eligibleBrewVersion(version)).toBe(true)
 })
@@ -90,7 +91,7 @@ test('setup requires a complete response for the current review, with every warn
       current: '0.3.8',
       cask: plan.cask,
       destination: plan.destination,
-      notice: listing.notice,
+      notice: skyModelCredit,
       warnings: plan.changes.flatMap((note) =>
         note.migrationWarning ? [note.migrationWarning] : [],
       ),
@@ -354,7 +355,7 @@ test.describe('offline Apple Silicon distribution', () => {
     const listing = { ...feed(), history, builds: [{ ...target }] }
     writeFileSync(
       join(module, 'release-highlights.json'),
-      JSON.stringify({ schema: 1, notice: listing.notice, history }),
+      JSON.stringify({ schema: 1, notice: skyModelCredit, history }),
     )
     const cdhash = signedBundle(bundle, version)
     const archive = join(input, basename(target.url))
@@ -592,7 +593,7 @@ test.describe('offline Apple Silicon distribution', () => {
     dir(profile)
     writeFileSync(
       join(appPath, 'release-highlights.json'),
-      JSON.stringify({ schema: 1, history: history.slice(0, -1), notice: f.listing.notice }),
+      JSON.stringify({ schema: 1, history: history.slice(0, -1), notice: skyModelCredit }),
     )
     const stored = new DesktopUpdateStore(profile)
     await stored.save({ automatic: false, lastLaunch: prior })

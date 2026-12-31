@@ -1,95 +1,133 @@
-"""Convert only the pinned FP32 sky export for native WebGPU; never overwrite inputs."""
+"""Reproduce the bundled EoMT-S graph from its pinned ONNX export and official weights."""
+
 import argparse
 import hashlib
-import pathlib
+import importlib.metadata
+from pathlib import Path
+import platform
+import urllib.request
 
 import numpy as np
 import onnx
-import onnxslim
 from onnx import TensorProto, helper, numpy_helper
+from safetensors.numpy import load
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('source', type=pathlib.Path)
-parser.add_argument('output', type=pathlib.Path)
-args = parser.parse_args()
-source, output = args.source.resolve(), args.output.resolve()
-if source == output or output.exists():
-    parser.error('Use distinct source and a new output path; existing evidence is immutable.')
-payload = source.read_bytes()
-if hashlib.sha256(payload).hexdigest() != 'eb59758c041fcba3a34097845e259eb7cd584f9b56fdc94df15f8c1c6066f682':
-    parser.error('Source is not the qualified pinned Mask2Former export.')
-model = onnx.shape_inference.infer_shapes(onnxslim.slim(onnx.load_model_from_string(payload)))
-names = {value.name: value for value in model.graph.value_info}
-changed = 0
-for node in model.graph.node:
-    if node.op_type == 'Cast':
-        attribute = next(a for a in node.attribute if a.name == 'to')
-        if attribute.i == TensorProto.DOUBLE:
-            attribute.i = TensorProto.FLOAT
-            changed += 1
-for index, tensor in enumerate(model.graph.initializer):
-    if tensor.data_type == TensorProto.DOUBLE:
-        model.graph.initializer[index].CopyFrom(numpy_helper.from_array(
-            numpy_helper.to_array(tensor).astype(np.float32), tensor.name))
-for value in model.graph.value_info:
-    if value.type.tensor_type.elem_type == TensorProto.DOUBLE:
-        value.type.tensor_type.elem_type = TensorProto.FLOAT
+CHECKPOINT = "tue-mps/coco_panoptic_eomt_small_640_2x/resolve/10f5326794a8ce7e0e975791033ae1c13aec3767"
+EXPORT = "jessolmstead/greycard-sky/resolve/c30732066a8e738b971a458906af01ca02174728"
+# Each local name maps to the original path, byte count and SHA-256.
+SOURCES = {
+    "model.safetensors": (f"{CHECKPOINT}/model.safetensors", 95927796, "516b0b23acace639cc27739593881dda1c0010b3bec06aae138b615717fb8855"),
+    "eomt.onnx": (f"{EXPORT}/eomt-s-coco-640.onnx", 96025182, "805ed0fb363784811a7f3979335c2c64a7d40f91ae943326f79a56ff477f372d"),
+}
+OUTPUT = (1, 133, 160, 160)
+GRAPH = (96025697, "dd16a542f7693a595c276eb0acf390582a3a01d1e9819aeb46aec257da9bba83")
 
-# Counts contain at most 16384 booleans, exactly representable in FP32.
-# Keep independent shape and index int64 constants unchanged.
-for node in model.graph.node:
-    if node.op_type != 'Cast' or '/transformer_module/decoder/Cast' not in node.name:
-        continue
-    attribute = next(a for a in node.attribute if a.name == 'to')
-    if attribute.i != TensorProto.INT64:
-        continue
-    attribute.i = TensorProto.FLOAT
-    changed += 1
-    names[node.output[0]].type.tensor_type.elem_type = TensorProto.FLOAT
-    reduction = next(n for n in model.graph.node if n.op_type == 'ReduceSum' and node.output[0] in n.input)
-    names[reduction.output[0]].type.tensor_type.elem_type = TensorProto.FLOAT
-    equal = next(n for n in model.graph.node if n.op_type == 'Equal' and reduction.output[0] in n.input)
-    for index, name in enumerate(equal.input):
-        tensor = next((t for t in model.graph.initializer if t.name == name), None)
-        if tensor is not None and tensor.data_type == TensorProto.INT64:
-            replacement = name + '__count_f32'
-            if not any(t.name == replacement for t in model.graph.initializer):
-                model.graph.initializer.append(numpy_helper.from_array(
-                    numpy_helper.to_array(tensor).astype(np.float32), replacement))
-            equal.input[index] = replacement
-assert changed == 15
-for name, value in [('gelu_sqrt2', 2 ** .5), ('gelu_one', 1.), ('gelu_half', .5)]:
-    model.graph.initializer.append(numpy_helper.from_array(np.array(value, dtype=np.float32), name))
-nodes, expanded = [], 0
-for node in model.graph.node:
-    if node.op_type == 'GridSample':
-        attributes = {a.name: helper.get_attribute_value(a) for a in node.attribute}
-        assert attributes == {'align_corners': 0, 'mode': b'linear', 'padding_mode': b'zeros'}
-        next(a for a in node.attribute if a.name == 'mode').s = b'bilinear'
-    if node.op_type != 'Gelu':
-        nodes.append(node)
-        continue
-    assert not node.attribute or helper.get_attribute_value(node.attribute[0]) == b'none'
-    prefix = node.name + '__exact_'
-    x = node.input[0]
-    div, erf, add, half = [prefix + name for name in ['div', 'erf', 'add', 'half']]
-    nodes.extend([
-        helper.make_node('Div', [x, 'gelu_sqrt2'], [div]),
-        helper.make_node('Erf', [div], [erf]),
-        helper.make_node('Add', [erf, 'gelu_one'], [add]),
-        helper.make_node('Mul', [x, 'gelu_half'], [half]),
-        helper.make_node('Mul', [add, half], list(node.output)),
-    ])
-    expanded += 1
-assert expanded == 12
-del model.graph.node[:]
-model.graph.node.extend(nodes)
-model.opset_import[0].version = 18
-onnx.checker.check_model(model)
-result = model.SerializeToString()
-digest = hashlib.sha256(result).hexdigest()
-if digest != '2035d1c38fff88ee792d32002b269fe29f5c561009e9256200bdd9e3fbfb515f':
-    raise RuntimeError(f'Candidate differs from the qualified graph ({digest}); preserve evidence and requalify.')
-with output.open('xb') as destination:
-    destination.write(result)
-print(f'{len(result)} bytes, SHA-256 {digest}')
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def checked(path, size, digest):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+        raise ValueError(f"Expected a regular {size}-byte file at {path}.")
+    data = path.read_bytes()
+    if sha256(data) != digest:
+        raise ValueError(f"Unexpected SHA-256 for {path}.")
+    return data
+
+
+def download_missing(root):
+    root.mkdir(parents=True, exist_ok=True)
+    for name, (source, size, digest) in SOURCES.items():
+        path = root / name
+        if path.exists():
+            continue
+        with urllib.request.urlopen(f"https://huggingface.co/{source}", timeout=180) as response:
+            data = response.read(size + 1)
+        if len(data) != size or sha256(data) != digest:
+            raise ValueError(f"Unexpected download for {name}.")
+        with path.open("xb") as output:
+            output.write(data)
+
+
+def verify_weights(graph, checkpoint):
+    # The loss buffer and disabled attention masks have no inference counterpart.
+    weights = load(checkpoint)
+    if np.any(weights.pop("attn_mask_probs")):
+        raise ValueError("Unexpected masked attention in the official model.")
+    del weights["criterion.empty_weight"]
+
+    def key(array):
+        if array.dtype != np.float32:
+            raise ValueError("Expected FP32 weights.")
+        return array.shape, sha256(array.tobytes())
+
+    remaining = {key(v): name for name, v in weights.items()}
+    # The exporter adds a batch dimension to queries and transposes projections.
+    for value in graph.initializer:
+        tensor = numpy_helper.to_array(value)
+        if value.name == "onnx::Expand_1702":
+            tensor = tensor.squeeze(axis=0)
+        if key(tensor) not in remaining and tensor.ndim == 2:
+            tensor = tensor.T
+        if remaining.pop(key(tensor), None) is None:
+            raise ValueError(f"No matching checkpoint tensor for {value.name}.")
+    if remaining or len(graph.initializer) != len(weights):
+        raise ValueError("Checkpoint coverage is incomplete.")
+    return len(weights)
+
+
+def prepare(root):
+    graph_file = checked(root / "eomt.onnx", *SOURCES["eomt.onnx"][1:])
+    checkpoint = checked(root / "model.safetensors", *SOURCES["model.safetensors"][1:])
+    model = onnx.load_model_from_string(graph_file)
+    graph = model.graph
+    matched = verify_weights(graph, checkpoint)
+    for name, values in {
+        "start": [0], "stop": [133], "axis": [2],
+        "flat_shape": [1, 200, 160 * 160], "semantic_shape": OUTPUT,
+    }.items():
+        graph.initializer.append(numpy_helper.from_array(np.array(values, dtype=np.int64), name))
+
+    def append(op, inputs, output, **attrs):
+        graph.node.append(helper.make_node(op, inputs, [output], name=output, **attrs))
+
+    # Normalize with the no-object logit present, then drop that class.
+    append("Softmax", ["class_queries_logits"], "classes", axis=-1)
+    append("Slice", ["classes", "start", "stop", "axis"], "objects")
+    append("Transpose", ["objects"], "scores", perm=[0, 2, 1])
+    append("Sigmoid", ["masks_queries_logits"], "masks")
+    append("Reshape", ["masks", "flat_shape"], "flat_masks")
+    append("MatMul", ["scores", "flat_masks"], "flat_semantic")
+    append("Reshape", ["flat_semantic", "semantic_shape"], "semantic")
+    del graph.output[:]
+    graph.output.append(helper.make_tensor_value_info("semantic", TensorProto.FLOAT, OUTPUT))
+    onnx.checker.check_model(model)
+    result = model.SerializeToString()
+    if (len(result), sha256(result)) != GRAPH:
+        raise ValueError("The derived graph differs from the pinned candidate.")
+    with (root / "semantic.onnx").open("xb") as output:
+        output.write(result)
+    print(f"{matched} matching tensors, {len(result)} bytes, SHA-256 {sha256(result)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path("artifacts/sky-selection/conversion"))
+    parser.add_argument("--download", action="store_true", help="Download missing pinned inputs.")
+    args = parser.parse_args()
+    if platform.python_version() != "3.12.16":
+        parser.error("Use an isolated Python 3.12.16 environment.")
+    for pin in Path(__file__).with_name("requirements.txt").read_text().splitlines():
+        if not pin or pin.startswith("#"):
+            continue
+        package, version = pin.split("==")
+        if package != "opencv-contrib-python-headless" and importlib.metadata.version(package) != version:
+            parser.error(f"Install the pinned dependencies, including {pin}.")
+    if args.download:
+        download_missing(args.root)
+    prepare(args.root)
+
+
+if __name__ == "__main__":
+    main()

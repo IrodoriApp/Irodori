@@ -116,6 +116,7 @@ async function fixture() {
           requestedPreference: target.requested,
           mode: target.mode,
           colorSpace: target.colorSpace,
+          peak: target.peak,
           headroom: target.headroom,
           reason: '',
           physicalOutputVerified: false,
