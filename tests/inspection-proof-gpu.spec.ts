@@ -1,10 +1,59 @@
 import { expect, test } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { inspectionContext } from '../src/main/agent/inspection-source'
 import { proofFixture } from './export-proof.helpers'
 import { sha } from './export.helpers'
+import { cropAdmission } from './crop-frame.helpers'
+import { reviewHdrPixels } from '../src/main/export/hdr-review'
+
+test('HDR review reads only native bounds, keeps a single bright pixel across strips and refuses invalid data', async () => {
+  const directory = test.info().outputPath('linear-proof')
+  await mkdir(directory)
+  const path = join(directory, 'linear.f32')
+  const pixels = new Float32Array(12 * 67 * 4)
+  // A 10×65 rectangle offset by one in both dimensions, on a much brighter surround.
+  for (let y = 0; y < 67; y++)
+    for (let x = 0; x < 12; x++) {
+      const level =
+        x < 1 || x > 10 || y < 1 || y > 65
+          ? 16
+          : y === 65 && x % 2 === 1
+            ? [0.5, 1.5, 3, 6, 9][Math.floor((x - 1) / 2)]
+            : 0
+      pixels.set([level, level, level, 1], (y * 12 + x) * 4)
+    }
+  await writeFile(path, pixels)
+  const input = {
+    directory,
+    path,
+    channels: 4 as const,
+    sourceWidth: 12,
+    sourceHeight: 67,
+    bounds: { x: 1, y: 1, width: 10, height: 65 },
+    width: 5,
+    height: 1,
+    view: 'overlay' as const,
+    admission: cropAdmission(),
+  }
+  const overlay = await reviewHdrPixels(input)
+  expect(overlay.hdrReview).toMatchObject({
+    nativePixels: 650,
+    aboveWhite: 4,
+    above2x: 3,
+    above4x: 2,
+    above8x: 1,
+  })
+  expect(overlay.hdrReview.peakWhite).toBeCloseTo(9, 5)
+  expect([...overlay.rgb.subarray(3)]).toEqual([0, 255, 255, 255, 255, 0, 255, 128, 0, 255, 0, 255])
+  const detail = await reviewHdrPixels({ ...input, view: '-1ev', width: 10, height: 65 })
+  expect([...detail.rgb.subarray(-30, -27)]).toEqual([137, 137, 137])
+  expect(detail.hdrReview.aboveWhite).toBe(overlay.hdrReview.aboveWhite)
+  pixels[(65 * 12 + 1) * 4] = NaN
+  await writeFile(path, pixels)
+  await expect(reviewHdrPixels(input)).rejects.toThrow('Invalid HDR review pixels')
+})
 
 // Independent direct 2D reference: no production row, coefficient or GPU helpers.
 function referenceResize(

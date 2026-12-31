@@ -95,6 +95,7 @@ test('an HDR workspace target does not establish that the photograph has an HDR 
     requestedPreference: 'auto',
     mode: 'hdr',
     colorSpace: 'display-p3',
+    peak: 4,
     headroom: 4,
   })
   expect(result.frame).toEqual({

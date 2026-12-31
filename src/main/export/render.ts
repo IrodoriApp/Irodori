@@ -306,6 +306,7 @@ export async function renderExport(
     path,
     sha256,
     diagnostics,
+    hdrReview: rendition.hdrReview,
     sourceGeometry: rendition.sourceGeometry,
     geometry: { width: geometry.width, height: geometry.height },
   }

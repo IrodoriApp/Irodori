@@ -7,7 +7,7 @@ import {
 } from '../src/shared/agent-guidance'
 import { SETTINGS_VERSION, validatePatch } from '../src/shared/edits'
 import { validateExportOptions } from '../src/shared/export'
-import { validateInspectionOptions } from '../src/shared/inspection'
+import { validateInspectionOptions, validatePhotoInspectionOptions } from '../src/shared/inspection'
 import { validateMaskPreviewRequest } from '../src/shared/mask-preview'
 import { maskCapabilities, validateMaskMutation } from '../src/shared/masks'
 import { PRESET_DEFINITION_VERSION, validatePresetDefinition } from '../src/shared/presets'
@@ -63,10 +63,11 @@ test('operator examples satisfy the same underlying mutation, sampling and proof
         validateMaskPreviewRequest(args)
         checked++
       } else if (tool === 'irodori_get_photo_preview') {
-        validateInspectionOptions(args.inspection)
+        validatePhotoInspectionOptions(args.inspection)
         checked++
       } else if (tool === 'irodori_get_output_proof') {
-        expect(validateExportOptions(args.options).output).toBe('sdr')
+        const inspection = validateInspectionOptions(args.inspection ?? {})
+        expect(validateExportOptions(args.options).output).toBe(inspection.hdrView ? 'hdr' : 'sdr')
         checked++
       } else if (tool === 'irodori_create_preset') {
         const request = args.presetRequest as {
@@ -85,6 +86,46 @@ test('operator examples satisfy the same underlying mutation, sampling and proof
     }
   }
   expect(checked).toBeGreaterThanOrEqual(9)
+})
+
+test('HDR guidance distinguishes rendered brightness from display clipping and decoded proofs', () => {
+  const inspection = getEditingGuidance({ topic: 'inspection' })
+  expect(inspection.examples).toContainEqual(
+    expect.objectContaining({
+      args: expect.objectContaining({ inspection: { hdrView: 'overlay' } }),
+    }),
+  )
+  const workflow = inspection.workflow.join('\n')
+  expect(workflow).toContain('starting and final revisions')
+  expect(workflow).toContain('include active masks, Texture and curves')
+  expect(workflow).toContain('native counts in the selected bounds')
+  expect(workflow).toContain('content-hdr defaults to an SDR target')
+  expect(workflow).toContain('presented photo, revision and targetGeneration')
+  expect(workflow).toContain('both frame.mode and workspaceTarget.mode are "hdr"')
+  expect(workflow).toContain('omit targetGeneration for content alone')
+  expect(workflow).toContain('zero-based integer pixels on the full photo grid')
+  expect(workflow).toContain('Remap them if geometry changes')
+  expect(workflow).toContain('output.clipped, exceedsHeadroom and gamutLimited')
+  expect(workflow).toContain('without flattening the HDR master')
+  expect(workflow).toContain('cannot establish physical nits')
+  const spots = inspection.examples.find(
+    ({ args }) => validatePhotoInspectionOptions(args.inspection).hdrSpots,
+  )
+  expect(spots?.tool).toBe('irodori_get_photo_preview')
+  expect(spots?.args.inspection).toMatchObject({
+    hdrView: 'highlights',
+    hdrSpots: {
+      gridIdentity: expect.any(String),
+      points: expect.any(Array),
+      targetGeneration: expect.any(Number),
+    },
+  })
+  const proof = getEditingGuidance({ topic: 'export' })
+  expect(proof.workflow.join('\n')).toContain('decoded HDR proof')
+  expect(proof.examples.map(({ args }) => validateExportOptions(args.options).output)).toEqual([
+    'sdr',
+    'hdr',
+  ])
 })
 
 test('specialist guidance preserves source/color, inspection, proofing and preset authorization semantics', () => {

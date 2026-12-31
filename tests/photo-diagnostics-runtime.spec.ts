@@ -10,7 +10,8 @@ import { importPhotos } from './import.helpers'
 import { hdrJpegFixture } from './hdr-jpeg.helpers'
 import { foregroundTest } from './foreground'
 import type { PhotoDiagnosticsResult } from '../src/shared/photo-diagnostics'
-import type { PreviewContext } from '../src/shared/inspection'
+import type { InspectionResult, PreviewContext } from '../src/shared/inspection'
+import type { HdrPhotoPixel } from '../src/shared/hdr-pixel'
 import type { AgentPresentationContext } from '../src/shared/agent-presentation'
 
 test.use({ hdrDisplay: true })
@@ -228,6 +229,55 @@ async function verifyDiagnostics(
       histogram: { status: 'available', value: { statistics: { visiblePixels: 8710 } } },
     })
     expect(current.images.map(({ label }) => label)).toEqual(['clipping', 'above-white'])
+    // Sample across a native strip boundary in reverse order. Compare both stages
+    // with the independent single-pixel worker on this exact displayed revision.
+    const points = [
+      { x: 100, y: 127 },
+      { x: 32, y: 64 },
+    ]
+    const sample = (targetGeneration: number) =>
+      call('irodori_get_photo_preview', {
+        ...args,
+        inspection: {
+          region,
+          hdrView: 'overlay',
+          hdrSpots: { gridIdentity: preview.gridIdentity, points, targetGeneration },
+        },
+      })
+    const response = await sample(generation)
+    expect(response.isError, JSON.stringify(response.content).slice(0, 512)).not.toBe(true)
+    const { hdrReview } = (response.structuredContent as unknown as InspectionResult).members[0]
+    expect(hdrReview).toMatchObject({
+      display: {
+        targetGeneration: generation,
+        headroom: context.workspaceTarget.headroom,
+        peak: context.workspaceTarget.peak,
+        colorSpace: context.workspaceTarget.colorSpace,
+        physicalOutputVerified: false,
+      },
+      spots: points,
+    })
+    for (const [index, point] of points.entries()) {
+      const spot = hdrReview!.spots![index]
+      for (const domain of ['content-hdr', 'output'] as const) {
+        const reply = await call('irodori_get_photo_pixel', {
+          ...args,
+          ...point,
+          domain,
+          target: 'current',
+          targetGeneration: generation,
+        })
+        expect(reply.isError, JSON.stringify(reply.content).slice(0, 512)).not.toBe(true)
+        const reference = reply.structuredContent as unknown as HdrPhotoPixel
+        const measured = domain === 'output' ? spot.output! : spot
+        const values = [...measured.rgb, measured.relativeLuminance]
+        for (const [i, expected] of [...reference.rgb, reference.relativeLuminance].entries())
+          expect(Math.abs(values[i] - expected)).toBeLessThanOrEqual(
+            2e-6 + 2e-5 * Math.abs(expected),
+          )
+      }
+    }
+    expect((await sample(generation + 1)).isError).toBe(true)
     expect(
       (
         await call('irodori_get_photo_diagnostics', {

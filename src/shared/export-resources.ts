@@ -123,6 +123,34 @@ export function exportProofDecodePlan(
   return { ...plan, accepted: plan.accepted && own <= EXPORT_ENCODER_LIMIT_BYTES }
 }
 
+/** One native strip, its projection or a persistent peak map, readback and RGB delivery. */
+export function hdrReviewAllocation(
+  sourceWidth: number,
+  sourceHeight: number,
+  channels: 4 | 6,
+  bounds: { width: number; height: number },
+  width: number,
+  height: number,
+  overlay: boolean,
+  admission: ExportAdmission,
+) {
+  pixels(sourceWidth, sourceHeight)
+  const count = pixels(width, height)
+  if (![4, 6].includes(channels))
+    throw new Error('HDR review exceeds the supported native dimensions.')
+  // frameByteLength caps each axis at 32768, keeping 64-row dispatches and cell products in range.
+  const rows = Math.min(64, bounds.height)
+  const stripBytes = sourceWidth * rows * channels * 4
+  const outputBytes = overlay ? count * 4 : bounds.width * rows * 12
+  const stagingBytes = Math.max(outputBytes, 28)
+  const plan = allocation(
+    admission,
+    count * 3 + 2 * stripBytes + 2 * stagingBytes + 4096,
+    48 + 28 + stripBytes + outputBytes + stagingBytes,
+  )
+  return { ...plan, rows, stripBytes, outputBytes, stagingBytes }
+}
+
 /** Exact explicit buffers; device limits may further decline only the optional retained HDR plane. */
 export function exportGpuAllocation(
   capacity: number,
@@ -247,6 +275,7 @@ export interface ExportRenderLayout {
   readonly maskBytes?: number
   /** Active output filtering needs linear renditions even at unchanged dimensions. */
   readonly outputSharpening?: boolean
+  readonly hdrReview?: boolean
   /** Distinct original/filtered backing allocations, already retained before output allocation. */
   readonly inputBytes: number
 }
@@ -264,9 +293,10 @@ export function exportRenderMemoryPlan(layout: ExportRenderLayout, admission: Ex
   const inputs = bytes(layout.inputBytes),
     channels = layout.hdr ? 6 : 3,
     original = layout.width === layout.outWidth && layout.height === layout.outHeight,
-    packed = original && !layout.outputSharpening,
+    packed = original && !layout.outputSharpening && !layout.hdrReview,
     capacity = layout.width * 64,
-    outputs = bytes(count * (layout.hdr ? 11 : 3)),
+    // Review allocates its transfer pixels separately after the point renderer closes.
+    outputs = layout.hdrReview ? 0 : bytes(count * (layout.hdr ? 11 : 3)),
     retainedBytes = bytes(inputs + outputs),
     controls =
       4 * ACES_DATA_BYTES +

@@ -1,3 +1,5 @@
+import type { RGB } from './hdr'
+
 /** Inspection coordinates always address the complete committed photograph, never a viewport. */
 export interface InspectionBounds {
   x: number
@@ -10,12 +12,61 @@ export interface InspectionRegion extends InspectionBounds {
   gridIdentity: string
 }
 export type InspectionEncoding = { format: 'jpeg'; quality?: number } | { format: 'png' }
+export const hdrReviewViews = ['overlay', 'highlights', '-1ev', '-2ev', '-3ev'] as const
+export type HdrReviewView = (typeof hdrReviewViews)[number]
+export const HDR_REVIEW_PIXEL_LIMIT = 4 * 1024 ** 2
+export const HDR_SPOT_LIMIT = 8
+export type HdrPoint = Pick<InspectionBounds, 'x' | 'y'>
+export interface HdrSpotDisplay {
+  targetGeneration: number
+  colorSpace: 'srgb' | 'display-p3'
+  headroom: number
+  peak: number
+  physicalOutputVerified: false
+}
+export interface HdrSpot extends HdrPoint {
+  /** Linear Rec.2020 content, independent of review encoding and screen. */
+  rgb: RGB
+  relativeLuminance: number
+  stopsAboveReferenceWhite: number | null
+  output?: {
+    rgb: RGB
+    relativeLuminance: number
+    clipped: boolean
+    gamutLimited: boolean
+    exceedsHeadroom: boolean
+  }
+}
+export interface HdrReview {
+  view: HdrReviewView
+  description: string
+  domain: 'rendered-hdr' | 'decoded-hdr-export'
+  referenceWhite: 1
+  nativePixels: number
+  aboveWhite: number
+  above2x: number
+  above4x: number
+  above8x: number
+  peakWhite: number
+  spots?: HdrSpot[]
+  display?: HdrSpotDisplay
+}
 export interface InspectionOptions {
   region?: InspectionRegion
   resolutionPercent?: number
   encoding?: InspectionEncoding
   comparison?: 'after' | 'before' | 'pair'
   hdr?: boolean
+  /** An SDR diagnostic image made from HDR content, independent of strict HDR transport. */
+  hdrView?: HdrReviewView
+}
+/** Only the current committed photo can be matched to a live display frame. */
+export interface PhotoInspectionOptions extends InspectionOptions {
+  hdrSpots?: {
+    gridIdentity: string
+    points: HdrPoint[]
+    targetGeneration?: number
+  }
 }
 export const INSPECTION_IMAGE_LIMIT = 8 * 1024 ** 2
 export const INSPECTION_PAIR_LIMIT = 16 * 1024 ** 2
@@ -36,6 +87,7 @@ export interface PreviewContext {
   sourceMetadata?: { authoredHeadroom?: number; primaries?: string; transfer?: string }
   formats: readonly ['jpeg', 'png']
   hdr: typeof inspectionHdrCapability
+  hdrReview?: { views: readonly HdrReviewView[]; maxOutputPixels: number; maxPhotoSpots: number }
   limits: { imageBytes: number; pairBytes: number }
 }
 export interface InspectionImage {
@@ -59,6 +111,7 @@ export interface InspectionImage {
   sourceMetadata?: PreviewContext['sourceMetadata']
   requestedRendition: 'sdr' | 'hdr'
   effectiveRendition: 'sdr'
+  hdrReview?: HdrReview
   hdr: typeof inspectionHdrCapability
   rendition: 'sRGB SDR rendition'
   comparison: 'current revision' | 'neutral rendition derived from current revision'
@@ -87,7 +140,9 @@ const stablePixelEdge = (value: number) =>
     : value
 
 export function validateInspectionOptions(value: unknown): InspectionOptions {
-  record(value, ['region', 'resolutionPercent', 'encoding', 'comparison', 'hdr'])
+  record(value, ['region', 'resolutionPercent', 'encoding', 'comparison', 'hdr', 'hdrView'])
+  if (value.hdrView !== undefined && !hdrReviewViews.includes(value.hdrView as HdrReviewView))
+    throw new Error('Invalid HDR review view.')
   if (
     value.resolutionPercent !== undefined &&
     (typeof value.resolutionPercent !== 'number' ||
@@ -140,6 +195,39 @@ export function validateInspectionOptions(value: unknown): InspectionOptions {
   }
   return structuredClone(value) as InspectionOptions
 }
+export function validatePhotoInspectionOptions(value: unknown): PhotoInspectionOptions {
+  if (!value || typeof value !== 'object' || !('hdrSpots' in value))
+    return validateInspectionOptions(value)
+  const { hdrSpots, ...base } = value
+  const options = validateInspectionOptions(base)
+  if (!options.hdrView || (options.comparison && options.comparison !== 'after'))
+    throw new Error('HDR spots require an hdrView of the current edit only.')
+  record(hdrSpots, ['gridIdentity', 'points', 'targetGeneration'])
+  const { gridIdentity, points, targetGeneration } = hdrSpots
+  if (typeof gridIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(gridIdentity))
+    throw new Error('Use gridIdentity from the current preview context for HDR spots.')
+  if (
+    targetGeneration !== undefined &&
+    (typeof targetGeneration !== 'number' ||
+      !Number.isSafeInteger(targetGeneration) ||
+      targetGeneration < 0)
+  )
+    throw new Error('Invalid HDR spot display generation.')
+  if (!Array.isArray(points) || !points.length || points.length > HDR_SPOT_LIMIT)
+    throw new Error(`Supply 1 to ${HDR_SPOT_LIMIT} HDR spot coordinates.`)
+  for (const point of points) {
+    record(point, ['x', 'y'])
+    if (
+      ![point.x, point.y].every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
+    )
+      throw new Error('HDR spots require nonnegative integer photo coordinates.')
+  }
+  return {
+    ...options,
+    hdrSpots: { gridIdentity, points: structuredClone(points), targetGeneration },
+  }
+}
+
 export function resolveInspectionRegion(
   region: InspectionRegion | undefined,
   context: Pick<PreviewContext, 'width' | 'height' | 'gridIdentity'>,
@@ -196,6 +284,8 @@ export function resolveInspection(
 ) {
   options = validateInspectionOptions(options)
   if (options.hdr) throw new Error(inspectionHdrCapability.reason)
+  if (options.hdrView && context.sourceDynamicRange !== 'hdr')
+    throw new Error('HDR review requires an HDR source.')
   const photoBounds = resolveInspectionRegion(options.region, context),
     x = Math.floor(stablePixelEdge((photoBounds.x * nativeGrid.width) / context.width)),
     y = Math.floor(stablePixelEdge((photoBounds.y * nativeGrid.height) / context.height)),
@@ -217,19 +307,26 @@ export function resolveInspection(
       options.resolutionPercent === undefined
         ? Math.min(1, 1024 / Math.max(bounds.width, bounds.height))
         : options.resolutionPercent / 100,
+    width = Math.max(1, Math.round(bounds.width * scale)),
+    height = Math.max(1, Math.round(bounds.height * scale)),
     encoding =
-      options.encoding?.format === 'png'
+      options.encoding?.format === 'png' || (!options.encoding && options.hdrView === 'overlay')
         ? { format: 'png' as const, lossless: true as const }
         : {
             format: 'jpeg' as const,
             quality: options.encoding?.quality ?? 80,
             lossless: false as const,
           }
+  if (options.hdrView && width * height > HDR_REVIEW_PIXEL_LIMIT)
+    throw new Error(
+      'HDR review exceeds 4,194,304 output pixels. Request a smaller region or resolutionPercent.',
+    )
   return {
     photoBounds,
     bounds,
-    width: Math.max(1, Math.round(bounds.width * scale)),
-    height: Math.max(1, Math.round(bounds.height * scale)),
+    width,
+    height,
+    ...(options.hdrView ? { hdrView: options.hdrView } : {}),
     encoding,
     labels: (options.comparison === 'pair'
       ? ['before', 'after']

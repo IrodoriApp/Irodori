@@ -10,8 +10,11 @@ import {
   type ExportAdmission,
 } from '../../shared/export-resources'
 import { resizeLinearGpu } from './resize'
+import { reviewHdrPixels } from './hdr-review'
+import type { HdrReview, HdrReviewView } from '../../shared/inspection'
 
 export interface InspectionTransfer {
+  hdrView?: HdrReviewView
   bounds: { x: number; y: number; width: number; height: number }
   width: number
   height: number
@@ -43,8 +46,23 @@ export async function encodeInspectionTransfer(
       width: bounds.width,
       height: bounds.height,
     })
-  let rgb: Buffer
-  if (!resizing) {
+  let rgb: Buffer, hdrReview: HdrReview | undefined
+  if (transfer.hdrView) {
+    const review = await reviewHdrPixels({
+      path: join(directory, 'linear.f32'),
+      directory,
+      sourceWidth: source.width,
+      sourceHeight: source.height,
+      channels: 4,
+      bounds,
+      width,
+      height,
+      view: transfer.hdrView,
+      admission: held,
+    })
+    rgb = review.rgb
+    hdrReview = review.hdrReview
+  } else if (!resizing) {
     // No color conversion or filtering at native size: PNG preserves decoded output pixels.
     rgb = await extract().removeAlpha().raw().toBuffer()
   } else {
@@ -94,6 +112,7 @@ export async function encodeInspectionTransfer(
   const path = join(directory, `inspection.${encoding.format === 'png' ? 'png' : 'jpg'}`)
   await writeFile(path, bytes, { flag: 'wx' })
   return {
+    hdrReview,
     width,
     height,
     byteLength: bytes.byteLength,

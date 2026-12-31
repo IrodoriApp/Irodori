@@ -4,6 +4,8 @@ import {
   resolveInspection,
   resolveInspectionRegion,
   validateInspectionOptions,
+  validatePhotoInspectionOptions,
+  HDR_SPOT_LIMIT,
   inspectionHdrCapability,
   type PreviewContext,
 } from '../src/shared/inspection'
@@ -75,6 +77,64 @@ test('native percentage, omitted 1024 fit and transfer quality are independent a
     expect(() => validateInspectionOptions({ resolutionPercent: value })).toThrow()
   expect(() => validateInspectionOptions({ encoding: { format: 'png', quality: 100 } })).toThrow()
   expect(() => resolveInspection({ hdr: true }, large)).toThrow('no client/version/model/transport')
+})
+
+test('HDR review is opt-in and bounded independently of strict HDR image delivery', () => {
+  for (const hdrView of ['overlay', 'highlights', '-1ev', '-2ev', '-3ev'] as const) {
+    expect(resolveInspection({ hdrView }, context)).toMatchObject({
+      hdrView,
+      encoding: { format: hdrView === 'overlay' ? 'png' : 'jpeg' },
+    })
+    expect(() => resolveInspection({ hdrView, hdr: true }, context)).toThrow('no client')
+    expect(() => resolveInspection({ hdrView }, { ...context, sourceDynamicRange: 'sdr' })).toThrow(
+      'HDR source',
+    )
+  }
+  for (const hdrView of [null, ['overlay'], false, 'hdr', '-4ev'])
+    expect(() => validateInspectionOptions({ hdrView })).toThrow('HDR review')
+  const large = { ...context, width: 4096, height: 2048 }
+  expect(() => resolveInspection({ hdrView: 'overlay', resolutionPercent: 100 }, large)).toThrow(
+    '4,194,304',
+  )
+  expect(resolveInspection({ hdrView: 'overlay' }, large)).toMatchObject({
+    width: 1024,
+    height: 512,
+  })
+})
+
+test('spot requests require a current HDR view, a bounded list and an explicit photo grid', () => {
+  const point = { x: 0, y: 7 }
+  const hdrSpots = { gridIdentity: 'a'.repeat(64), points: [point], targetGeneration: 0 }
+  const request = { hdrView: 'highlights', hdrSpots }
+  const checked = validatePhotoInspectionOptions(request)
+  expect(checked).toEqual(request)
+  point.y = 42
+  expect(checked.hdrSpots!.points[0].y).toBe(7)
+  expect(() => validateInspectionOptions(request)).toThrow()
+  for (const patch of [
+    { hdrView: undefined },
+    { comparison: 'pair' },
+    { comparison: 'before' },
+    { hdrSpots: null },
+    { hdrSpots: {} },
+  ])
+    expect(() => validatePhotoInspectionOptions({ ...request, ...patch })).toThrow()
+  for (const patch of [
+    { extra: 1 },
+    { gridIdentity: '' },
+    { points: [] },
+    { points: Array(HDR_SPOT_LIMIT + 1).fill(point) },
+    { points: [{ x: 0, y: 1, hidden: true }] },
+    { points: [{ x: -1, y: 0 }] },
+    { points: [{ x: 1, y: 0.1 }] },
+    { points: [null] },
+    { targetGeneration: -1 },
+    { targetGeneration: null },
+    { targetGeneration: '2' },
+  ])
+    expect(() =>
+      validatePhotoInspectionOptions({ ...request, hdrSpots: { ...hdrSpots, ...patch } }),
+    ).toThrow()
 })
 
 test('normalized arithmetic does not add spurious edge pixels and invalid enum arrays are refused', () => {

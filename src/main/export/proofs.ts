@@ -205,6 +205,10 @@ export class OutputProofs {
       signal.throwIfAborted()
       const pixelKey = outputProofPixelKey(request.options, source.hdr),
         hdr = JSON.parse(pixelKey).output === 'hdr'
+      if (inspection?.options.hdrView && !hdr)
+        throw new Error(
+          'HDR review requires HDR output. Choose HDR or Auto for an eligible photograph.',
+        )
       if (
         source.photo.assetKind !== 'derived' &&
         (await hashFile(source.path)) !== (source.photo.sourceSha256 ?? source.photo.id)
@@ -228,10 +232,15 @@ export class OutputProofs {
       )
       const grid = workingSize(input, source.processing.upscaling)
       const estimate = exportGeometry(grid.width, grid.height, request.options.size)
+      const reviewView = inspection?.options.hdrView
+      // Reduced color views stage linear RGB after gain-map reconstruction.
+      const reviewScratch =
+        reviewView && reviewView !== 'overlay' ? estimate.width * estimate.height * 12 : 0
       // Reserve source preparation, spatial intermediates, output planes and bounded compressed bytes.
       releaseDisk = await this.reserveDisk(
         dimensions.width * dimensions.height * 32 +
           estimate.width * estimate.height * 24 +
+          reviewScratch +
           (outputSharpeningMode(request.options) === 'off'
             ? 0
             : estimate.width * estimate.height * (hdr ? 24 : 12)) +
@@ -424,6 +433,7 @@ export class OutputProofs {
         const transfer = decoded.inspection
         if (
           !transfer ||
+          transfer.hdrReview?.view !== resolved.hdrView ||
           transfer.width !== resolved.width ||
           transfer.height !== resolved.height ||
           transfer.byteLength > INSPECTION_IMAGE_LIMIT ||
@@ -457,6 +467,7 @@ export class OutputProofs {
           colorSpace: 'srgb',
           sourceDynamicRange: context.sourceDynamicRange,
           sourceMetadata: context.sourceMetadata,
+          ...(transfer.hdrReview && { hdrReview: transfer.hdrReview }),
           requestedRendition: 'sdr',
           effectiveRendition: 'sdr',
           hdr: { ...inspectionHdrCapability },

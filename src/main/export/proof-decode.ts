@@ -84,6 +84,7 @@ export async function decodeOutputProof(
   }
   const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
   if (job.inspection) {
+    if (job.inspection.hdrView && !linear?.hdr) throw new Error('Missing decoded HDR output.')
     const inspection = await encodeInspectionTransfer(
       primary.data,
       job,

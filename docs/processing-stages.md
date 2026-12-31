@@ -17,6 +17,19 @@ prepared working image and apply a final reduction for the requested maximum
 size. Sizing, lineage and device verification are recorded in [Editor
 Upscaling](features/upscaling.md).
 
+## Console HDR review
+
+The [diagnostic views](features/detail-inspection.md#hdr-review) use one
+bundled-Node Dawn stage on rendered or decoded Rec.2020 strips. It counts
+brightness bands at native resolution, preserves the brightest band when
+reducing an overlay and uses the existing Lanczos3 owner for exposure views.
+For current-photo spot readings the worker copies up to eight linear RGB
+triples from those strips. Main checks the presented frame and generation
+before and after rendering and applies the shared `presentHdrContent` transform
+to these bounded samples when current HDR output is requested.
+These Float32 summaries leave the exact clipping and statistics owners below
+unchanged. A GPU failure ends the inspection with an error.
+
 ## Owners and removal checkpoints — 2026-11-03
 
 | Stage                                       | Production owner and domains                                                                                                                                                                                      | Capability and resource contract                                                                                                                                                               | References and remaining checkpoint                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |

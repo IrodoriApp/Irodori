@@ -2,14 +2,19 @@ import { workingSize } from '../../shared/upscaling'
 import {
   resolveInspection,
   validateInspectionOptions,
+  validatePhotoInspectionOptions,
   INSPECTION_IMAGE_LIMIT,
   INSPECTION_PAIR_LIMIT,
   inspectionHdrCapability,
   type InspectionOptions,
+  type PhotoInspectionOptions,
+  type HdrSpotDisplay,
   type InspectionResult,
   type PreviewContext,
   type InspectionImage,
 } from '../../shared/inspection'
+import type { AgentPresentationContext } from '../../shared/agent-presentation'
+import { presentHdrContent } from '../../shared/hdr'
 import { neutralInspectionSource, prepareInspectionContext } from './inspection-source'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, rm } from 'node:fs/promises'
@@ -64,6 +69,7 @@ export class AgentPhotoPreviews {
     private admission: (signal: AbortSignal) => Promise<CropAdmission>,
     private scheduler: WorkScheduler,
     private renderer: Pick<ExportProcess, 'render'> = new ExportProcess(),
+    private presentation?: (id: string, revision: number) => Promise<AgentPresentationContext>,
   ) {}
   get bytes() {
     return this.retained
@@ -112,18 +118,86 @@ export class AgentPhotoPreviews {
   inspect(
     photoId: string,
     revision: number,
-    options: InspectionOptions,
+    options: PhotoInspectionOptions,
     signal = new AbortController().signal,
   ): Promise<InspectionResult> {
-    options = validateInspectionOptions(options)
+    options = validatePhotoInspectionOptions(options)
     if (options.hdr) return Promise.reject(new Error(inspectionHdrCapability.reason))
     return this.enqueueInspection(
       photoId,
       revision,
       signal,
-      (source, directory, active, validate) =>
-        this.renderInspection(source, directory, active, validate, options),
+      async (source, directory, active, validate) => {
+        const spots = options.hdrSpots
+        const generation = spots?.targetGeneration
+        if (generation !== undefined) await this.spotDisplay(photoId, revision, generation)
+        const result = await this.renderInspection(source, directory, active, validate, options)
+        if (!spots) return result
+        const review = result.members[0]?.hdrReview
+        const readings = review?.spots
+        if (
+          !review ||
+          !readings ||
+          readings.length !== spots.points.length ||
+          spots.points.some(({ x, y }, index) => {
+            const spot = readings[index]
+            return (
+              spot?.x !== x ||
+              spot.y !== y ||
+              spot.rgb.length !== 3 ||
+              !spot.rgb.every(Number.isFinite) ||
+              !Number.isFinite(spot.relativeLuminance)
+            )
+          })
+        )
+          throw new Error('The rendered HDR samples did not match the requested points.')
+        if (generation !== undefined) {
+          const display = await this.spotDisplay(photoId, revision, generation)
+          active.throwIfAborted()
+          review.display = display
+          for (const spot of readings) {
+            const proof = presentHdrContent(spot.rgb, display)
+            spot.output = {
+              rgb: proof.rgb,
+              relativeLuminance: proof.luminance,
+              clipped: proof.clipped,
+              gamutLimited: proof.gamutLimited,
+              exceedsHeadroom: spot.relativeLuminance > display.headroom,
+            }
+          }
+        }
+        return result
+      },
     )
+  }
+
+  private async spotDisplay(
+    id: string,
+    revision: number,
+    generation: number,
+  ): Promise<HdrSpotDisplay> {
+    const context = await this.presentation?.(id, revision)
+    const target = context?.workspaceTarget
+    if (
+      !target ||
+      target.targetGeneration !== generation ||
+      target.mode !== 'hdr' ||
+      target.headroom === null ||
+      context?.frame.status !== 'presented' ||
+      context.frame.mode !== 'hdr' ||
+      context.photoId !== id ||
+      context.revision !== revision
+    )
+      throw new Error(
+        'HDR spots need a matching presented HDR frame. Refresh presentation context or omit targetGeneration for content only.',
+      )
+    return {
+      targetGeneration: generation,
+      colorSpace: target.colorSpace,
+      peak: target.peak,
+      headroom: target.headroom,
+      physicalOutputVerified: false,
+    }
   }
 
   /** Frozen version inspection shares the production renderer and normal payload limits. */
@@ -197,7 +271,7 @@ export class AgentPhotoPreviews {
     directory: string,
     active: AbortSignal,
     validate: () => Promise<void>,
-    options: InspectionOptions,
+    options: PhotoInspectionOptions,
     retainedBytes = 0,
   ): Promise<InspectionResult> {
     const photoId = source.photo.id,
@@ -214,7 +288,25 @@ export class AgentPhotoPreviews {
         active,
         freezeLease(lease),
       )
-      const resolved = resolveInspection(options, prepared.context)
+      const { hdrSpots, ...base } = options
+      const resolved = resolveInspection(base, prepared.context)
+      if (hdrSpots) {
+        if (hdrSpots.gridIdentity !== prepared.context.gridIdentity)
+          throw new Error(
+            'The HDR spot grid changed. Read preview context and select the points again.',
+          )
+        const bounds = resolved.bounds
+        if (
+          hdrSpots.points.some(
+            ({ x, y }) =>
+              x < bounds.x ||
+              y < bounds.y ||
+              x >= bounds.x + bounds.width ||
+              y >= bounds.y + bounds.height,
+          )
+        )
+          throw new Error('HDR spots must lie inside the inspected region of the full photo grid.')
+      }
       if (source.hdr && authoredGainMap(source.processing.metadata))
         primary = await this.acquire(source, active, 'primary')
       const members: InspectionImage[] = []
@@ -239,7 +331,7 @@ export class AgentPhotoPreviews {
             source: renditionSource,
             options: {
               ...defaultExportOptions,
-              output: 'sdr',
+              output: resolved.hdrView ? 'hdr' : 'sdr',
               metadata: 'none',
               quality: resolved.encoding.format === 'jpeg' ? resolved.encoding.quality : 80,
               size: {
@@ -254,8 +346,10 @@ export class AgentPhotoPreviews {
               width: resolved.width,
               height: resolved.height,
               encoding: resolved.encoding.format,
+              hdrView: resolved.hdrView,
+              hdrPoints: hdrSpots?.points,
             },
-            hdr: false,
+            hdr: Boolean(resolved.hdrView),
             directory: memberDirectory,
             workingAsset: prepared.working,
             primaryWorkingAsset: freezeLease(primary),
@@ -276,6 +370,7 @@ export class AgentPhotoPreviews {
           resolved.encoding.format === 'png' ? 'output.png' : 'output.jpg',
         )
         if (
+          result.hdrReview?.view !== resolved.hdrView ||
           result.path !== expectedPath ||
           result.geometry?.width !== resolved.width ||
           result.geometry?.height !== resolved.height
@@ -322,6 +417,7 @@ export class AgentPhotoPreviews {
           colorSpace: 'srgb',
           sourceDynamicRange: prepared.context.sourceDynamicRange,
           sourceMetadata: prepared.context.sourceMetadata,
+          ...(result.hdrReview && { hdrReview: result.hdrReview }),
           requestedRendition: 'sdr',
           effectiveRendition: 'sdr',
           hdr: prepared.context.hdr,
