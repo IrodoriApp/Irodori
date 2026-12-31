@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.16 — Clearer popups
+
+- Click the version number in the status bar to open **About Irodori** or **What’s new**. Both stay just above the button when you open or resize Console.
+- A brighter edge and a deeper shadow make menus, status panels and display details easier to see against the editor.
+
 ## 0.3.15 — Desktop update checks and release notes
 
 - In builds with update checks enabled, Irodori quietly checks for a compatible download after startup. Choose **Update** beside Settings to review it, or keep editing. Checking never downloads or installs the app.

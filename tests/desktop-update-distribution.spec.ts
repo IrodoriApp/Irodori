@@ -60,7 +60,7 @@ test.beforeEach(() => {
 test.afterEach(() => rmSync(root, { force: true, recursive: true }))
 
 test('real enrollment excludes the manual releases and the offline trial channel', () => {
-  for (const v of ['0.3.11', '0.3.13', '0.3.14', '0.3.15', ...trialVersions])
+  for (const v of ['0.3.11', '0.3.13', '0.3.14', '0.3.15', '0.3.16', ...trialVersions])
     expect(eligibleBrewVersion(v)).toBe(false)
   expect(eligibleBrewVersion(version)).toBe(true)
 })

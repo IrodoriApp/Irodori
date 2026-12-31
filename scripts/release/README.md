@@ -378,7 +378,7 @@ discovery feed can authorize a Homebrew installation.
 
 **Local preparation only.** [Enrollment](../../docs/desktop-update-research.md#homebrew-enrollment)
 is separate from v1 discovery and never authorizes an upgrade. For a future
-Apple Silicon release newer than 0.3.15, verify a second, independent Ed25519
+Apple Silicon release newer than 0.3.16, verify a second, independent Ed25519
 SPKI DER public key out of band. Use it only with the [complete shared
 candidate inputs](MACOS-BREW-DISTRIBUTION.md#prepare-one-shared-candidate).
 An enrollment-only build or reuse of a discovery pin is refused.
