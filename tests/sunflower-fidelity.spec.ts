@@ -135,6 +135,29 @@ test(
 
       await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toHaveCount(0)
       await page.evaluate(() => document.fonts.ready)
+      if (width === 1100) {
+        const footer = page.getByRole('contentinfo')
+        for (const [trigger, popup] of [
+          [
+            page.getByLabel('Display details', { exact: true }),
+            page.getByLabel('Display diagnostics').locator('..'),
+          ],
+          [page.getByRole('button', { name: 'Actions', exact: true }), page.getByRole('menu')],
+          [
+            footer.getByTestId('app-version'),
+            footer.getByRole('region', { name: 'About Irodori' }),
+          ],
+        ]) {
+          await activateButton(trigger)
+          await expect(popup).toBeVisible()
+          await expect(popup).toHaveCSS('background-color', 'rgb(48, 48, 48)')
+          await expect(popup).toHaveCSS('border-radius', '5px')
+          await expect(popup).toHaveCSS('box-shadow', /rgb\(231, 199, 92\)/)
+          await page.keyboard.press('Escape')
+          await expect(popup).toBeHidden()
+          await expect(trigger).toBeFocused()
+        }
+      }
       for (const tool of [
         'Light',
         'Color',

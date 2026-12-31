@@ -46,6 +46,10 @@ Offline and changed originals block export and merge. Read-only folders allow ex
 
 ## Labels and presentation
 
+Use the shared [Sunflower popup surface](design-system.md#floating-popups)
+on the menu container. Keep the accent edge on the container and the keyboard
+focus outline on the active command.
+
 Use sentence case, 16-pixel Lucide icons, 12-pixel command text, at least 32-pixel rows, neutral hover/focus feedback, restrained separators, and subdued destructive color. Keep width between 270 and 350 pixels, scrollable height within the native window, and eight-pixel margins. Focused items scroll into view. Only commands requiring further input or confirmation end in an ellipsis. The existing scan starts immediately: **Group capture sequences**.
 
 The bottom section contains these library removal commands.

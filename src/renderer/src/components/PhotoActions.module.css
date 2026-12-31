@@ -1,4 +1,5 @@
 .menu {
+  composes: surface from './ui/Popup.module.css';
   position: fixed;
   z-index: 40;
   padding: 5px;
@@ -7,10 +8,6 @@
   max-height: calc(100dvh - var(--app-header-height) - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: 0 8px 24px #0005;
 }
 .menu button {
   display: flex;
@@ -62,7 +59,7 @@
   top: 0;
   right: 3px;
   left: 3px;
-  border-top: 1px solid var(--line-subtle);
+  border-top: 1px solid var(--popup-divider);
 }
 .section h2 {
   margin: 0;
