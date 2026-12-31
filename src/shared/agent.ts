@@ -1,4 +1,12 @@
 import type { WorkspaceState } from './workspace'
+import type { PresetRevisionRequest } from './presets'
+import type {
+  AgentBatchAttachment,
+  AgentBatchMode,
+  AgentBatchPlan,
+  AgentBatchPreparation,
+  AgentBatchReport,
+} from './agent-preset-batch'
 type WorkspaceMode = WorkspaceState['mode']
 
 /** Session-local photograph coordinates, frozen separately for each Console turn. */
@@ -14,12 +22,24 @@ export interface AgentInspectionRegion {
     gridIdentity: string
   }
 }
+/** Only a managed submission can consume next-prompt intent. Preset checks need one photo. */
+export type AgentContextPurpose =
+  'read' | 'submit' | 'local-preset' | 'managed-preset' | { acceptPresetAttachment: string }
+
+export interface AgentPresetUseAttachment extends PresetRevisionRequest {
+  attachmentId: string
+  photoId: string
+}
+
 export interface EditorContextSnapshot {
   workspace: WorkspaceMode
   folderId?: string
   activePhotoId: string | null
   selectedIds: string[]
-  transient: { crop: boolean; saving: boolean; retouch?: true }
+  transient: { crop: boolean; saving: boolean; retouch?: true; presetBlocked?: true }
+  agentPresetUse?: AgentPresetUseAttachment
+  agentPresetBatch?: AgentBatchAttachment
+  agentPresetDraft?: import('./agent-presets').AgentPresetSource
   inspection?: AgentInspectionRegion
 }
 export interface AgentPhotoTarget {
@@ -42,6 +62,21 @@ export interface EditorContext {
   nextOffset: number | null
   transient: EditorContextSnapshot['transient']
   development: boolean
+  agentPresetBatch?: {
+    mode: AgentBatchMode
+    presetId: string
+    name: string
+    revision: number
+    total: number
+  }
+  agentPresetUse?: {
+    presetId: string
+    name: string
+    revision: number
+    hasReference: boolean
+    settingsPreset?: import('./agent-presets').AgentSettingsLink
+  }
+  agentPresetDraft?: import('./agent-presets').AgentPresetSource
   inspection?: AgentInspectionRegion
 }
 export interface AgentPhotoPreview {
@@ -71,6 +106,13 @@ export interface AgentOutput {
   data: string
 }
 export interface AgentApi {
+  prepareAgentPresetBatch(request: AgentBatchPreparation): Promise<AgentBatchPlan>
+  getAgentPresetBatch(): Promise<AgentBatchReport | null>
+  cancelAgentPresetBatch(id: string): Promise<void>
+  onAgentPresetBatch(listener: (report: AgentBatchReport) => void): () => void
+  onAgentPresetBatchReview(
+    listener: (plan: AgentBatchPlan, mode: AgentBatchMode) => void,
+  ): () => void
   getAgentSession(): Promise<AgentSessionState & { output: AgentOutput[] }>
   connectAgent(choice: 'new' | 'resume' | 'reconnect'): Promise<AgentSessionState>
   chooseAgentExecutable(): Promise<boolean>
@@ -85,7 +127,9 @@ export interface AgentApi {
   acknowledgeAgentOutput(sessionId: string, sequence: number): Promise<void>
   onAgentState(listener: (state: AgentSessionState) => void): () => void
   onAgentOutput(listener: (output: AgentOutput) => void): () => void
-  onAgentContextQuery(listener: () => Promise<EditorContextSnapshot>): () => void
+  onAgentContextQuery(
+    listener: (purpose: AgentContextPurpose) => Promise<EditorContextSnapshot>,
+  ): () => void
   onAgentNavigation(listener: (target: AgentNavigation | null) => Promise<void>): () => void
 }
 

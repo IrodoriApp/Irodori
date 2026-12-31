@@ -45,7 +45,10 @@ import { connectDevelopmentSupervisor } from './development-lifecycle'
 import { startEditorEndpoint } from './editor-endpoint'
 import { AgentSessions } from './agent/sessions'
 import { AgentRequestGate } from './agent/request-gate'
-import type { AgentNavigation, EditorContextSnapshot } from '../shared/agent'
+import { AgentPresetBatchStore } from './agent/preset-batch-store'
+import type { AgentBatchPreparation } from '../shared/agent-preset-batch'
+import { validateAgentPresetSource } from '../shared/agent-presets'
+import type { AgentContextPurpose, AgentNavigation, EditorContextSnapshot } from '../shared/agent'
 import { queryImageResources } from './image-resource-query'
 import { ImportDevices } from './import-devices'
 import type { ResolveFolderConflict } from './folder-sources'
@@ -92,6 +95,7 @@ let library: PhotoLibrary | undefined
 let resourceService: ResourceService | undefined
 let nativeCpu: NativeMaskController | undefined
 let agentSessions: AgentSessions | undefined
+let agentBatches: AgentPresetBatchStore | undefined
 let editorEndpoint: Awaited<ReturnType<typeof startEditorEndpoint>> | undefined
 let quitting = false
 let picking = false
@@ -246,7 +250,9 @@ async function navigateAgentPhoto(target: AgentNavigation, signal: AbortSignal) 
   })
 }
 
-async function captureAgentContext(): Promise<EditorContextSnapshot> {
+async function captureAgentContext(
+  purpose: AgentContextPurpose = 'read',
+): Promise<EditorContextSnapshot> {
   if (quitPending)
     throw new Error('Finish closing the application before submitting another request.')
   updates?.interruptRestart()
@@ -282,7 +288,8 @@ async function captureAgentContext(): Promise<EditorContextSnapshot> {
         value.selectedIds.length > 100000 ||
         value.selectedIds.some((id) => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) ||
         typeof value.transient?.crop !== 'boolean' ||
-        (value.transient?.retouch !== undefined && value.transient.retouch !== true)
+        (value.transient.presetBlocked !== undefined && value.transient.presetBlocked !== true) ||
+        (value.transient.retouch !== undefined && value.transient.retouch !== true)
       )
         reject(new Error('Invalid editor context.'))
       else resolve(value)
@@ -292,11 +299,23 @@ async function captureAgentContext(): Promise<EditorContextSnapshot> {
       reject(new Error('The editor context did not respond. Submit again.'))
     }, 10000)
     ipcMain.on('agent:context-reply', reply)
-    contents.send('agent:context-query', token)
+    contents.send('agent:context-query', token, purpose)
   })
+  if (typeof purpose === 'object') return snapshot
+  if ((snapshot.agentPresetUse || snapshot.agentPresetBatch) && purpose !== 'submit')
+    throw new Error('Unexpected Agent Preset attachment.')
+  if (snapshot.agentPresetDraft !== undefined) {
+    if (purpose !== 'submit') throw new Error('Unexpected agent preset request.')
+    validateAgentPresetSource(snapshot.agentPresetDraft)
+  }
   if (snapshot.transient.crop)
     throw new Error('Apply or cancel the crop, then submit the request again.')
-  await flushEditorEdits({ kind: 'all' })
+  await flushEditorEdits(
+    (snapshot.agentPresetUse || purpose === 'local-preset' || purpose === 'managed-preset') &&
+      snapshot.activePhotoId
+      ? { kind: 'photos', photoIds: [snapshot.activePhotoId] }
+      : { kind: 'all' },
+  )
   if (snapshot.inspection) {
     const pending = snapshot.inspection
     if (pending.region?.units !== 'pixels' || pending.region.gridIdentity !== pending.gridIdentity)
@@ -337,13 +356,13 @@ const shutdown = new ShutdownCoordinator({
     library?.pauseTaskAdmission(paused)
   },
   async confirmTasks() {
-    if (!library?.hasActiveTask()) return true
+    if (!library?.hasActiveTask() && !agentSessions?.hasActiveBatch()) return true
     const result = await showShutdownDialog({
       type: 'question',
       title: 'A library task is still running',
       message: 'Keep working on your photos?',
       detail:
-        'Cancellation stops remaining work after the current operation finishes. Completed imports, exported files and library removals are kept.',
+        'Cancellation stops remaining work after the current operation finishes. Completed edits, imports, exported files and library removals are kept.',
       buttons: ['Keep open', 'Cancel task and quit'],
       defaultId: 0,
       cancelId: 0,
@@ -393,6 +412,7 @@ const shutdown = new ShutdownCoordinator({
     await closeServices([
       () => updates?.stop(),
       () => agentSessions?.close(),
+      () => agentBatches?.close(),
       () => editorEndpoint?.close(),
       () => library?.drainAcceptedWork(),
       () => {
@@ -1055,6 +1075,21 @@ app
       development,
       agentGate: (token) => agentSessions?.authenticate(token),
     })
+    const batches = new AgentPresetBatchStore(app.getPath('userData'), (report) => {
+      if (mainWindow && !mainWindow.isDestroyed())
+        mainWindow.webContents.send('agent-batch:changed', report)
+    })
+    agentBatches = batches
+    const prepareBatch = (request: AgentBatchPreparation) => {
+      if (quitPending) throw new Error('The library is closing.')
+      const snapshot = library!.readAgentPresetUse({
+        presetId: request.presetId,
+        expectedPresetRevision: request.expectedPresetRevision,
+      })
+      return batches.prepare(request, snapshot, (ids) =>
+        library!.inspectAgentBatch(ids, snapshot.settingsPreset),
+      )
+    }
     agentSessions = new AgentSessions({
       profile: app.getPath('userData'),
       development,
@@ -1069,6 +1104,24 @@ app
           {
             snapshot: (id) => library!.agentFolderSnapshot(id),
             navigate: navigateAgentPhoto,
+          },
+          {
+            revision: () => library!.agentPresetStoreRevision(),
+            read: (selector) => library!.readAgentPresetUse(selector),
+            batch: {
+              store: batches,
+              revisions: (ids) => library!.agentBatchRevisions(ids),
+              prepare: async (request, mode, signal) => {
+                const plan = await prepareBatch(request)
+                signal.throwIfAborted()
+                if (!mainWindow || mainWindow.isDestroyed())
+                  throw new Error('The Editor is unavailable.')
+                mainWindow.webContents.send('agent-batch:review', plan, mode)
+              },
+            },
+            consume: async (attachmentId) => {
+              await captureAgentContext({ acceptPresetAttachment: attachmentId })
+            },
           },
         ),
       onState: (state) => {
@@ -1403,46 +1456,81 @@ app
         return { error: String(error) }
       }
     })
-    handleLibraryRequest('presets:list', async (event, query) => {
+    const presetReply = async (event: IpcMainInvokeEvent, operation: () => unknown) => {
       trusted(event)
       try {
-        return { result: library!.listPresets(query) }
+        return { result: await operation() }
       } catch (error) {
-        return { error: String(error) }
+        // Preserve the collection change message across the isolated bridge for automatic refresh.
+        return { error: error instanceof Error ? error.message : String(error) }
       }
-    })
-    handleLibraryRequest('presets:get', async (event, id) => {
-      trusted(event)
-      try {
-        return { result: library!.getPreset(id) }
-      } catch (error) {
-        return { error: String(error) }
-      }
-    })
-    handleLibraryRequest('presets:create', async (event, request) => {
-      trusted(event)
-      try {
-        return { result: await library!.createPreset(request) }
-      } catch (error) {
-        return { error: String(error) }
-      }
-    })
-    handleLibraryRequest('presets:update', async (event, request) => {
-      trusted(event)
-      try {
-        return { result: await library!.updatePreset(request) }
-      } catch (error) {
-        return { error: String(error) }
-      }
-    })
-    handleLibraryRequest('presets:delete', async (event, request) => {
-      trusted(event)
-      try {
-        return { result: await library!.deletePreset(request) }
-      } catch (error) {
-        return { error: String(error) }
-      }
-    })
+    }
+    handleLibraryRequest('agent-batch:prepare', (event, request) =>
+      presetReply(event, () => prepareBatch(request)),
+    )
+    handleLibraryRequest('agent-batch:report', (event) => presetReply(event, () => batches.get()))
+    handleLibraryRequest('agent-batch:cancel', (event, id) =>
+      presetReply(event, () => agentSessions!.cancelBatch(id)),
+    )
+    handleLibraryRequest('agent-presets:list', (event, query) =>
+      presetReply(event, () => library!.listAgentPresets(query)),
+    )
+    handleLibraryRequest('agent-presets:get', (event, id) =>
+      presetReply(event, () => library!.getAgentPreset(id)),
+    )
+    const checkPresetPhoto = async (photoId: string) => {
+      const current = await captureAgentContext('local-preset')
+      if (current.workspace !== 'editor' || !photoId || current.activePhotoId !== photoId)
+        throw new Error('The active photo changed. Create a fresh draft.')
+      if (current.transient.presetBlocked || current.transient.retouch)
+        throw new Error(
+          'Finish or cancel the current edit or comparison before taking a reference.',
+        )
+    }
+    handleLibraryRequest('agent-presets:capture', (event, photoId) =>
+      presetReply(event, async () => {
+        await checkPresetPhoto(photoId)
+        const { revision } = await library!.getEditRecipe(photoId)
+        return (await library!.inspectAgentPresetSource({ photoId, expectedRevision: revision }))
+          .image
+      }),
+    )
+    handleLibraryRequest('agent-presets:reference', (event, request) =>
+      presetReply(event, () => library!.getAgentPresetReference(request)),
+    )
+    handleLibraryRequest('agent-presets:create', (event, request, capture) =>
+      presetReply(event, async () => {
+        if (capture) await checkPresetPhoto(capture.photoId)
+        return library!.createAgentPreset(request, capture)
+      }),
+    )
+    handleLibraryRequest('agent-presets:update', (event, request, capture) =>
+      presetReply(event, async () => {
+        if (capture) await checkPresetPhoto(capture.photoId)
+        return library!.updateAgentPreset(request, capture)
+      }),
+    )
+    handleLibraryRequest('agent-presets:duplicate', (event, request) =>
+      presetReply(event, () => library!.duplicateAgentPreset(request)),
+    )
+    handleLibraryRequest('agent-presets:delete', (event, request) =>
+      presetReply(event, () => library!.deleteAgentPreset(request)),
+    )
+    handleLibraryRequest('presets:list', (event, query) =>
+      presetReply(event, () => library!.listPresets(query)),
+    )
+    handleLibraryRequest('presets:get', (event, id) =>
+      presetReply(event, () => library!.getPreset(id)),
+    )
+    handleLibraryRequest('presets:create', (event, request) =>
+      presetReply(event, () => library!.createPreset(request)),
+    )
+    handleLibraryRequest('presets:update', (event, request) =>
+      presetReply(event, () => library!.updatePreset(request)),
+    )
+    handleLibraryRequest('presets:delete', (event, request) =>
+      presetReply(event, () => library!.deletePreset(request)),
+    )
     handleLibraryRequest('presets:prepare', async (event, request) => {
       trusted(event)
       try {

@@ -1,3 +1,4 @@
+import type { AgentBatchController } from '../hooks/useAgentPresetBatch'
 import { Aperture, Scaling } from 'lucide-react'
 import { Upscaling } from './Upscaling'
 import { DepthBlur } from './DepthBlur'
@@ -40,6 +41,11 @@ import {
   WandSparkles,
 } from 'lucide-react'
 import { Presets } from './Presets'
+import type {
+  AgentPreset,
+  AgentPresetSource,
+  AgentPresetImage,
+} from '../../../shared/agent-presets'
 import { EditCheckpoints } from './EditCheckpoints'
 import type { EditCheckpointsController } from '../hooks/useEditCheckpoints'
 import { Masks } from './Masks'
@@ -47,7 +53,7 @@ import type { MasksController } from '../hooks/useMasks'
 import type { RetouchController } from '../hooks/useRetouch'
 import { Retouch } from './Retouch'
 import { hasMaskedTexture } from '../../../shared/masked-texture'
-import type { EditingPreset, PresetWorkspace } from '../../../shared/presets'
+import type { EditingPreset, PresetPanelWorkspace } from '../../../shared/presets'
 import { CropControls } from './CropControls'
 import type { CropController } from '../hooks/useCrop'
 import type { Photo } from '../../../shared/contracts'
@@ -81,7 +87,11 @@ export function Inspector({
   presets,
   onPresetsChange,
   selectionCount,
+  batch,
   onApplyPreset,
+  captureAgentSource,
+  onDraftInConsole,
+  onUseAgentPreset,
   masks,
   retouch,
   depth,
@@ -113,9 +123,13 @@ export function Inspector({
   whiteBalancePicker: WhiteBalancePickerController
   crop: CropController
   toneCurves: ToneCurvesController
-  presets: PresetWorkspace
-  onPresetsChange: (state: PresetWorkspace) => void
+  presets: PresetPanelWorkspace
+  onPresetsChange: (state: PresetPanelWorkspace) => void
   selectionCount: number
+  batch: AgentBatchController
+  captureAgentSource: () => Promise<AgentPresetImage>
+  onUseAgentPreset: (preset: AgentPreset, reference?: AgentPresetImage) => void
+  onDraftInConsole: (source: AgentPresetSource) => void
   onApplyPreset: (preset: EditingPreset, selection: boolean) => Promise<void>
 }) {
   const navigation = useRef(0)
@@ -394,10 +408,14 @@ export function Inspector({
               active={group === 'presets' && !suspended}
               photoId={photo?.id ?? null}
               selectionCount={selectionCount}
+              batch={batch}
               blocked={suspended || crop.active || crop.pending}
               state={presets}
               onState={onPresetsChange}
               onApply={onApplyPreset}
+              captureAgentSource={captureAgentSource}
+              onDraftInConsole={onDraftInConsole}
+              onUseAgentPreset={onUseAgentPreset}
             />
           </TabPanel>
           <TabPanel id="versions" active={group === 'versions'}>

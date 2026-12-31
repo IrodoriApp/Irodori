@@ -9,6 +9,14 @@ import type {
 } from '../../shared/agent'
 import { retouchUuid } from '../../shared/retouch'
 import { agentRetouchTools, agentTools } from './policy'
+import { presetName } from '../../shared/presets'
+import { AgentPresetBatch, prepareBatchTool, nextPhotoTool, finishPhotoTool } from './preset-batch'
+import {
+  AgentPresetRun,
+  applyBaseTool,
+  permitsLaterPresetUse,
+  type AgentPresetAccess,
+} from './preset-use'
 
 type RetouchTool = (typeof agentRetouchTools)[number]
 const retouchTools: ReadonlySet<string> = new Set(agentRetouchTools)
@@ -55,9 +63,25 @@ interface FrozenRequest {
   preparations: Map<string, 'export' | 'paste' | 'preset'>
   selectionProposals: Set<string>
   comparisons: Map<string, string>
+  presetUse?: AgentPresetRun
+  batch?: AgentPresetBatch
+  presetStoreRevision?: number
+  preset: { inspection?: { revision: number; sha256: string }; busy: boolean; submitted: boolean }
   retouch?: AgentRetouchDraft
   retouchWorking: boolean
   retouchAttempted: boolean
+}
+
+function requirePresetSource(context: EditorContextSnapshot, photoId: unknown) {
+  if (
+    context.workspace !== 'editor' ||
+    typeof photoId !== 'string' ||
+    context.activePhotoId !== photoId ||
+    context.transient.crop ||
+    context.transient.retouch ||
+    context.transient.presetBlocked
+  )
+    throw new Error('Finish pending work on the active Editor photo and submit a fresh request.')
 }
 
 // Carry provenance through asynchronous commits (including paste and preset jobs), not
@@ -69,6 +93,7 @@ export const isLiveAgentCall = () => executingTurn.getStore()?.aborted === false
 export class AgentRequestGate {
   private current?: FrozenRequest
   private beginning: Promise<unknown> = Promise.resolve()
+  private interruptions = 0
   private starting = 0
   private pending = new Set<Promise<unknown>>()
   private tasks = new Set<string>()
@@ -79,49 +104,81 @@ export class AgentRequestGate {
   get active() {
     return this.starting > 0 || !!this.current || this.pending.size > 0
   }
+  get activeBatchId() {
+    return this.current?.batch?.activeId
+  }
   private accepting = true
   private turn?: { sessionId: string; turnId: string }
   constructor(
-    private capture: () => Promise<EditorContextSnapshot>,
+    private capture: (purpose: 'submit' | 'managed-preset') => Promise<EditorContextSnapshot>,
     private revision: (id: string) => Promise<number>,
     readonly development: boolean,
     private conversation: (id: string) => Promise<void> = async () => {},
     private folderAccess?: FolderAccess,
+    private presetAccess?: AgentPresetAccess,
   ) {}
 
   begin(sessionId: unknown, turnId: unknown): Promise<EditorContext> {
     this.starting++
+    const interruptions = this.interruptions
     const work = this.beginning
-      .then(() => this.beginNow(sessionId, turnId))
+      .then(() => this.beginNow(sessionId, turnId, interruptions))
       .finally(() => {
         this.starting--
       })
     this.beginning = work.catch(() => {})
     return work
   }
-  private async beginNow(sessionId: unknown, turnId: unknown) {
+  private async beginNow(sessionId: unknown, turnId: unknown, interruptions: number) {
     if (
       !this.accepting ||
+      interruptions !== this.interruptions ||
       typeof sessionId !== 'string' ||
       !/^[a-f0-9-]{36}$/.test(sessionId) ||
       typeof turnId !== 'string' ||
       turnId.length > 200
     )
       throw new Error('Invalid or stopped agent request.')
-    this.end()
+    this.clearTurn()
     await this.drain()
+    if (!this.accepting || interruptions !== this.interruptions)
+      throw new Error('The conversation stopped.')
     this.controller = new AbortController()
-    const context = await this.capture()
-    if (!this.accepting) throw new Error('The conversation stopped.')
+    const signal = this.signal
+    const context = structuredClone(await this.capture('submit'))
+    if (!this.accepting || signal.aborted) throw new Error('The conversation stopped.')
     if (context.transient.crop)
       throw new Error('Apply or cancel the crop, then submit the request again.')
+    const attachment = context.agentPresetUse
+    let batch: AgentPresetBatch | undefined
+    if (context.agentPresetBatch) {
+      if (
+        !this.presetAccess ||
+        attachment ||
+        context.agentPresetDraft ||
+        context.workspace !== 'editor' ||
+        context.transient.retouch ||
+        context.transient.presetBlocked
+      )
+        throw new Error('Finish pending work and attach just one Agent Preset batch in Editor.')
+      batch = new AgentPresetBatch(context.agentPresetBatch, this.presetAccess, this.revision)
+      // The reviewed plan replaces the ordinary folder, selection and active-photo authority.
+      context.folderId = undefined
+      context.inspection = undefined
+      context.activePhotoId = null
+      context.selectedIds = batch.start.targets.map((t) => t.photoId)
+    }
+    if (attachment && context.agentPresetDraft)
+      throw new Error('Choose either a preset draft or a preset to use.')
     const ids = new Set([
-      ...context.selectedIds,
+      ...(attachment ? [] : context.selectedIds),
       ...(context.activePhotoId ? [context.activePhotoId] : []),
     ])
     const targets = new Map<string, Revision>()
+    for (const { photoId, revision } of batch?.start.targets ?? [])
+      targets.set(photoId, { revision, conflicted: false, refreshed: false })
     let folder: FrozenRequest['folder']
-    if (context.folderId !== undefined && this.folderAccess) {
+    if (!attachment && context.folderId !== undefined && this.folderAccess) {
       if (!/^[a-f0-9]{64}$/.test(context.folderId)) throw new Error('Invalid editor folder.')
       const snapshot = this.folderAccess.snapshot(context.folderId)
       const index = snapshot.photos.findIndex((photo) => photo.photoId === context.activePhotoId)
@@ -139,11 +196,34 @@ export class AgentRequestGate {
       if (targets.has(id)) continue
       targets.set(id, { revision: await this.revision(id), conflicted: false, refreshed: false })
     }
+    if (context.agentPresetDraft) {
+      const { photoId, expectedRevision } = context.agentPresetDraft
+      requirePresetSource(context, photoId)
+      if (targets.get(photoId)?.revision !== expectedRevision)
+        throw new Error('The photo changed. Request a fresh Agent Preset draft.')
+    }
+    let presetUse: AgentPresetRun | undefined
+    if (attachment) {
+      requirePresetSource(context, attachment.photoId)
+      if (!this.presetAccess) throw new Error('Agent Presets are unavailable.')
+      presetUse = AgentPresetRun.attached(this.presetAccess, attachment, {
+        photoId: attachment.photoId,
+        revision: targets.get(attachment.photoId)!.revision,
+      })
+    }
+    const presetStoreRevision =
+      !attachment &&
+      !context.agentPresetDraft &&
+      context.workspace === 'editor' &&
+      context.activePhotoId
+        ? this.presetAccess?.revision()
+        : undefined
     if (!this.accepting) throw new Error('The conversation stopped.')
     await this.conversation(sessionId)
+    if (!this.accepting || signal.aborted) throw new Error('The conversation stopped.')
     this.turn = { sessionId, turnId }
     this.current = {
-      context: structuredClone(context),
+      context,
       requestId: randomUUID(),
       targets,
       folder,
@@ -151,10 +231,45 @@ export class AgentRequestGate {
       preparations: new Map(),
       selectionProposals: new Set(),
       comparisons: new Map(),
+      presetUse,
+      batch,
+      presetStoreRevision,
+      preset: { busy: false, submitted: false },
       retouchWorking: false,
       retouchAttempted: false,
     }
+    if (presetUse) this.restrictToActive(this.current)
     return this.context()
+  }
+
+  private restrictToActive(request: FrozenRequest) {
+    const id = request.context.activePhotoId!
+    request.targets = new Map([[id, request.targets.get(id)!]])
+    request.context.selectedIds = [id]
+    request.folder = undefined
+    request.context.inspection = undefined
+    request.presetStoreRevision = undefined
+  }
+
+  /** Only the submission hook can acknowledge its own accepted attachment. */
+  async acceptPresetAttachment(sessionId: unknown, turnId: unknown, requestId: unknown) {
+    const current = this.current
+    if (
+      (!current?.presetUse && !current?.batch) ||
+      !this.presetAccess ||
+      current.requestId !== requestId ||
+      sessionId !== this.turn?.sessionId ||
+      turnId !== this.turn?.turnId
+    )
+      throw new Error('This Agent Preset attachment is stale.')
+    await (current.batch ?? current.presetUse!).accept(this.presetAccess)
+    if (current !== this.current) throw new Error('The request ended during submission.')
+  }
+
+  agentPresetUse() {
+    const use = this.current?.batch?.current?.use ?? this.current?.presetUse
+    if (!use) throw new Error('No Agent Preset was chosen for this request.')
+    return use.read()
   }
 
   context(offset = 0): EditorContext {
@@ -179,6 +294,11 @@ export class AgentRequestGate {
         },
       }),
       active: value.context.activePhotoId ? target(value.context.activePhotoId) : null,
+      ...(value.presetUse && { agentPresetUse: value.presetUse.context }),
+      ...(value.batch && { agentPresetBatch: value.batch.context }),
+      ...(value.context.agentPresetDraft && {
+        agentPresetDraft: { ...value.context.agentPresetDraft },
+      }),
       selection: value.context.selectedIds.slice(offset, next).map(target),
       selectionTotal: value.context.selectedIds.length,
       offset,
@@ -277,6 +397,92 @@ export class AgentRequestGate {
       )
     if (!(agentTools as readonly string[]).includes(operation))
       throw new Error('This tool is unavailable in the photo console.')
+    if (request.batch)
+      return request.batch.run(operation, args, () =>
+        this.performTool(request, operation, args, execute),
+      )
+    if (operation === nextPhotoTool || operation === finishPhotoTool)
+      throw new Error('Attach a reviewed Agent Preset batch first.')
+    if (operation === prepareBatchTool) {
+      const { selectedIds, workspace, transient } = request.context
+      const revision = request.presetStoreRevision
+      const access = this.presetAccess
+      // Asking for a selection review never grants authority to edit the selection directly.
+      if (
+        !access?.batch ||
+        revision === undefined ||
+        request.presetUse ||
+        workspace !== 'editor' ||
+        transient.presetBlocked ||
+        transient.retouch ||
+        !selectedIds.length
+      )
+        throw new Error('Select photos in Editor and request a batch review in a new prompt.')
+      request.paused = true
+      const { preset } = access.read({
+        name: presetName(args.name),
+        expectedStoreRevision: revision,
+      })
+      const mode = args.mode
+      if (mode !== 'sample' && mode !== 'selection')
+        throw new Error('Choose a sample or the whole selection.')
+      await access.batch.prepare(
+        { presetId: preset.id, expectedPresetRevision: preset.revision, photoIds: selectedIds },
+        mode,
+        this.signal,
+      )
+      return { status: 'review', mode, selectionTotal: selectedIds.length } as T
+    }
+    return this.performTool(request, operation, args, execute)
+  }
+  private async performTool<T>(
+    request: FrozenRequest,
+    operation: string,
+    args: Record<string, unknown>,
+    execute: () => Promise<T>,
+  ): Promise<T> {
+    const comparisonCleanup = operation === 'irodori_dispose_edit_comparison'
+    const active = request.context.activePhotoId
+    if (!request.batch && !request.presetUse && operation === 'irodori_use_agent_preset') {
+      requirePresetSource(request.context, args.photoId)
+      if (!this.presetAccess || request.presetStoreRevision === undefined || !active)
+        throw new Error('Start a new Agent Preset request on the current photo.')
+      const revision = request.targets.get(active)!.revision
+      if (revision !== args.expectedRevision)
+        throw new Error('Agent Preset target revision conflict.')
+      try {
+        request.presetUse = AgentPresetRun.named(
+          this.presetAccess,
+          args.name,
+          request.presetStoreRevision,
+          { photoId: active, revision },
+        )
+      } catch (error) {
+        // A missing or replaced look must not fall through to ordinary photo tools.
+        request.paused = true
+        throw error
+      }
+      this.restrictToActive(request)
+    } else if (!permitsLaterPresetUse(operation, args.photoId, active)) {
+      // Decide before awaiting any tool, including concurrent writes on other photos.
+      request.presetStoreRevision = undefined
+    }
+    const presetUse = request.batch?.current?.use ?? request.presetUse
+    if (operation === applyBaseTool && !presetUse)
+      throw new Error('Start an Agent Preset request with a linked Settings preset first.')
+    if (presetUse) {
+      const action = presetUse.authorize(
+        operation,
+        args,
+        request.batch?.current?.revision ?? request.targets.get(active!)!.revision,
+      )
+      if (action === 'replay') return presetUse.applyBase(args.expectedRevision as number, execute)
+    }
+    if (
+      operation === 'irodori_inspect_agent_preset_source' ||
+      operation === 'irodori_draft_agent_preset'
+    )
+      return this.performPreset(request, args, operation === 'irodori_draft_agent_preset', execute)
     const presetSource = (
       args.presetRequest as
         { source?: { photoId?: unknown; referencePhotoId?: unknown } } | undefined
@@ -296,12 +502,14 @@ export class AgentRequestGate {
       const known = request.targets.get(id)!
       const actual = await this.revision(id)
       if (actual !== known.revision) {
+        if (request.batch) request.batch.conflict()
         if (known.refreshed) {
           request.paused = true
           throw new Error(
             'Edits changed again. Paused to preserve newer manual work; submit a new request.',
           )
         }
+        request.presetUse?.manualChange()
         known.conflicted = true
         if (operation !== 'irodori_get_edits')
           throw new Error('Revision conflict. Refresh confirmed edits and retry once.')
@@ -339,9 +547,14 @@ export class AgentRequestGate {
       !request.selectionProposals.has(String(args.proposalId))
     )
       throw new Error('This selection proposal does not belong to the current request.')
-    const result = isRetouchTool(operation)
-      ? await this.performRetouch(request, operation, args, execute)
-      : await execute()
+    const result =
+      operation === applyBaseTool
+        ? await presetUse!.applyBase(args.expectedRevision as number, execute)
+        : isRetouchTool(operation)
+          ? await this.performRetouch(request, operation, args, execute)
+          : await execute()
+    request.batch?.confirmed(operation, result)
+    presetUse?.confirmed(operation, args, result)
     if (result && typeof result === 'object') {
       const value = result as { id?: string; taskId?: string; photoId?: string; revision?: number }
       if (
@@ -378,11 +591,75 @@ export class AgentRequestGate {
         !checkpointMetadata &&
         value.photoId &&
         typeof value.revision === 'number' &&
-        request.targets.has(value.photoId)
+        request.targets.has(value.photoId) &&
+        value.revision >= request.targets.get(value.photoId)!.revision
       )
         request.targets.get(value.photoId)!.revision = value.revision
     }
     return result
+  }
+
+  get inspectedPresetHash() {
+    const inspection = this.current?.preset.inspection
+    if (!inspection) throw new Error('Inspect the current photo for this draft first.')
+    return inspection.sha256
+  }
+
+  /** Recheck after rendering too. The user can navigate or finish manual edits while Codex works. */
+  async checkPresetSource(requestId: string, photoId: string, expectedRevision: number) {
+    const request = this.current
+    if (!request || request.requestId !== requestId || request.paused)
+      throw new Error('The request stopped before execution.')
+    requirePresetSource(await this.capture('managed-preset'), photoId)
+    if ((await this.revision(photoId)) !== expectedRevision)
+      throw new Error('The photo changed. Request a fresh Agent Preset draft.')
+    if (request !== this.current || request.paused)
+      throw new Error('The request stopped before execution.')
+  }
+
+  private async performPreset<T>(
+    request: FrozenRequest,
+    args: Record<string, unknown>,
+    submit: boolean,
+    execute: () => Promise<T>,
+  ): Promise<T> {
+    const { photoId, expectedRevision } = args
+    const { context, preset } = request
+    requirePresetSource(context, photoId)
+    if (preset.busy || preset.submitted)
+      throw new Error('An Agent Preset draft is already in progress or submitted for this request.')
+    if (
+      typeof photoId !== 'string' ||
+      typeof expectedRevision !== 'number' ||
+      request.targets.get(photoId)?.revision !== expectedRevision ||
+      (context.agentPresetDraft && context.agentPresetDraft.expectedRevision !== expectedRevision)
+    )
+      throw new Error('The photo changed. Request a fresh Agent Preset draft.')
+    if (submit && preset.inspection?.revision !== expectedRevision)
+      throw new Error('Inspect the current photo for this draft first.')
+    preset.busy = true
+    if (!submit) preset.inspection = undefined
+    try {
+      await this.checkPresetSource(request.requestId, photoId, expectedRevision)
+      const result = await execute()
+      if (submit) preset.submitted = true
+      else {
+        await this.checkPresetSource(request.requestId, photoId, expectedRevision)
+        const receipt = result as { photoId?: string; expectedRevision?: number; sha256?: string }
+        if (
+          this.current !== request ||
+          receipt?.photoId !== photoId ||
+          receipt.expectedRevision !== expectedRevision ||
+          !receipt.sha256 ||
+          !/^[a-f0-9]{64}$/.test(receipt.sha256)
+        )
+          throw new Error('The inspection changed. Request a fresh Agent Preset draft.')
+        preset.inspection = { revision: expectedRevision, sha256: receipt.sha256 }
+      }
+      return result
+    } finally {
+      preset.busy = false
+    }
   }
 
   private async performRetouch<T>(
@@ -477,6 +754,12 @@ export class AgentRequestGate {
       (sessionId !== this.turn?.sessionId || turnId !== this.turn?.turnId)
     )
       return
+    // Console Stop also invalidates submissions queued behind an admitted write.
+    if (sessionId === undefined) this.interruptions++
+    this.clearTurn()
+  }
+  private clearTurn() {
+    this.current?.batch?.stop()
     this.current = undefined
     this.controller.abort()
   }

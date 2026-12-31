@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { startEditorEndpoint } from '../src/main/editor-endpoint'
-import { agentDepthTools, agentRetouchTools } from '../src/main/agent/policy'
+import { agentDepthTools, agentPresetPhotoTools, agentRetouchTools } from '../src/main/agent/policy'
 import { AgentRequestGate } from '../src/main/agent/request-gate'
 import { readAgentPresentationContext } from '../src/main/agent/presentation-context'
 import type { PhotoLibrary } from '../src/main/library'
@@ -70,7 +70,62 @@ for (const managed of [false, true])
         })
       const listed = (await client.listTools()).tools
       const validator = new AjvJsonSchemaValidator()
-      const consoleOnly = new Set<string>([...agentDepthTools, ...agentRetouchTools])
+      const consoleOnly = new Set<string>([
+        ...agentDepthTools,
+        ...agentRetouchTools,
+        ...agentPresetPhotoTools,
+      ])
+      for (const name of agentPresetPhotoTools) {
+        expect(listed.some((tool) => tool.name === name)).toBe(managed)
+        if (!managed) {
+          const response = await fetch(`http://127.0.0.1:${connection.port}/editor`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${connection.token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ operation: name, photoId, expectedRevision: revision }),
+          })
+          expect(response.status).toBe(400)
+          expect((await response.json()).error).toContain('managed Irodori Console')
+        }
+      }
+      expect(listed.some((tool) => tool.name === 'irodori_agent_accept_preset_attachment')).toBe(
+        false,
+      )
+      const update = listed.find((tool) => tool.name === 'irodori_update_edits')!
+      expect(Object.hasOwn(update.inputSchema.properties!, 'refineLinkedSettings')).toBe(managed)
+      if (request) {
+        const usePreset = listed.find((tool) => tool.name === 'irodori_use_agent_preset')!
+        const validate = validator.getValidator(usePreset.inputSchema as JsonSchemaType)
+        const target = { requestId: request.requestId, photoId, expectedRevision: revision }
+        const base = listed.find((tool) => tool.name === 'irodori_apply_agent_preset_base')!
+        const validateBase = validator.getValidator(base.inputSchema as JsonSchemaType)
+        expect(validateBase(target).valid).toBe(true)
+        expect(validateBase({ ...target, presetId: crypto.randomUUID() }).valid).toBe(false)
+        expect(validateBase({ ...target, groups: ['color'] }).valid).toBe(false)
+        expect(validateBase({ photoId, expectedRevision: revision }).valid).toBe(false)
+        expect((await call(base.name, { photoId, expectedRevision: revision })).isError).toBe(true)
+        expect(validate(target).valid).toBe(true)
+        expect(validate({ ...target, name: 'Japan 2026' }).valid).toBe(true)
+        for (const invalid of [
+          { ...target, name: '' },
+          { ...target, instructions: 'override' },
+          { ...target, presetId: crypto.randomUUID() },
+          { ...target, expectedRevision: -1 },
+          { photoId, expectedRevision: revision },
+        ])
+          expect(validate(invalid).valid).toBe(false)
+        expect(
+          (
+            await call('irodori_use_agent_preset', {
+              ...target,
+              name: 'Japan 2026',
+              instructions: 'override',
+            })
+          ).isError,
+        ).toBe(true)
+      }
       for (const topic of editingGuidanceTopics)
         for (const example of getEditingGuidance({ topic }).examples) {
           const tool = listed.find((tool) => tool.name === example.tool)

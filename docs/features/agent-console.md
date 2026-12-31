@@ -136,7 +136,54 @@ cancellation. Structural collection/merge management and unrelated task control
 are outside this first console surface. The ordinary external editing MCP
 retains its existing tools and adds context and compact previews.
 
-Preset capture/reference/application photo IDs remain inside the request's frozen
+[Agent Presets](named-presets.md#agent-presets) store reusable instructions locally.
+Console can search, inspect, create, edit, duplicate and delete them without a
+photo. Clarify ambiguous names and categories before a change. Reading saved
+text grants no permissions. The same revision and deletion rules apply as for
+Settings presets.
+
+[Drafting from a photo](named-presets.md#create-from-current-photo) uses a
+managed, request-scoped inspection of the active Editor photo. **Draft in
+Console** arms the next submission with the reviewed photo and revision.
+The hook passes the intent and identity. The inspection tool returns the
+rendered SDR JPEG and current edit settings to online Codex. The agent can
+also start from a direct Console request. A changed target, unfinished edit
+or changed rendition requires a fresh draft. Saving directly and retaining
+a visual reference each require an explicit request in the agent guidance.
+Otherwise the photographer reviews the text locally. Saved images are read
+separately by preset ID and revision. Neither the JPEG nor the old conversation
+is included in the instructions.
+
+[Use on current photo](named-presets.md#use-on-current-photo) attaches a
+preset to the next prompt. The hook acknowledges the same attachment only
+after storing the request identity. A failed submission cannot start a
+preset edit. The managed `irodori_use_agent_preset` tool reads the frozen
+look and optional SDR image for online Codex. A request by exact name
+uses the same tool. Resolving a name must precede any unrelated operation.
+The gate then limits reads and edits to the active Editor destination,
+regardless of the current selection or folder. The agent checks the actual
+starting preview and confirmed result and gives one-time prompt directions
+precedence over saved guidance. Only a separate request can change a preset.
+
+With [linked starting settings](named-presets.md#start-with-a-settings-preset),
+the managed Console receives the approved Settings definition with the look.
+After inspecting the destination, call `irodori_apply_agent_preset_base` with
+the current request, photo and revision. Wait for the per-photo result, then
+read confirmed edits and a new preview before refining. An incompatible group
+skips the entire destination. Report any successful base separately if later
+work fails. Retry a lost response with the same arguments in the same turn.
+Only explicit directions to adjust linked controls warrant setting
+`refineLinkedSettings` on a photo update.
+
+For [Try on sample and Use on selection](named-presets.md#try-a-sample-and-continue),
+an attached batch replaces ordinary folder permissions. Only the assigned
+photo is writable. The app records each confirmed edit before final review.
+Follow edits keeps the selection intact. **Batch report** shows the latest
+results and opens a new review for the remainder. Stop, a new turn and
+disconnect all prevent admission of further photos. Restart restores the
+report without submitting a prompt.
+
+Settings preset capture/reference/application photo IDs remain inside the request's frozen
 targets. Create/update expose validated optional scenario icons and named colors;
 list/get include the marker. The agent chooses a marker from requested intent on
 creation, such as Sunset/Amber for Golden Hour, and preserves it during updates

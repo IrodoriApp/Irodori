@@ -6,6 +6,28 @@ the behavior and contracts of its controls.
 
 Continuous scrolling is the default for collections in Irodori. Future collections must use the shared collection controller and declare their identity and ordering, availability, selection semantics, loading and retry behavior, recovery state, and focused verification. Do not add page-number controls or a separate pagination engine. Bounded transport chunks are not UI pages.
 
+The [Settings and Agent preset lists](features/named-presets.md#agent-presets)
+each use the shared controller with a separate store revision, normalized
+name/ID order and 60-row chunks. Both work without an active photo. Search,
+selection and ID/index/inset anchors recover independently. Loading and Retry
+stay local to the list. Selecting a row inspects it. Saved instructions scroll
+separately. Check `presets-ui` and `agent-presets-ui`.
+
+The **Starting settings** chooser uses that same Settings list, ordering,
+chunk size, revision checks and retry behavior. It works offline without a
+photo. Search clears its tentative selection. Reading a row shows its groups
+and values. Only linking a revision changes the draft. Closing the chooser
+discards its search, selection and scroll position without moving either
+inspector list. Check `agent-preset-settings-ui`.
+
+The [batch review and report](features/named-presets.md#try-a-sample-and-continue)
+use the plan ID and filename search with the shared controller. Rows
+follow the original selection order and retain excluded photos with reasons.
+The list loads 60 rows per chunk from the checked plan, pins its active row,
+and offers local retry. Sample marks survive filtering independently of the
+workspace selection. Search, focus and scroll are local to the dialog.
+Only the latest accepted report survives restart. Check `agent-preset-batch-ui`.
+
 The [Versions collection](features/edit-checkpoints.md) uses that same controller
 with the active photo ID, checkpoint store revision, and descending creation
 time/ID order. Reads contain at most 60 summaries. Row selection only inspects;

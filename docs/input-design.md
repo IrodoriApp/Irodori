@@ -67,6 +67,36 @@ format change show warnings before **Download** and again before **Restart &
 update**. **Later** on a ready package closes the panel and keeps the package.
 A save retry has no restart authority. Public offers remain manual.
 
+In [Agent Presets](features/named-presets.md#agent-presets), Left/Right moves
+between categories when the tabs have focus. Up/Down and Home/End inspect
+entries in the focused list. The saved instructions have their own Tab stop
+and Select All stays inside that text. The dialog's multiline editor keeps
+native selection, line breaks and text Undo/Redo. **Draft in Console** hands
+focus to the connected terminal. Submit a prompt to continue or choose
+**Cancel draft**. The app does not paste or send text. Reference settings
+are read-only and have their own focus and selection scope. Escape discards
+an unsaved review or replacement after any open marker picker closes.
+
+**Choose Settings preset…** opens a modal with focus in search. Navigate
+the list with Up/Down or Home/End. The group values have a separate Tab
+stop for selection and copying. Escape clears a populated native search
+field first. Closing the chooser restores focus to its opener. Linking a
+revision or choosing **Detach** edits only the draft until **Save preset**.
+
+**Use on current photo** focuses the connected terminal or the connection
+action. The attached name and filename share a selectable Tab stop. **Remove
+preset** returns focus to Console. Closing Console, switching photos or
+leaving Editor clears the pending attachment. A successful prompt consumes
+it once. Neither attachment action sends keystrokes or changes the selection.
+
+In **Try on sample**, focus the photo list and move with Up/Down, Home/End
+or Page Up/Page Down. Space toggles a photo once per press. Search and
+**Temporary instructions** retain native field editing. Tab reaches the
+selected row's copyable details. Escape closes the review without attaching.
+The approved list stays fixed across photo navigation. Closing Console,
+leaving Editor or choosing **Remove preset** disarms it. **Stop** interrupts
+the current run. **Review remaining** opens another review without starting it.
+
 In the [workspace error banner](design-system.md#workspace-errors), Tab reaches
 **Details** and **Dismiss**. The expanded diagnostic is a separate Tab stop:
 Select All and Copy apply to its text, not the action labels. Explicit dismissal

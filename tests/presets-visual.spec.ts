@@ -38,8 +38,8 @@ test(
     })
     await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([1100, 700])
     await activateButton(page.getByTestId('console-toggle'))
-    await activateButton(page.getByRole('tab', { name: 'Geometry', exact: true }))
-    await page.getByRole('tab', { name: 'Geometry', exact: true }).press('ArrowDown')
+    await activateButton(page.getByRole('tab', { name: 'Upscaling', exact: true }))
+    await page.getByRole('tab', { name: 'Upscaling', exact: true }).press('ArrowDown')
     await expect(page.getByRole('tab', { name: 'Presets', exact: true })).toBeFocused()
     await expect(page.getByRole('tab', { name: 'Presets', exact: true })).toHaveAttribute(
       'aria-selected',

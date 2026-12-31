@@ -84,6 +84,16 @@ export class AgentSessions {
   hasActiveRequest() {
     return !!this.transition || !!this.gate?.active
   }
+  hasActiveBatch() {
+    return !!this.gate?.activeBatchId
+  }
+  async cancelBatch(id: string) {
+    const gate = this.gate
+    if (!id || gate?.activeBatchId !== id)
+      throw new Error('This Agent Preset batch is no longer active.')
+    this.interrupt(this.state.sessionId)
+    await gate.drain()
+  }
   private update(status: AgentSessionState['status'], message: string) {
     this.state = { ...this.state, status, message, resumable: !!this.conversation }
     this.options.onState({ ...this.state })

@@ -1294,6 +1294,7 @@ export function useMasks(
     committingNumeric: !!numericCommit,
     gesturing: !!draft || !!activeRangeSession,
     drawing: !!draft?.stroke,
+    movingGradient: !!draft?.gradient && !draft.gradientInput,
     strokeDraft:
       draft && draft.photoId === photoId && draft.revision === state?.revision
         ? draft.stroke

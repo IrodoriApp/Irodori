@@ -3,7 +3,7 @@ import type { CollectionAnchor } from './collections'
 import type { Photo, PhotoReference } from './contracts'
 import type { ColorRangeId } from './color-mixer'
 import type { GradingToneId } from './color-grading'
-import { DEFAULT_PRESET_WORKSPACE, type PresetWorkspace } from './presets'
+import { DEFAULT_PRESET_WORKSPACE, type PresetPanelWorkspace } from './presets'
 
 export const CONSOLE_HEIGHT_MIN = 120
 export const CONSOLE_HEIGHT_MAX = 1600
@@ -154,7 +154,7 @@ export interface WorkspaceState {
   colorTab: ColorTab
   hoverControls: boolean
   creativeColor: CreativeColorSelection
-  presets: PresetWorkspace
+  presets: PresetPanelWorkspace
   masks: MaskWorkspace
   preview: PreviewViewState | null
 }

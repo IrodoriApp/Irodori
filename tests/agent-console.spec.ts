@@ -1,12 +1,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { copyFile, mkdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { copyFile, mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test, expect } from './electron.fixture'
 import { activateButton } from './button.helpers'
 import { setEditorContentSize } from './editor-window-size.helpers'
 import { importPhotos } from './import.helpers'
-import { agentCliFixture, runAgentHook } from './agent-cli.helpers'
+import { runAgentHook } from './agent-cli.helpers'
 import {
   config,
   feed,
@@ -16,49 +15,9 @@ import {
   updateActions,
 } from './desktop-updates.helpers'
 import { agentTools } from '../src/main/agent/policy'
-import type { ElectronApplication, Page } from '@playwright/test'
+import { configureManagedConsole as configure, managedTransport } from './managed-console.helpers'
 import { openInspectorTool } from './inspector.helpers'
 import { foregroundTest } from './foreground'
-
-async function configure(irodori: { app: ElectronApplication; page: Page; userDataDir: string }) {
-  const executable = await agentCliFixture(irodori.userDataDir)
-  await irodori.app.evaluate(({ dialog }, path) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
-  }, executable)
-  expect(await irodori.page.evaluate(() => window.irodori.chooseAgentExecutable())).toBe(true)
-  await activateButton(irodori.page.getByTestId('console-toggle'))
-  await activateButton(irodori.page.getByRole('button', { name: 'Connect Codex', exact: true }))
-  await expect(irodori.page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
-  const file = join(irodori.userDataDir, 'agent/workspace/fixture-connection.json')
-  await expect
-    .poll(async () => {
-      try {
-        return JSON.parse(await readFile(file, 'utf8')).session
-      } catch {
-        return null
-      }
-    })
-    .toBeTruthy()
-  const fixture = JSON.parse(await readFile(file, 'utf8'))
-  const env = {
-    IRODORI_AGENT_CONNECTION: JSON.stringify(fixture.connection),
-    IRODORI_AGENT_REQUEST: join(irodori.userDataDir, 'agent/workspace/request.json'),
-    IRODORI_AGENT_TOOLS: JSON.stringify(agentTools),
-  }
-  return { fixture, env }
-}
-
-function managedTransport(env: Record<string, string>) {
-  return new StdioClientTransport({
-    command: process.execPath,
-    args: [resolve('out/main/editor-mcp.js')],
-    env: {
-      ...(process.env as Record<string, string>),
-      ...env,
-      IRODORI_PROFILE: '/nonexistent/wrong-instance',
-    },
-  })
-}
 
 test('one terminal survives close and workspace changes; restart waits for Resume or New conversation', async ({
   irodori,
@@ -416,7 +375,19 @@ test('Console lists and navigates the original folder, including unselected phot
       })),
     })
     expect((await call('irodori_list_folder_photos', { folderId: 'other' })).isError).toBe(true)
-    expect((await move(2)).structuredContent).toMatchObject({ photoId: c.id, index: 2 })
+    // Folder moves must leave the cursor alone while task details cover the browser.
+    const tasks = page.getByTestId('task-details')
+    if (!(await tasks.isVisible())) await activateButton(page.getByTestId('task-progress'))
+    await expect(tasks).toBeVisible()
+    const blocked = await move(2)
+    expect(blocked.isError).toBe(true)
+    expect(JSON.stringify(blocked.content)).toContain('Navigation interrupted')
+    await activateButton(page.getByRole('button', { name: 'Close task details' }))
+    await expect(tasks).toBeHidden()
+    await page.getByRole('textbox', { name: 'Codex terminal' }).focus()
+    const forward = await move(2)
+    expect(forward.isError, JSON.stringify(forward.content)).not.toBe(true)
+    expect(forward.structuredContent).toMatchObject({ photoId: c.id, index: 2 })
     await expect(filename).toHaveText(c.filename)
     expect((await move(1)).isError).toBe(true)
     expect((await move(-1)).structuredContent).toMatchObject({ photoId: b.id, index: 1 })
@@ -465,7 +436,9 @@ test('Follow edits tracks managed changes across the frozen selection without ta
   await importPhotos(irodori.app, page, undefined, true, 'keyboard')
   const [a, b] = (await page.evaluate(() => window.irodori.listPhotos())).photos
   await activateButton(page.getByTestId(`photo-card-${a.id}`))
-  await page.getByTestId(`photo-card-${b.id}`).click({ modifiers: ['Shift'] })
+  await expect(page.getByTestId(`photo-card-${a.id}`)).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByTestId(`photo-card-${a.id}`)).toHaveAttribute('aria-pressed', 'true')
+  await page.getByTestId(`photo-card-${b.id}`).press('Shift+Enter')
   await expect(page.getByTestId('selection-count')).toHaveText('2 selected')
   const { fixture, env } = await configure(irodori)
   const follow = page.getByRole('checkbox', { name: 'Follow edits' })
@@ -544,6 +517,9 @@ test(
   foregroundTest('Native terminal focus and compositor presentation require a foreground window.'),
   async ({ irodori }, info) => {
     const { page } = irodori
+    // Settle the column count before connecting. Intermediate width changes can
+    // otherwise scroll the selectable greeting and sign-in link out of view.
+    await setEditorContentSize(irodori.app, page, 1100, 800)
     const { fixture } = await configure(irodori)
     const clipboardBefore = await irodori.app.evaluate(({ clipboard }) => clipboard.readText())
     try {

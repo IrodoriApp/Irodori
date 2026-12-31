@@ -48,6 +48,38 @@ For a longer job, choose a specific **Photo folder** before sending your request
 
 With **Follow edits** on (the default), the Editor shows each photo as Codex saves a change. Uncheck it in the Console to browse independently. Neither browsing nor following changes the targets of a request already in progress.
 
+## Save instructions for the photo assistant
+
+In **Presets → Agent**, choose **+ New…**, enter a name and instructions, then choose **Save preset**. You can edit, duplicate or delete these instructions offline, even without a photo open. They stay on this device. In Console, try “Update my Night streets Agent Preset to keep shadows dark.” The online assistant can receive saved instructions when it reads them.
+
+To keep the look of a finished photo, choose **Presets → Agent → Create from current photo**. Check the SDR preview. Choose **Write instructions** to work offline, or **Draft in Console** and submit a prompt such as “Japan 2026. Keep the warm highlights, but choose exposure for each photo.” When Codex inspects the photo, it receives the rendered preview and edit settings online.
+
+Review the draft and choose **Save preset**. **Save visual reference** keeps a small local copy after the original is removed. You can also include read-only tone and color settings. Use **Edit…** to view, replace or remove that copy. Asking Console to inspect a saved reference sends the image to Codex.
+
+## Start with your saved settings
+
+For a repeatable palette, save your curves, mixer and grading in **Presets → Settings**. When creating or editing an Agent Preset, go to **Starting settings → Choose Settings preset…**. Pick the palette, review its groups and values, link the displayed revision and choose **Save preset**.
+
+You can also ask Console, “Link my Japan Colors Settings preset to Japan 2026. Keep the palette and adapt exposure for each photo.” The [linked settings](features/named-presets.md#start-with-a-settings-preset) supply actual adjustments. An optional reference photo is for comparison.
+
+If you change the palette, choose **Edit… → Review or replace…** and approve the new revision before using it. If you delete it, choose **Relink…** or **Detach**. Save to confirm.
+
+## Use a saved look on one photo
+
+1. Open the next photo in Editor. In **Presets → Agent**, select a saved look and choose **Use on current photo**.
+2. Check the name, filename, starting settings and optional SDR reference in Console. Connect Codex if prompted. **Remove preset** cancels the attachment without editing anything.
+3. Type “Use this look, but keep the sky cooler this time” and press Enter. Codex receives the instructions, linked settings, any saved reference and the photo previews it inspects online. It applies the linked groups together and preserves them unless you ask for changes. If a group is incompatible, it skips the photo. The request applies only to the current photo, even if several are selected. Your extra direction leaves the saved look unchanged.
+4. Review the result. **Stop** ends further edits. Each saved change has its own **Undo** and **Redo** step.
+
+You can also ask Console directly, “Use the Japan 2026 Agent Preset on this photo.” The [attachment](features/named-presets.md#use-on-current-photo) clears after one successful submission. To reuse exact adjustment values, choose **Presets → Settings**.
+
+## Try a look before editing an album
+
+1. Select the whole album. In **Presets → Agent**, choose the look and **Try on sample**. You can also ask Console, “Try Japan 2026 on a sample of my selection.”
+2. Check the exclusions and pick up to ten photos with different light or colors. Enter any **Temporary instructions**, choose **Attach sample** and submit a Console prompt. Online Codex inspects each photo and makes real, undoable edits. The sample stops for review.
+3. Inspect the results in **Batch report**. Edit the saved preset if needed. Choose **Review remaining** to return to the original selection, even after restart. The source and completed trials stay out. Confirm **Attach selection** and send a new prompt to continue.
+4. **Stop** keeps saved edits. Check the [per-photo results](features/named-presets.md#try-a-sample-and-continue) for unfinished work. **Use on selection** opens a fresh review of the current selection.
+
 ## Compare light and detail
 
 - Above the photo, click **Before** to see it without your adjustments and **After** to see your current edit. Before keeps your framing and lens corrections. Choose **Split** and drag the line left or right to compare the same detail. With the line focused, use the arrow keys to move it in 1% steps, or Home/End to reach either edge.

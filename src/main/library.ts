@@ -174,8 +174,26 @@ import {
   type ApplicationCommit,
 } from './edit-application-store'
 import { EditTransfers } from './edit-transfer'
+import { transferUnavailable } from '../shared/edit-transfer'
+import type { AgentBatchPhoto } from '../shared/agent-preset-batch'
 import { EditSaveFeedback } from './edit-save-feedback'
 import { PresetReadStore } from './preset-store'
+import { AgentPresetReadStore, type AgentPresetSelector } from './agent-preset-store'
+import {
+  type AgentPresetImage,
+  type AgentPresetSource,
+  type CreateAgentPresetRequest,
+  type DuplicateAgentPresetRequest,
+  type UpdateAgentPresetRequest,
+  agentPresetSettings,
+  validateAgentPresetSource,
+} from '../shared/agent-presets'
+import type { AgentPresetCapture, AgentPresetDraftRequest } from '../shared/agent-preset-draft'
+import {
+  approvedReference,
+  parseAgentPresetCapture,
+  parseAgentPresetDraft,
+} from './agent/preset-draft'
 import { EditCheckpointReadStore } from './edit-checkpoint-store'
 import { EditComparisons } from './edit-comparisons'
 import { Presets } from './presets'
@@ -187,6 +205,7 @@ import {
   type UpdatePresetRequest,
   type PresetRevisionRequest,
   type PresetApplicationRequest,
+  type EditingPreset,
 } from '../shared/presets'
 import { verifyExportEncoder } from './export/encoder'
 import { identity, sameFile } from './export/files'
@@ -349,6 +368,7 @@ export class PhotoLibrary {
   readonly merges: MergeReviews
   editTransfers!: EditTransfers
   private presets!: Presets
+  private agentPresets!: AgentPresetReadStore
   private checkpointStore!: EditCheckpointReadStore
   private checkpointRemovals = new Set<string>()
   depthBlur!: DepthBlurService
@@ -643,6 +663,7 @@ export class PhotoLibrary {
         'This unversioned library contains managed originals. Its files were preserved; restore its catalog or reimport originals into a fresh library.',
       )
     // Check persisted contracts before WAL, schema/history writes or recovery cleanup.
+    this.agentPresets = new AgentPresetReadStore(this.db)
     if (!fresh) {
       if (
         this.db
@@ -678,6 +699,7 @@ export class PhotoLibrary {
       new ExportReadStore(this.db).preferences()
       new EditApplicationReadStore(this.db).validateExisting()
       new PresetReadStore(this.db).validateExisting()
+      this.agentPresets.validateExisting()
       new EditCheckpointReadStore(this.db).validateExisting()
     }
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;')
@@ -712,6 +734,7 @@ export class PhotoLibrary {
       new MaskContentStore(this.db).initialize()
       new EditApplicationReadStore(this.db).initialize()
       new PresetReadStore(this.db).initialize()
+      this.agentPresets.initialize()
       new EditCheckpointReadStore(this.db).initialize()
       for (const row of this.db.prepare('SELECT id, data FROM processing').all() as {
         id: string
@@ -2658,6 +2681,155 @@ export class PhotoLibrary {
   getEditClipboard() {
     return this.editTransfers.getClipboard()
   }
+  listAgentPresets(query?: PresetQuery) {
+    return this.agentPresets.list(query)
+  }
+  getAgentPreset(id: string) {
+    return this.agentPresets.get(id)
+  }
+  private mutateAgentPreset<K extends Extract<CatalogOperation, `agent-preset.${string}`>>(
+    command: CatalogCommand<K>,
+  ) {
+    this.admission.assertTask()
+    this.assertRecovered(true)
+    return this.admission.run(async () => {
+      const result = await this.write(command)
+      if (!this.closed) this.emit({ agentPresetsChanged: true })
+      return result
+    })
+  }
+  agentPresetStoreRevision() {
+    return this.agentPresets.revision()
+  }
+  readAgentPresetUse(selector: AgentPresetSelector) {
+    return this.agentPresets.readForUse(selector)
+  }
+  /** One catalog snapshot at submission. Never open originals from the prompt hook. */
+  agentBatchRevisions(ids: string[]) {
+    this.assertRecovered(true)
+    const rows = this.db
+      .prepare(
+        `SELECT p.id, json_extract(e.data, '$.revision') AS revision
+       FROM json_each(?) s JOIN photos p ON p.id = s.value JOIN edits e ON e.id = p.id`,
+      )
+      .all(JSON.stringify(ids)) as { id: string; revision: number }[]
+    return new Map(rows.map(({ id, revision }) => [id, revision]))
+  }
+  async inspectAgentBatch(ids: string[], settings?: EditingPreset): Promise<AgentBatchPhoto[]> {
+    this.assertRecovered(true)
+    const photos: AgentBatchPhoto[] = []
+    for (const photoId of ids) {
+      if (photos.length % 32 === 0) await new Promise<void>((resolve) => setImmediate(resolve))
+      if (this.closed) throw new Error('This library is closed.')
+      const photo = this.find(photoId)
+      const row: AgentBatchPhoto = {
+        photoId,
+        filename: photo?.filename ?? photoId,
+        thumbnailUrl: photo?.thumbnailUrl,
+        revision: -1,
+      }
+      try {
+        const source = this.folderSources.get(photoId)
+        if (!photo || !source) throw new Error('Photo removed from the library. Reopen its folder.')
+        const status = this.folderSources.status(source)
+        if (status === 'offline') throw new Error('Source offline. Reconnect its folder.')
+        if (status === 'changed') throw new Error('Source changed. Refresh its folder.')
+        if (status === 'read-only') throw new Error('Folder is read-only. Restore write access.')
+        const state = await this.getEdits(photoId)
+        row.revision = state.revision
+        if (settings) {
+          const record = this.processingRecord(photoId)
+          if (!record) throw new Error('Reopen the photo to refresh its camera information.')
+          row.unavailable = transferUnavailable(
+            settings,
+            settings.definition.groups,
+            record.metadata,
+          )
+        }
+      } catch (error) {
+        row.unavailable = errorMessage(error)
+      }
+      photos.push(row)
+    }
+    return photos
+  }
+  getAgentPresetReference(request: PresetRevisionRequest) {
+    return this.agentPresets.reference(request)
+  }
+  async inspectAgentPresetSource(source: AgentPresetSource, signal?: AbortSignal) {
+    validateAgentPresetSource(source)
+    const { photoId, expectedRevision } = source
+    const { revision, settings } = await this.getEditRecipe(photoId)
+    if (revision !== expectedRevision)
+      throw new Error('The photo changed. Create a fresh draft from the finished photo.')
+    // The preview service rechecks the revision before and after rendering, including cache hits.
+    const { data, width, height } = await this.agentPreviews.get(photoId, expectedRevision, signal)
+    signal?.throwIfAborted()
+    const image: AgentPresetImage = {
+      ...source,
+      width,
+      height,
+      data,
+      sha256: createHash('sha256').update(data, 'base64').digest('hex'),
+      settings: agentPresetSettings(settings),
+    }
+    return { image, settings }
+  }
+  async draftAgentPreset(
+    args: AgentPresetDraftRequest,
+    signal: AbortSignal,
+    inspectedSha256: string,
+    beforePublish: () => Promise<void>,
+  ) {
+    const options = parseAgentPresetDraft(args)
+    const { request, source, save, includeReference, includeSettings } = options
+    const { image } = await this.inspectAgentPresetSource(source, signal)
+    await beforePublish()
+    signal.throwIfAborted()
+    if (image.sha256 !== inspectedSha256)
+      throw new Error('The rendered photo changed. Inspect it again and create a fresh draft.')
+    if (!save) {
+      this.emit({ agentPresetDraft: { ...request, image, includeReference, includeSettings } })
+      return { status: 'review' }
+    }
+    const preset = await this.mutateAgentPreset({
+      operation: 'agent-preset.create',
+      payload: { request, ...approvedReference(options, image) },
+    })
+    return { status: 'saved', preset }
+  }
+  private async approvedAgentCapture(capture: AgentPresetCapture) {
+    const options = parseAgentPresetCapture(capture)
+    const { image } = await this.inspectAgentPresetSource(options.source)
+    if (image.sha256 !== capture.sha256)
+      throw new Error('The rendered photo changed. Create a fresh draft before saving.')
+    return approvedReference(options, image)
+  }
+  async createAgentPreset(request: CreateAgentPresetRequest, capture?: AgentPresetCapture) {
+    const attachment = capture === undefined ? {} : await this.approvedAgentCapture(capture)
+    return this.mutateAgentPreset({
+      operation: 'agent-preset.create',
+      payload: { request, ...attachment },
+    })
+  }
+  async updateAgentPreset(request: UpdateAgentPresetRequest, capture?: AgentPresetCapture | null) {
+    const attachment =
+      capture === undefined
+        ? {}
+        : capture === null
+          ? { reference: null }
+          : await this.approvedAgentCapture(capture)
+    return this.mutateAgentPreset({
+      operation: 'agent-preset.update',
+      payload: { request, ...attachment },
+    })
+  }
+  duplicateAgentPreset(request: DuplicateAgentPresetRequest) {
+    return this.mutateAgentPreset({ operation: 'agent-preset.duplicate', payload: { request } })
+  }
+  deleteAgentPreset(request: PresetRevisionRequest) {
+    return this.mutateAgentPreset({ operation: 'agent-preset.delete', payload: { request } })
+  }
   listPresets(query?: PresetQuery) {
     return this.presets.store.list(query)
   }
@@ -2696,6 +2868,18 @@ export class PhotoLibrary {
     this.admission.assertTask()
     this.assertRecovered(true)
     return this.admission.run(() => this.editTransfers.start(id, 'preset'))
+  }
+  applyAgentPresetBase(
+    preset: EditingPreset,
+    photoId: string,
+    expectedRevision: number,
+    signal: AbortSignal,
+  ) {
+    this.admission.assertTask()
+    this.assertRecovered(true)
+    return this.admission.run(() =>
+      this.editTransfers.applyPresetToPhoto(preset, photoId, expectedRevision, signal),
+    )
   }
   copyEdits(id: string) {
     this.admission.assertTask()

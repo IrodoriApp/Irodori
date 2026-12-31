@@ -11,8 +11,11 @@ import { validateInspectionOptions } from '../src/shared/inspection'
 import { validateMaskPreviewRequest } from '../src/shared/mask-preview'
 import { maskCapabilities, validateMaskMutation } from '../src/shared/masks'
 import { PRESET_DEFINITION_VERSION, validatePresetDefinition } from '../src/shared/presets'
+import { validateCreateAgentPresetRequest } from '../src/shared/agent-presets'
 import { validateWhiteBalanceSample } from '../src/shared/white-balance-picker'
 import { prepareMaskMutation } from '../src/main/mask-store'
+import { parseAgentPresetDraft } from '../src/main/agent/preset-draft'
+import type { AgentPresetDraftRequest } from '../src/shared/agent-preset-draft'
 
 test('every editing topic has an isolated typed reference with supported tools and examples', () => {
   expect(new Set(editingGuidanceTopics).size).toBe(editingGuidanceTopics.length)
@@ -67,6 +70,16 @@ test('operator examples satisfy the same underlying mutation, sampling and proof
         checked++
       } else if (tool === 'irodori_get_output_proof') {
         expect(validateExportOptions(args.options).output).toBe('sdr')
+        checked++
+      } else if (tool === 'irodori_create_agent_preset') {
+        validateCreateAgentPresetRequest(args.presetRequest)
+        checked++
+      } else if (tool === 'irodori_draft_agent_preset') {
+        expect(parseAgentPresetDraft(args as unknown as AgentPresetDraftRequest)).toMatchObject({
+          save: false,
+          includeReference: false,
+          includeSettings: false,
+        })
         checked++
       } else if (tool === 'irodori_create_preset') {
         const request = args.presetRequest as {
@@ -129,9 +142,32 @@ test('specialist guidance preserves source/color, inspection, proofing and prese
   expect(proof).toContain('Do not change saved detailSharpening for an export-only request')
   expect(proof).toContain('no destination and change no photo history or Last custom preferences')
   const presets = getEditingGuidance({ topic: 'presets' }).workflow.join('\n')
+  expect(presets).toContain('A one-off photo edit never changes saved instructions')
   expect(presets).toContain('Deleting a preset needs an explicit user instruction')
   expect(presets).toContain('Otherwise name it, ask and wait')
   expect(presets).toContain(`settingsVersion:${SETTINGS_VERSION}`)
+})
+
+test('Agent Preset guidance distinguishes a one-photo edit from a change to the saved look', () => {
+  const { workflow, limitations, examples } = getEditingGuidance({ topic: 'presets' })
+  const instructions = workflow.join('\n')
+  expect(instructions).toContain('Omit name for an agentPresetUse attachment')
+  expect(instructions).toContain('The current user prompt takes precedence')
+  expect(instructions).toContain('Never substitute by name')
+  expect(instructions).toContain('irodori_apply_agent_preset_base before adaptive edits')
+  expect(instructions).toContain('skip the entire photo and report the reason')
+  expect(instructions).toContain('Preserve linked controls by default')
+  expect(instructions).toContain('refineLinkedSettings true')
+  expect(instructions).toContain(
+    'irodori_get_edit_capabilities, irodori_get_edits and irodori_get_photo_preview',
+  )
+  expect(instructions).toContain('If the goal is already met, leave history unchanged')
+  expect(instructions).toContain('against the starting image, intended look and any reference')
+  expect(limitations.join('\n')).toContain('limited to the frozen destination')
+  expect(examples.find(({ tool }) => tool === 'irodori_use_agent_preset')?.args).toMatchObject({
+    name: 'Japan 2026',
+    expectedRevision: 4,
+  })
 })
 
 test('mask guidance demonstrates an executable create/update batch and rejects the observed guessed creation shapes', () => {

@@ -1,3 +1,4 @@
+import type { AgentBatchController } from '../hooks/useAgentPresetBatch'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Terminal } from '@xterm/xterm'
@@ -7,6 +8,8 @@ import { useConsoleResize } from '../hooks/useConsoleResize'
 import { CONSOLE_HEIGHT_MIN } from '../../../shared/workspace'
 import { Button, IconButton } from './ui/Controls'
 import type { AgentOutput, AgentSessionState, AgentInspectionRegion } from '../../../shared/agent'
+import { describeLink } from './preset-description'
+import type { AgentPresetImage, AgentSettingsLink } from '../../../shared/agent-presets'
 import { terminalChunks } from '../../../shared/agent'
 import '@xterm/xterm/css/xterm.css'
 import styles from '../App.module.css'
@@ -28,6 +31,10 @@ export function Console({
   height: preferredHeight,
   onHeightChange,
   inspection,
+  presetPending,
+  presetUse,
+  batch,
+  onCancelPreset,
 }: {
   host: HTMLElement | null
   open: boolean
@@ -37,6 +44,16 @@ export function Console({
   height: number | null
   onHeightChange: (height: number | null) => void
   inspection?: AgentInspectionRegion
+  presetPending: boolean
+  batch: AgentBatchController
+  presetUse?: {
+    name: string
+    filename: string
+    mode?: import('../../../shared/agent-preset-batch').AgentBatchMode
+    reference?: AgentPresetImage
+    settingsPreset?: AgentSettingsLink
+  }
+  onCancelPreset: () => void
 }) {
   const [root] = useState(() => {
     const element = document.createElement('div')
@@ -49,6 +66,7 @@ export function Console({
   const stateRef = useRef(state)
   const containerRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<Terminal | null>(null)
+  const connectRef = useRef<HTMLButtonElement>(null)
   const resizeRef = useRef<() => void>(() => {})
 
   useLayoutEffect(() => {
@@ -280,6 +298,12 @@ export function Console({
     resizeRef.current()
   }, [host, open])
 
+  useEffect(() => {
+    if (!open || (!presetPending && !presetUse)) return
+    if (state.status === 'connected') terminalRef.current?.focus()
+    else connectRef.current?.focus()
+  }, [open, presetPending, presetUse, state.status])
+
   const connect = async (choice: 'new' | 'resume' | 'reconnect') => {
     setError('')
     try {
@@ -337,6 +361,22 @@ export function Console({
                   : 'Disconnected'}
         </span>
         <span className={styles.consoleSpacer} />
+        {(batch.report || batch.readError) && (
+          <Button
+            className={styles.consoleBatch}
+            onClick={batch.showReport}
+            aria-label="Batch report"
+            title={
+              batch.report
+                ? `${batch.report.name} · ${batch.counts.completed} completed · ${batch.counts.remaining} remaining`
+                : batch.readError
+            }
+          >
+            Batch report{' '}
+            {batch.report &&
+              ` · ${batch.counts.completed}/${batch.counts.completed + batch.counts.remaining}`}
+          </Button>
+        )}
         {state.status === 'connected' && (
           <label
             className={styles.consoleFollow}
@@ -374,12 +414,22 @@ export function Console({
           </>
         )}
         {state.status === 'choice' && (
-          <Button variant="primary" disabled={busy} onClick={() => void connect('resume')}>
+          <Button
+            ref={connectRef}
+            variant="primary"
+            disabled={busy}
+            onClick={() => void connect('resume')}
+          >
             Resume conversation
           </Button>
         )}
         {!['connected', 'choice'].includes(state.status) && (
-          <Button variant="primary" disabled={busy} onClick={() => void connect('reconnect')}>
+          <Button
+            ref={connectRef}
+            variant="primary"
+            disabled={busy}
+            onClick={() => void connect('reconnect')}
+          >
             {state.resumable ? 'Reconnect' : 'Connect Codex'}
           </Button>
         )}
@@ -413,15 +463,76 @@ export function Console({
         )}
         <IconButton icon={ChevronDown} label="Close agent console" onClick={onClose} />
       </header>
-      {inspection && (
+      {presetUse ? (
         <div
-          className={styles.consoleInspection}
-          data-testid="console-inspection-context"
+          className={styles.consolePreset}
           role="status"
+          aria-label="Agent preset for next prompt"
+          data-testid="console-preset-use"
         >
-          Next prompt · Region {inspection.region.x}, {inspection.region.y} ·{' '}
-          {inspection.region.width} × {inspection.region.height} photo pixels
+          {presetUse.reference && (
+            <img
+              alt="Attached SDR reference"
+              draggable={false}
+              src={`data:image/jpeg;base64,${presetUse.reference.data}`}
+            />
+          )}
+          <div className={styles.consolePresetDetails}>
+            <div
+              className={styles.consolePresetTarget}
+              role="group"
+              aria-label="Preset and target photo"
+              data-selectable-text
+              tabIndex={0}
+            >
+              Next prompt · <strong title={presetUse.name}>{presetUse.name}</strong> on{' '}
+              <span title={presetUse.filename}>{presetUse.filename}</span>
+            </div>
+            {presetUse.settingsPreset && (
+              <div
+                className={styles.consoleStarting}
+                title={describeLink(presetUse.settingsPreset)}
+              >
+                Start with {describeLink(presetUse.settingsPreset)}
+              </div>
+            )}
+            {presetUse.mode
+              ? 'Submit your next prompt to start. Online Codex will inspect each photo.'
+              : 'Type any changes in Console. Your directions take priority for this photo only.'}
+            {presetUse.reference && ' Online Codex will receive the SDR reference.'}
+          </div>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              onCancelPreset()
+              if (state.status === 'connected') terminalRef.current?.focus()
+              else connectRef.current?.focus()
+            }}
+          >
+            Remove preset
+          </Button>
         </div>
+      ) : presetPending ? (
+        <div className={styles.consolePreset} role="status">
+          <span>
+            Next prompt · Draft an Agent Preset with Codex using this photo’s SDR preview and
+            settings. Type a name or describe the look to keep.
+          </span>
+          <Button variant="quiet" onClick={onCancelPreset}>
+            Cancel draft
+          </Button>
+        </div>
+      ) : (
+        inspection && (
+          <div
+            className={styles.consoleInspection}
+            data-testid="console-inspection-context"
+            role="status"
+          >
+            Next prompt · Region {inspection.region.x}, {inspection.region.y} ·{' '}
+            {inspection.region.width} × {inspection.region.height} photo pixels
+          </div>
+        )
       )}
       {(error || state.status !== 'connected') && (
         <p

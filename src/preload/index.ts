@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { BrowseCatalogChangedError } from '../shared/browse'
 import { CollectionChangedError } from '../shared/collections'
 import type { AppInfo, IrodoriApi, LibraryEvent } from '../shared/contracts'
+import type { AgentBatchMode, AgentBatchPlan, AgentBatchReport } from '../shared/agent-preset-batch'
 import { canUpdateNow, type UpdateView } from '../shared/desktop-updates'
 import { MergeError, type MergeFailure } from '../shared/merge'
 
@@ -74,6 +75,25 @@ async function mergeResult<T>(response: Promise<{ result: T; error?: MergeFailur
   return value.result
 }
 const api: IrodoriApi = {
+  prepareAgentPresetBatch: (request) =>
+    editTransferResult(ipcRenderer.invoke('agent-batch:prepare', request)),
+  getAgentPresetBatch: () => editTransferResult(ipcRenderer.invoke('agent-batch:report')),
+  cancelAgentPresetBatch: (id) => editTransferResult(ipcRenderer.invoke('agent-batch:cancel', id)),
+  onAgentPresetBatch: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, report: AgentBatchReport) =>
+      listener(report)
+    ipcRenderer.on('agent-batch:changed', handler)
+    return () => ipcRenderer.removeListener('agent-batch:changed', handler)
+  },
+  onAgentPresetBatchReview: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      plan: AgentBatchPlan,
+      mode: AgentBatchMode,
+    ) => listener(plan, mode)
+    ipcRenderer.on('agent-batch:review', handler)
+    return () => ipcRenderer.removeListener('agent-batch:review', handler)
+  },
   getAgentSession: () => ipcRenderer.invoke('agent:state'),
   connectAgent: (choice) => ipcRenderer.invoke('agent:connect', choice),
   chooseAgentExecutable: () => ipcRenderer.invoke('agent:choose-executable'),
@@ -106,9 +126,13 @@ const api: IrodoriApi = {
     return () => ipcRenderer.removeListener('agent:output', handler)
   },
   onAgentContextQuery: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, token: string) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      token: string,
+      purpose: import('../shared/agent').AgentContextPurpose,
+    ) => {
       void Promise.resolve()
-        .then(listener)
+        .then(() => listener(purpose))
         .then(
           (value) => ipcRenderer.send('agent:context-reply', token, value),
           (error) => ipcRenderer.send('agent:context-reply', token, undefined, String(error)),
@@ -333,6 +357,20 @@ const api: IrodoriApi = {
     ),
   disposeEditComparison: (photoId, sessionId) =>
     editTransferResult(ipcRenderer.invoke('edit-comparison:dispose', photoId, sessionId)),
+  listAgentPresets: (query) => editTransferResult(ipcRenderer.invoke('agent-presets:list', query)),
+  getAgentPreset: (id) => editTransferResult(ipcRenderer.invoke('agent-presets:get', id)),
+  captureAgentPresetSource: (photoId) =>
+    editTransferResult(ipcRenderer.invoke('agent-presets:capture', photoId)),
+  getAgentPresetReference: (request) =>
+    editTransferResult(ipcRenderer.invoke('agent-presets:reference', request)),
+  createAgentPreset: (request, capture) =>
+    editTransferResult(ipcRenderer.invoke('agent-presets:create', request, capture)),
+  updateAgentPreset: (request, capture) =>
+    editTransferResult(ipcRenderer.invoke('agent-presets:update', request, capture)),
+  duplicateAgentPreset: (request) =>
+    editTransferResult(ipcRenderer.invoke('agent-presets:duplicate', request)),
+  deleteAgentPreset: (request) =>
+    editTransferResult(ipcRenderer.invoke('agent-presets:delete', request)),
   listPresets: (query) => editTransferResult(ipcRenderer.invoke('presets:list', query)),
   getPreset: (id) => editTransferResult(ipcRenderer.invoke('presets:get', id)),
   createPreset: (request) => editTransferResult(ipcRenderer.invoke('presets:create', request)),

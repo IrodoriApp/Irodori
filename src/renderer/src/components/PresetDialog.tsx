@@ -5,37 +5,88 @@ import {
   editTransferGroups,
   type EditTransferGroup,
 } from '../../../shared/edit-transfer'
-import type { EditingPreset } from '../../../shared/presets'
+import type { EditingPreset, PresetRevisionRequest } from '../../../shared/presets'
+import {
+  AGENT_PRESET_INSTRUCTIONS_LIMIT,
+  type AgentPreset,
+  type AgentPresetImage,
+} from '../../../shared/agent-presets'
+import type { AgentPresetDraft, AgentPresetCapture } from '../../../shared/agent-preset-draft'
 import { authoredGainMap } from '../../../shared/lens'
 import styles from './ExportDialog.module.css'
 import dialogStyles from './PresetDialog.module.css'
 import { DEFAULT_PRESET_APPEARANCE, type PresetAppearance } from '../../../shared/preset-appearance'
 import { PresetAppearancePicker } from './PresetAppearancePicker'
+import { AgentPresetSettings } from './AgentPresetSettings'
+import { AgentPresetReference, type ReferenceChange } from './AgentPresetReference'
 
 export type PresetDialogAction =
   | { mode: 'new'; photoId: string }
   | { mode: 'update'; photoId: string; preset: EditingPreset }
   | { mode: 'details' | 'delete'; preset: EditingPreset }
+  | { mode: 'new-agent' }
+  | { mode: 'draft-agent'; draft: AgentPresetDraft }
+  | { mode: 'edit-agent' | 'duplicate-agent' | 'delete-agent'; preset: AgentPreset }
+
+const titles = {
+  new: 'New preset',
+  update: 'Update preset',
+  details: 'Edit preset details',
+  delete: 'Delete preset',
+  'new-agent': 'New agent preset',
+  'draft-agent': 'Review agent preset',
+  'edit-agent': 'Edit agent preset',
+  'duplicate-agent': 'Duplicate agent preset',
+  'delete-agent': 'Delete agent preset',
+}
+
+function approvedCapture(change: ReferenceChange): AgentPresetCapture | null | undefined {
+  if (!change) return change
+  const { photoId, expectedRevision, sha256 } = change.image
+  return {
+    photoId,
+    expectedRevision,
+    sha256,
+    includeReference: change.includeReference,
+    includeSettings: change.includeSettings,
+  }
+}
 
 export function PresetDialog({
   action,
+  captureAgentSource,
   onClose,
   onSaved,
 }: {
   action: PresetDialogAction
+  captureAgentSource?: () => Promise<AgentPresetImage>
   onClose: () => void
-  onSaved: (preset: EditingPreset | null) => void
+  onSaved: (preset: EditingPreset | AgentPreset | null) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     cancel = useRef<HTMLButtonElement>(null),
     nameInput = useRef<HTMLInputElement>(null)
   const preset = 'preset' in action ? action.preset : undefined
-  const [name, setName] = useState(preset?.name ?? '')
+  const draft = action.mode === 'draft-agent' ? action.draft : undefined
+  const existing = action.mode === 'edit-agent' ? action.preset : undefined
+  const deleting = action.mode === 'delete' || action.mode === 'delete-agent'
+  const writing = action.mode === 'new-agent' || !!existing || !!draft
+  const duplicating = action.mode === 'duplicate-agent'
+  const [settingsPreset, setSettingsPreset] = useState<PresetRevisionRequest | null | undefined>(
+    draft?.settingsPreset,
+  )
+  const [reference, setReference] = useState<ReferenceChange>(draft)
+  const [rendering, setRendering] = useState(false)
+  const withPreview = !!(reference || existing?.reference)
+  const [name, setName] = useState(duplicating ? '' : (preset?.name ?? draft?.name ?? ''))
+  const [instructions, setInstructions] = useState(
+    preset?.kind === 'agent-preset' ? preset.instructions : (draft?.instructions ?? ''),
+  )
   const [appearance, setAppearance] = useState<PresetAppearance>(
     preset?.appearance ?? { ...DEFAULT_PRESET_APPEARANCE },
   )
   const [groups, setGroups] = useState<EditTransferGroup[]>(
-    preset?.definition.groups ?? [...defaultEditTransferGroups],
+    preset?.kind === 'preset' ? preset.definition.groups : [...defaultEditTransferGroups],
   )
   const [available, setAvailable] = useState<EditTransferGroup[]>([])
   const [loading, setLoading] = useState('photoId' in action)
@@ -44,12 +95,16 @@ export function PresetDialog({
   const photoId = 'photoId' in action ? action.photoId : null
   useEffect(() => {
     dialog.current?.showModal()
-    if (action.mode === 'delete') cancel.current?.focus()
+    if (deleting) cancel.current?.focus()
     else {
       nameInput.current?.focus()
       nameInput.current?.select()
     }
-  }, [action.mode])
+  }, [deleting])
+  function close() {
+    dialog.current?.close()
+    onClose()
+  }
   useEffect(() => {
     if (!photoId) return
     let current = true
@@ -81,11 +136,39 @@ export function PresetDialog({
     }
   }, [photoId])
   async function save() {
-    if (saving) return
+    if (saving || rendering) return
     setSaving(true)
     setError('')
     try {
-      if (action.mode === 'delete') {
+      if (action.mode === 'new-agent' || action.mode === 'draft-agent') {
+        onSaved(
+          await window.irodori.createAgentPreset(
+            { name, instructions, appearance, ...(settingsPreset && { settingsPreset }) },
+            approvedCapture(reference) ?? undefined,
+          ),
+        )
+      } else if (preset?.kind === 'agent-preset') {
+        const identity = { presetId: preset.id, expectedPresetRevision: preset.revision }
+        if (deleting) {
+          await window.irodori.deleteAgentPreset(identity)
+          onSaved(null)
+        } else if (duplicating) {
+          onSaved(await window.irodori.duplicateAgentPreset({ ...identity, name }))
+        } else {
+          onSaved(
+            await window.irodori.updateAgentPreset(
+              {
+                ...identity,
+                name,
+                instructions,
+                appearance,
+                ...(settingsPreset !== undefined && { settingsPreset }),
+              },
+              approvedCapture(reference),
+            ),
+          )
+        }
+      } else if (action.mode === 'delete') {
         await window.irodori.deletePreset({
           presetId: action.preset.id,
           expectedPresetRevision: action.preset.revision,
@@ -114,28 +197,20 @@ export function PresetDialog({
               }),
         )
       }
-      onClose()
+      close()
     } catch (error) {
       setError(String(error))
       setSaving(false)
     }
   }
-  const title =
-    action.mode === 'new'
-      ? 'New preset'
-      : action.mode === 'update'
-        ? 'Update preset'
-        : action.mode === 'details'
-          ? 'Edit preset details'
-          : 'Delete preset'
   return (
     <dialog
       ref={dialog}
-      className={`${styles.dialog} ${dialogStyles.dialog}`}
+      className={`${styles.dialog} ${dialogStyles.dialog} ${withPreview ? dialogStyles.withPreview : ''}`}
       aria-labelledby="preset-dialog-title"
       onCancel={(event) => {
         event.preventDefault()
-        if (!saving) onClose()
+        if (!saving) close()
       }}
     >
       <form
@@ -146,13 +221,30 @@ export function PresetDialog({
         }}
       >
         <header>
-          <h2 id="preset-dialog-title">{title}</h2>
+          <h2 id="preset-dialog-title">{titles[action.mode]}</h2>
         </header>
-        <div className={`${styles.body} ${dialogStyles.body}`} aria-busy={loading || saving}>
-          {action.mode === 'delete' ? (
+        <div
+          className={`${styles.body} ${dialogStyles.body}`}
+          aria-busy={loading || saving || rendering}
+        >
+          {action.mode === 'delete-agent' ? (
+            <p className={dialogStyles.confirmation}>
+              Delete “{action.preset.name}”
+              {action.preset.reference ? ' and its saved reference' : ''}? Your photo edits will
+              stay unchanged.
+            </p>
+          ) : action.mode === 'delete' ? (
             <p>Delete “{preset!.name}”? Applied photo edits and accepted tasks are retained.</p>
           ) : (
             <div className={styles.form}>
+              {duplicating && (
+                <p className={dialogStyles.confirmation}>
+                  Choose a new name for a copy of “{action.preset.name}”.
+                  {action.preset.reference && ' The copy will keep its own visual reference.'}
+                  {action.preset.settingsPreset &&
+                    ' The copy will link to the same Settings preset.'}
+                </p>
+              )}
               <label>
                 Name
                 <input
@@ -161,18 +253,52 @@ export function PresetDialog({
                   value={name}
                   maxLength={100}
                   required
-                  disabled={saving}
+                  readOnly={saving}
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
+              {writing && (
+                <label>
+                  Instructions
+                  <textarea
+                    className={dialogStyles.instructions}
+                    rows={8}
+                    placeholder="Describe the look to keep and what to adjust for each photo."
+                    value={instructions}
+                    maxLength={AGENT_PRESET_INSTRUCTIONS_LIMIT}
+                    required
+                    readOnly={saving}
+                    onChange={(event) => setInstructions(event.target.value)}
+                  />
+                </label>
+              )}
             </div>
           )}
-          {action.mode !== 'delete' && (
+          {writing && (
+            <AgentPresetSettings
+              preset={existing}
+              change={settingsPreset}
+              onChange={setSettingsPreset}
+              disabled={saving}
+            />
+          )}
+          {!deleting && !duplicating && (
             <PresetAppearancePicker
               value={appearance}
               name={name}
               disabled={saving}
               onChange={setAppearance}
+            />
+          )}
+          {(draft || existing) && (
+            <AgentPresetReference
+              preset={existing}
+              capture={captureAgentSource}
+              disabled={saving}
+              rendering={rendering}
+              onBusy={setRendering}
+              change={reference}
+              onChange={setReference}
             />
           )}
           {photoId && (
@@ -207,25 +333,31 @@ export function PresetDialog({
             </>
           )}
           {loading && <p role="status">Reading available settings…</p>}
-          {error && <p role="alert">{error}</p>}
         </div>
+        {error && (
+          <p className={dialogStyles.error} role="alert">
+            {error}
+          </p>
+        )}
         <footer>
           <span />
           <div>
-            <Button ref={cancel} disabled={saving} onClick={onClose}>
+            <Button ref={cancel} disabled={saving} onClick={close}>
               Cancel
             </Button>
             <Button
               type="submit"
-              variant={action.mode === 'delete' ? 'danger' : 'primary'}
+              variant={deleting ? 'danger' : 'primary'}
               disabled={
                 saving ||
+                rendering ||
                 loading ||
-                (action.mode !== 'delete' && !name.trim()) ||
+                (!deleting && !name.trim()) ||
+                (writing && !instructions.trim()) ||
                 (!!photoId && !groups.length)
               }
             >
-              {saving ? 'Saving…' : action.mode === 'delete' ? 'Delete preset' : 'Save preset'}
+              {saving ? 'Saving…' : deleting ? 'Delete preset' : 'Save preset'}
             </Button>
           </div>
         </footer>
