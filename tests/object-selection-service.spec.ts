@@ -791,7 +791,10 @@ for (const selection of selectionModes) {
     const guideEdge = selection === 'background' ? 1024 : 128
     expect(plan.phases.reconstruction).toBe(
       selection
-        ? pixels * 6 + guideEdge * guideEdge * (16 + 3 * 64 + 2 * 16) + 32
+        ? pixels * 6 +
+            guideEdge * guideEdge * (16 + 3 * 64 + 2 * 16) +
+            32 +
+            (selection === 'sky' ? 128 * 128 * 4 + 272 : 0)
         : Math.ceil(pixels / 4) * 8 + 256 * 256 * 4 + 16,
     )
     expect(plan.phases.modelAllowance).toBe((selection ? 1024 : 512) * mib)

@@ -1,3 +1,4 @@
+import { projectSky } from './sky-shaders'
 import { RawGpuRenderer } from '../gpu/raw-renderer'
 import { OBJECT_SELECTION_MAX_PIXELS } from './model'
 
@@ -121,7 +122,7 @@ export async function createObjectSelectionGpu(edge = 1024, normalize = false, m
     )
     const reconstruct = await make(reconstruction, 'reconstruct')
     const run = async (
-      operation: 'preprocess' | 'reconstruct',
+      operation: 'preprocess' | 'reconstruct' | 'sky',
       input: Uint8Array | Float32Array,
       width: number,
       height: number,
@@ -150,7 +151,7 @@ export async function createObjectSelectionGpu(edge = 1024, normalize = false, m
         const source = buffer(input.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)
         device.queue.writeBuffer(source, 0, input as GPUAllowSharedBufferSource)
         const outputBytes =
-          operation === 'preprocess' ? 3 * edge * edge * 4 : Math.ceil((width * height) / 4) * 4
+          operation === 'reconstruct' ? Math.ceil((width * height) / 4) * 4 : 3 * edge * edge * 4
         const output = buffer(outputBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC)
         const readback = buffer(outputBytes, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST)
         const encoder = device.createCommandEncoder()
@@ -177,7 +178,16 @@ export async function createObjectSelectionGpu(edge = 1024, normalize = false, m
           pass.dispatchWorkgroups(x, y)
           pass.end()
         }
-        if (operation === 'preprocess') {
+        if (operation === 'sky') {
+          if (
+            edge !== 128 ||
+            width > 640 ||
+            height > 640 ||
+            input.byteLength !== 133 * 160 * 160 * 4
+          )
+            throw new Error('Unexpected Select Sky score geometry.')
+          dispatch(await make(projectSky, 'projectSky'), source, output, 16, 16)
+        } else if (operation === 'preprocess') {
           if (input.byteLength !== width * height * 4)
             throw new Error('Object selection RGBA source byte count changed.')
           const intermediate = buffer(edge * Math.min(width, height) * 16, GPUBufferUsage.STORAGE)
@@ -220,6 +230,10 @@ export async function createObjectSelectionGpu(edge = 1024, normalize = false, m
       },
       async preprocess(rgba: Uint8Array, width: number, height: number): Promise<Float32Array> {
         const data = await run('preprocess', rgba, width, height)
+        return new Float32Array(data.buffer, data.byteOffset, data.byteLength / 4)
+      },
+      async projectSky(scores: Float32Array, width: number, height: number) {
+        const data = await run('sky', scores, width, height)
         return new Float32Array(data.buffer, data.byteOffset, data.byteLength / 4)
       },
       async reconstruct(logits: Float32Array, width: number, height: number): Promise<Uint8Array> {

@@ -4,7 +4,6 @@ import { activateButton } from './button.helpers'
 import { navigateInspector } from './inspector.helpers'
 import { setEditorContentSize } from './editor-window-size.helpers'
 import { createMask, maskDetailTab } from './mask-panel.helpers'
-import { skyModelNotice } from '../src/shared/sky-model-license'
 
 test('Select Sky starts without guides, requires visible acceptance, and retains independent corrections through refinement and restart', async ({
   irodori,
@@ -29,9 +28,11 @@ test('Select Sky starts without guides, requires visible acceptance, and retains
   const photoId = (await page.evaluate(() => window.irodori.listPhotos())).photos[0].id
   const history = () => page.evaluate((id) => window.irodori.getEditHistory(id), photoId)
   await createMask(page, 'Select Sky')
-  await expect(page.getByRole('region', { name: 'Sky selection' })).toContainText(skyModelNotice)
+  const skySelection = page.getByRole('region', { name: 'Sky selection' })
   const use = page.getByRole('button', { name: 'Use mask', exact: true })
   await expect(use).toBeEnabled({ timeout: 60000 })
+  await expect(skySelection).toContainText('Review the coverage before using this mask.')
+  await expect(skySelection).not.toContainText(/noncommercial|CC BY-NC/i)
   await expect(page.getByTestId('object-selection-overlay')).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Selection guides', exact: true })).toHaveCount(0)
   expect((await history()).settings.maskStack).toEqual([])
@@ -237,6 +238,9 @@ test('Select Background shares explicit root and compound acceptance, retained c
   await ready(corrected.revision)
   await maskDetailTab(page, 'Coverage')
   await activateButton(page.getByRole('button', { name: 'Starting coverage', exact: true }))
+  const refineSky = page.getByRole('button', { name: 'Select Sky', exact: true })
+  await expect(refineSky).toBeEnabled()
+  await expect(refineSky).not.toHaveAccessibleDescription(/noncommercial|CC BY-NC/i)
   await activateButton(page.getByRole('button', { name: 'Select Background', exact: true }))
   await expect(use()).toBeEnabled({ timeout: 60000 })
   expect((await history()).settings).toEqual(corrected.settings)
@@ -267,14 +271,11 @@ test('Select Background shares explicit root and compound acceptance, retained c
         .getByRole('menuitem', { name: operator, exact: true }),
     )
     const methods = page.getByRole('menu', { name: 'New coverage part', exact: true })
-    for (const selection of ['Select Sky', 'Select Background'])
-      await expect(methods.getByRole('menuitem', { name: selection, exact: true })).toBeEnabled()
-    await expect(
-      methods.getByRole('menuitem', { name: 'Select Sky', exact: true }),
-    ).toHaveAccessibleDescription(skyModelNotice)
-    await expect(
-      methods.getByRole('menuitem', { name: 'Select Background', exact: true }),
-    ).not.toHaveAccessibleDescription(/noncommercial/i)
+    for (const selection of ['Select Sky', 'Select Background']) {
+      const method = methods.getByRole('menuitem', { name: selection, exact: true })
+      await expect(method).toBeEnabled()
+      await expect(method).not.toHaveAccessibleDescription(/noncommercial|CC BY-NC/i)
+    }
     if (operator !== 'Subtract') {
       await page.keyboard.press('Escape')
       continue

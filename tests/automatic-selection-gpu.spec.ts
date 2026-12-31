@@ -254,3 +254,118 @@ test('actual sky/background workers produce native editable coverage and explain
     await runtime.close()
   }
 })
+
+test('sky scores interpolate within the letterbox before first-label argmax on the guide grid', async () => {
+  const gpu = await createObjectSelectionGpu(128)
+  const n = 160 ** 2
+  const scores = new Float32Array(133 * n)
+  for (let i = 0; i < n; i++) {
+    scores[119 * n + i] = ((i % 160) + Math.floor(i / 160)) / 320
+    scores[116 * n + i] = 0.25
+    scores[132 * n + i] = 0.25
+  }
+  try {
+    for (const [width, height] of [
+      [640, 317],
+      [511, 640],
+    ]) {
+      const actual = await gpu.projectSky(scores, width, height)
+      let error = 0,
+        flips = 0
+      for (let i = 0; i < 128 ** 2; i++) {
+        const x = Math.max(0, (((i % 128) + 0.5) * width) / 512 - 0.5)
+        const y = Math.max(0, ((Math.floor(i / 128) + 0.5) * height) / 512 - 0.5)
+        const sky = (x + y) / 320
+        error = Math.max(
+          error,
+          Math.abs(actual[3 * i] - sky),
+          Math.abs(actual[3 * i + 1] - Math.max(0.25, sky)),
+        )
+        if (actual[3 * i + 2] !== (sky > 0.25 ? 119 : 116)) flips++
+      }
+      expect(error).toBeLessThanOrEqual(1e-6)
+      expect(flips).toBe(0)
+    }
+  } finally {
+    gpu.close()
+  }
+})
+
+test('native canopy recovery respects fractional regions, color falloff, clipped channels and odd tails', async () => {
+  const gpu = await createObjectSelectionGpu(128)
+  const width = 513,
+    height = 117
+  const rgba = Uint8Array.from(
+    { length: width * height * 4 },
+    (_, i) => (i * 31 + Math.floor(i / 32)) % 256,
+  )
+  const guide = new Float32Array(3 * 128 ** 2).fill(0.5)
+  const region = Float32Array.from({ length: 128 ** 2 }, (_, i) => (i % 128) / 127)
+  const palette = [
+    [0.5, 0.4, 0.7, 0],
+    [0.4, 0.75, 0.9, 0],
+  ]
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  try {
+    const actual = await refineAutomaticSelection(
+      gpu.device,
+      rgba,
+      guide,
+      new Float32Array(128 ** 2).fill(0.5),
+      width,
+      height,
+      128,
+      { palette, region },
+    )
+    let error = 0
+    for (let i = 0; i < actual.length; i++) {
+      const rgb = [0, 1, 2].map((c) => rgba[4 * i + c] / 255)
+      const d = Math.min(...palette.map((p) => Math.hypot(...rgb.map((v, c) => v - p[c]))))
+      const weight = Math.max(0, Math.min(1, ((((i % width) + 0.5) * 128) / width - 0.5) / 127))
+      const cap = Math.max(1 - smooth(0.16, 0.36, d), smooth(0.9, 1, Math.max(...rgb)))
+      const alpha = Math.max(1 - smooth(0.055, 0.29, d), Math.min(0.5, cap))
+      error = Math.max(
+        error,
+        Math.abs(actual[i] - Math.round((0.5 + weight * (alpha - 0.5)) * 255)),
+      )
+    }
+    expect(actual.length).toBe(width * height)
+    expect(error).toBeLessThanOrEqual(1)
+  } finally {
+    gpu.close()
+  }
+})
+
+test('sky guidance on flat RGB is two reflected radius-four box averages', async () => {
+  const edge = 128
+  const gpu = await createObjectSelectionGpu(edge)
+  const mask = Float32Array.from({ length: edge ** 2 }, (_, i) => Number((i % edge) % 13 < 5))
+  const average = (row: Float32Array) =>
+    row.map((_, x) => {
+      let sum = 0
+      for (let i = x - 4; i <= x + 4; i++)
+        sum += row[i < 0 ? -i - 1 : i >= edge ? 2 * edge - 1 - i : i]
+      return sum / 9
+    })
+  try {
+    const actual = await refineAutomaticSelection(
+      gpu.device,
+      new Uint8Array(mask.length * 4),
+      new Float32Array(mask.length * 3),
+      mask,
+      edge,
+      edge,
+      edge,
+      { region: new Float32Array(mask.length), palette: [] },
+    )
+    const expected = average(average(mask.slice(0, edge)))
+    expect(
+      actual.every((value, i) => Math.abs(value - Math.round(255 * expected[i % edge])) <= 1),
+    ).toBe(true)
+  } finally {
+    gpu.close()
+  }
+})

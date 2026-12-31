@@ -1,0 +1,807 @@
+{
+  "version": 1,
+  "description": "Hand-labelled source landmarks. Each [x, y] is an integer pixel in the full auto-oriented photo, measured from the top left at [0, 0]. Sample the inclusive square from [x - radius, y - radius] to [x + radius, y + radius]. Sky includes clouds and the sun. Foreground means all non-sky areas, including water reflections. See README.md for sampling limits and source credits.",
+  "scenes": [
+    {
+      "id": "ridge",
+      "file": "tests/fixtures/photos/mountain-ridge.jpg",
+      "sha256": "a2ba3418fefd612a9c1cdc84b60798216535cf60d2f9a2844a738e0be346b7fd",
+      "width": 1920,
+      "height": 1280,
+      "groups": [
+        {
+          "id": "open",
+          "expected": "sky",
+          "radius": 5,
+          "points": [
+            [101, 122],
+            [358, 330],
+            [536, 140],
+            [766, 352],
+            [970, 228],
+            [1341, 166],
+            [1673, 219],
+            [1766, 59]
+          ]
+        },
+        {
+          "id": "near-ridge",
+          "expected": "sky",
+          "radius": 2,
+          "points": [
+            [87, 727],
+            [212, 620],
+            [336, 623],
+            [477, 655],
+            [650, 736],
+            [802, 750],
+            [965, 557],
+            [1055, 510],
+            [1202, 475],
+            [1353, 367],
+            [1596, 337],
+            [1754, 299]
+          ]
+        },
+        {
+          "id": "rock",
+          "expected": "foreground",
+          "radius": 3,
+          "points": [
+            [84, 792],
+            [212, 665],
+            [336, 670],
+            [477, 715],
+            [650, 810],
+            [802, 813],
+            [1016, 605],
+            [1055, 554],
+            [1202, 524],
+            [1353, 432],
+            [1596, 393],
+            [1754, 356],
+            [1187, 716],
+            [1633, 652],
+            [1264, 1009],
+            [486, 1031]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "needles",
+      "file": "assets/tests/images/raster/wikimedia/sky-selection/originals/Treesky.jpg",
+      "sha256": "ad72de9f2e35634d7a0882f89b85270bf94e5a2be8005fb70844f2ffc8ffb3c3",
+      "width": 2298,
+      "height": 3456,
+      "groups": [
+        {
+          "id": "blue-openings",
+          "expected": "sky",
+          "radius": 3,
+          "points": [
+            [155, 112],
+            [378, 296],
+            [746, 230],
+            [1017, 148],
+            [1337, 477],
+            [1404, 577],
+            [1490, 729],
+            [1570, 1440],
+            [586, 2285],
+            [736, 2367],
+            [2105, 3174],
+            [195, 2733]
+          ]
+        },
+        {
+          "id": "needle-gaps",
+          "expected": "sky",
+          "radius": 1,
+          "points": [
+            [565, 501],
+            [703, 558],
+            [807, 472],
+            [880, 580],
+            [969, 540],
+            [1049, 469],
+            [530, 772],
+            [688, 849],
+            [1032, 1011],
+            [557, 935],
+            [1660, 185],
+            [1698, 262],
+            [1750, 356],
+            [1848, 220],
+            [1888, 254],
+            [1986, 165],
+            [2059, 238],
+            [1831, 485],
+            [1995, 1153],
+            [1992, 1232],
+            [2025, 1262],
+            [1819, 1335]
+          ]
+        },
+        {
+          "id": "leaf-gaps",
+          "expected": "sky",
+          "radius": 1,
+          "points": [
+            [116, 1095],
+            [216, 1170],
+            [153, 1262],
+            [251, 1185],
+            [346, 1222],
+            [304, 1326],
+            [363, 1416],
+            [109, 1112],
+            [334, 1276],
+            [255, 1077]
+          ]
+        },
+        {
+          "id": "needles",
+          "expected": "foreground",
+          "radius": 0,
+          "points": [
+            [646, 594],
+            [755, 725],
+            [907, 839],
+            [881, 908],
+            [959, 871],
+            [970, 891],
+            [892, 751],
+            [779, 805],
+            [604, 778],
+            [865, 649],
+            [1818, 324],
+            [1906, 372],
+            [1982, 363],
+            [2008, 249],
+            [1974, 265],
+            [2071, 296],
+            [2039, 414],
+            [1953, 1302],
+            [1847, 1304],
+            [1878, 1290]
+          ]
+        },
+        {
+          "id": "leaves",
+          "expected": "foreground",
+          "radius": 1,
+          "points": [
+            [166, 1231],
+            [259, 1259],
+            [238, 1285],
+            [157, 1148],
+            [208, 1117],
+            [329, 1165],
+            [123, 1303],
+            [262, 1350],
+            [238, 1565],
+            [96, 1529]
+          ]
+        },
+        {
+          "id": "branches",
+          "expected": "foreground",
+          "radius": 2,
+          "points": [
+            [221, 198],
+            [358, 370],
+            [623, 518],
+            [837, 562],
+            [1147, 651],
+            [1554, 140],
+            [2007, 235],
+            [2117, 326],
+            [1815, 638],
+            [1616, 686],
+            [432, 1174],
+            [1094, 1114],
+            [1424, 1193],
+            [2024, 1468],
+            [1826, 1663],
+            [700, 2164]
+          ]
+        },
+        {
+          "id": "trunk",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [1233, 1284],
+            [1148, 1424],
+            [1141, 1650],
+            [1237, 1816],
+            [1261, 2118],
+            [1376, 2417],
+            [1472, 2583],
+            [1582, 2788],
+            [895, 3113],
+            [1171, 3373],
+            [1594, 3333],
+            [1843, 3307]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sunset",
+      "file": "assets/tests/images/raster/wikimedia/sky-selection/originals/Sunset_through_branches_0528.jpg",
+      "sha256": "9300812fd3045d7c2be00230082c70c7e7d74eb663abca2bdbcafa338b199f14",
+      "width": 5184,
+      "height": 3888,
+      "groups": [
+        {
+          "id": "orange-gaps",
+          "expected": "sky",
+          "radius": 2,
+          "points": [
+            [276, 618],
+            [309, 682],
+            [457, 884],
+            [600, 871],
+            [532, 958],
+            [4011, 277],
+            [4077, 349],
+            [4136, 466],
+            [4251, 390],
+            [4417, 343],
+            [4509, 244],
+            [3346, 3128],
+            [3448, 3166],
+            [3457, 3326],
+            [3573, 3264],
+            [1665, 2822],
+            [1366, 3013],
+            [1720, 3200]
+          ]
+        },
+        {
+          "id": "solar-disc",
+          "expected": "sky",
+          "radius": 4,
+          "points": [
+            [1692, 1452],
+            [2040, 1186],
+            [2250, 1519],
+            [2637, 1772],
+            [2724, 2205],
+            [2176, 2588]
+          ]
+        },
+        {
+          "id": "silhouettes",
+          "expected": "foreground",
+          "radius": 2,
+          "points": [
+            [235, 548],
+            [330, 735],
+            [398, 628],
+            [639, 659],
+            [675, 843],
+            [4031, 222],
+            [4052, 500],
+            [4152, 189],
+            [4201, 664],
+            [3296, 3334],
+            [3443, 3421],
+            [3503, 3271],
+            [1233, 2000],
+            [4537, 1227],
+            [1918, 588]
+          ]
+        },
+        {
+          "id": "trunk",
+          "expected": "foreground",
+          "radius": 5,
+          "points": [
+            [3090, 654],
+            [3264, 1160],
+            [3181, 1924],
+            [3412, 2718],
+            [2970, 3318],
+            [4275, 2909],
+            [999, 2802],
+            [233, 1858]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "storm",
+      "file": "assets/tests/images/raster/wikimedia/sky-selection/originals/Storm_clouds_over_a_field.jpg",
+      "sha256": "a9eac7d85bf0d60efc2a6294380c33076759f2e750652b8db2edca3f30a65316",
+      "width": 1280,
+      "height": 720,
+      "groups": [
+        {
+          "id": "clouds",
+          "expected": "sky",
+          "radius": 4,
+          "points": [
+            [455, 55],
+            [563, 158],
+            [610, 330],
+            [720, 115],
+            [813, 325],
+            [910, 145],
+            [963, 360],
+            [1054, 250],
+            [1083, 423],
+            [707, 419],
+            [580, 402],
+            [483, 280]
+          ]
+        },
+        {
+          "id": "branch-gaps",
+          "expected": "sky",
+          "radius": 1,
+          "points": [
+            [71, 68],
+            [108, 176],
+            [188, 220],
+            [272, 184],
+            [340, 251],
+            [399, 313],
+            [1100, 222],
+            [1159, 413],
+            [1214, 387],
+            [1239, 294]
+          ]
+        },
+        {
+          "id": "branches",
+          "expected": "foreground",
+          "radius": 0,
+          "points": [
+            [142, 68],
+            [152, 212],
+            [165, 316],
+            [204, 370],
+            [283, 257],
+            [247, 400],
+            [300, 209],
+            [1120, 104],
+            [1202, 171],
+            [1240, 212]
+          ]
+        },
+        {
+          "id": "treeline",
+          "expected": "foreground",
+          "radius": 3,
+          "points": [
+            [46, 443],
+            [108, 505],
+            [356, 537],
+            [417, 499],
+            [534, 489],
+            [627, 495],
+            [777, 474],
+            [878, 503],
+            [996, 519],
+            [1142, 504],
+            [1215, 515],
+            [604, 621]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bridge",
+      "file": "assets/tests/images/raster/wikimedia/sky-selection/originals/Sky_bridge.jpg",
+      "sha256": "e85f120ee2d4179dba0301f0668ded1f20d49cc5ebe96997a68da41b2ff3fcf0",
+      "width": 4608,
+      "height": 3456,
+      "groups": [
+        {
+          "id": "open",
+          "expected": "sky",
+          "radius": 4,
+          "points": [
+            [111, 129],
+            [551, 84],
+            [1079, 103],
+            [1451, 100],
+            [2115, 52],
+            [2677, 83],
+            [3047, 175],
+            [3698, 173],
+            [4206, 365],
+            [4578, 546]
+          ]
+        },
+        {
+          "id": "near-roof",
+          "expected": "sky",
+          "radius": 2,
+          "points": [
+            [140, 281],
+            [621, 220],
+            [1078, 170],
+            [1537, 137],
+            [1804, 94],
+            [2247, 131],
+            [2621, 127],
+            [2975, 281],
+            [3195, 492],
+            [3498, 629],
+            [4123, 674],
+            [4486, 693]
+          ]
+        },
+        {
+          "id": "roof",
+          "expected": "foreground",
+          "radius": 2,
+          "points": [
+            [140, 325],
+            [621, 269],
+            [1078, 210],
+            [1537, 183],
+            [1804, 141],
+            [2247, 189],
+            [2621, 185],
+            [2975, 345],
+            [3115, 416],
+            [3498, 703],
+            [4123, 748],
+            [4486, 786]
+          ]
+        },
+        {
+          "id": "architecture",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [393, 491],
+            [662, 392],
+            [1038, 720],
+            [1716, 326],
+            [2216, 527],
+            [2538, 251],
+            [2985, 972],
+            [3242, 998],
+            [3826, 1055],
+            [4078, 987],
+            [3626, 1416],
+            [2036, 2278]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "valley",
+      "file": "tests/fixtures/photos/quiet-valley.jpg",
+      "sha256": "2613b18b8178493f32e3538be15f1cd8232ca3c30223bcd6b31ea964f77664d7",
+      "width": 1920,
+      "height": 1080,
+      "groups": [
+        {
+          "id": "clouds",
+          "expected": "sky",
+          "radius": 4,
+          "points": [
+            [75, 43],
+            [232, 128],
+            [371, 85],
+            [423, 245],
+            [601, 78],
+            [746, 176],
+            [948, 332],
+            [1101, 91],
+            [1192, 347],
+            [1417, 40],
+            [1652, 66],
+            [1800, 107]
+          ]
+        },
+        {
+          "id": "pine-gaps",
+          "expected": "sky",
+          "radius": 1,
+          "points": [
+            [1558, 379],
+            [1642, 336],
+            [1662, 317],
+            [1767, 296],
+            [1838, 371],
+            [1846, 420]
+          ]
+        },
+        {
+          "id": "reflected-sky",
+          "expected": "foreground",
+          "radius": 5,
+          "points": [
+            [274, 978],
+            [387, 944],
+            [574, 857],
+            [645, 770],
+            [767, 676],
+            [797, 955],
+            [965, 878],
+            [1098, 732],
+            [1206, 937],
+            [1388, 694],
+            [1456, 812],
+            [1570, 964],
+            [1741, 990],
+            [1839, 1007]
+          ]
+        },
+        {
+          "id": "pine-silhouettes",
+          "expected": "foreground",
+          "radius": 2,
+          "points": [
+            [41, 471],
+            [185, 498],
+            [321, 485],
+            [456, 525],
+            [867, 548],
+            [1285, 532],
+            [1624, 457],
+            [1698, 400],
+            [1788, 304],
+            [1811, 382],
+            [1876, 363],
+            [1900, 501]
+          ]
+        },
+        {
+          "id": "mountain",
+          "expected": "foreground",
+          "radius": 3,
+          "points": [
+            [57, 215],
+            [147, 293],
+            [266, 383],
+            [433, 397],
+            [1480, 132],
+            [1561, 118]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lake",
+      "file": "tests/fixtures/photos/alpine-lake.jpg",
+      "sha256": "f349334517fad6132a107581a7d524160782b18d97fe423c9d277540e74dd081",
+      "width": 1920,
+      "height": 1280,
+      "groups": [
+        {
+          "id": "pale-sky",
+          "expected": "sky",
+          "radius": 3,
+          "points": [
+            [343, 103],
+            [455, 90],
+            [577, 150],
+            [690, 47],
+            [669, 353],
+            [770, 310],
+            [916, 169],
+            [1120, 96],
+            [1280, 68]
+          ]
+        },
+        {
+          "id": "rock-and-trees",
+          "expected": "foreground",
+          "radius": 3,
+          "points": [
+            [122, 142],
+            [301, 322],
+            [510, 421],
+            [556, 257],
+            [847, 522],
+            [966, 345],
+            [1212, 289],
+            [1344, 453],
+            [1496, 171],
+            [1608, 261],
+            [1764, 618],
+            [1849, 821]
+          ]
+        },
+        {
+          "id": "water",
+          "expected": "foreground",
+          "radius": 3,
+          "points": [
+            [788, 924],
+            [977, 915],
+            [1132, 978],
+            [1381, 958],
+            [1493, 1164],
+            [1651, 1067],
+            [1748, 1228]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mug",
+      "file": "assets/tests/images/raster/wikimedia/object-selection/originals/Mug_image.jpg",
+      "sha256": "f46f6bc74eb235b489bcd75430f31f66a7ff4a84a87ed239f9bc8aa47b163a5f",
+      "width": 960,
+      "height": 1280,
+      "groups": [
+        {
+          "id": "no-sky",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [144, 153],
+            [480, 153],
+            [816, 153],
+            [124, 614],
+            [480, 614],
+            [825, 614],
+            [134, 1100],
+            [480, 1100],
+            [825, 1100]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "glass",
+      "file": "assets/tests/images/raster/wikimedia/object-selection/originals/Kitchenware_Glass_Mug_Rezowan.JPG",
+      "sha256": "9bfb67a05858b5605949d0aec2a7d6bf61a5456cd0a639c93ecef6934b15642a",
+      "width": 2048,
+      "height": 3648,
+      "groups": [
+        {
+          "id": "no-sky",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [307, 437],
+            [1024, 437],
+            [1740, 437],
+            [266, 1751],
+            [1024, 1751],
+            [1761, 1751],
+            [286, 3137],
+            [1024, 3137],
+            [1761, 3137]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wig",
+      "file": "assets/tests/images/raster/wikimedia/object-selection/originals/Wig,_Fiji_Islands,_bleached_human_hair_-_Pacific_collection_-_Peabody_Museum,_Harvard_University_-_DSC05759.JPG",
+      "sha256": "cefc6aacd187ed7f7ac8f0a60fbd9a9abfe042fa409d7a6f72b507040e1aa53b",
+      "width": 4320,
+      "height": 3240,
+      "groups": [
+        {
+          "id": "no-sky",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [648, 388],
+            [2160, 388],
+            [3672, 388],
+            [561, 1555],
+            [2160, 1555],
+            [3715, 1555],
+            [604, 2786],
+            [2160, 2786],
+            [3715, 2786]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "robin",
+      "file": "assets/tests/images/raster/wikimedia/object-selection/originals/European_Robin_(Erithacus_rubecula)_with_mealworm.jpeg",
+      "sha256": "4f70779f8bd8d8f3cd38e4dc2af6c05f841123b931bcfedf8c8aec7cc36f1b8a",
+      "width": 1406,
+      "height": 1414,
+      "groups": [
+        {
+          "id": "no-sky",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [210, 169],
+            [703, 169],
+            [1195, 169],
+            [182, 678],
+            [703, 678],
+            [1209, 678],
+            [196, 1216],
+            [703, 1216],
+            [1209, 1216]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bicycle",
+      "file": "assets/tests/images/raster/wikimedia/object-selection/originals/Bicycle_with_Mavic_CXP_14_wheels.jpg",
+      "sha256": "24e93ef51df4067b4a2d847495de6f1ad3eb5795c4224f46f548d06509f8eee1",
+      "width": 1433,
+      "height": 1952,
+      "groups": [
+        {
+          "id": "no-sky",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [214, 234],
+            [716, 234],
+            [1218, 234],
+            [186, 936],
+            [716, 936],
+            [1232, 936],
+            [200, 1678],
+            [716, 1678],
+            [1232, 1678]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flamingo",
+      "file": "assets/tests/images/raster/wikimedia/object-selection/originals/Two_andeanflamingo_june2003_arp.jpg",
+      "sha256": "6afbf8a85989a704738327f0a8016ea4d5b080668322b8fddfcbf8bfdc34effa",
+      "width": 1558,
+      "height": 1148,
+      "groups": [
+        {
+          "id": "no-sky",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [233, 137],
+            [779, 137],
+            [1324, 137],
+            [202, 551],
+            [779, 551],
+            [1339, 551],
+            [218, 987],
+            [779, 987],
+            [1339, 987]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tea",
+      "file": "assets/tests/images/raster/wikimedia/tea-leaves/originals/TeaLeaves.JPG",
+      "sha256": "14be8c3f0c47a1bf8c957ddfac8fc59b6dc2842d28ec24f7c416a85d17731271",
+      "width": 3888,
+      "height": 2592,
+      "groups": [
+        {
+          "id": "no-sky",
+          "expected": "foreground",
+          "radius": 4,
+          "points": [
+            [583, 311],
+            [1944, 311],
+            [3304, 311],
+            [505, 1244],
+            [1944, 1244],
+            [3343, 1244],
+            [544, 2229],
+            [1944, 2229],
+            [3343, 2229]
+          ]
+        }
+      ]
+    }
+  ]
+}

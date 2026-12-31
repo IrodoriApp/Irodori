@@ -59,7 +59,9 @@ If you’re upgrading, quit Irodori and [check folder compatibility](#before-upg
 
 ## Model terms for both downloads
 
-**Select Sky model: noncommercial use only (CC BY-NC 4.0).** Do not use the bundled Meta sky weights for commercial work without separate permission. This does not restrict Select Background, manual tools or Irodori’s Apache-2.0 code. See the [credits and changes](../assets/app/object-selection/automatic/NOTICE) and [full model license](../assets/app/object-selection/automatic/LICENSE-Mask2Former-weights-CC-BY-NC-4.0.txt). The same terms apply to the model in v0.3.0; its MIT-only model notice was incomplete.
+Both **0.3.15 downloads** and the **v0.3.15 source archive** include [Meta’s Mask2Former weights](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE) for **Select Sky**. These weights are for [noncommercial use only (CC BY-NC 4.0)](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/LICENSE-Mask2Former-weights-CC-BY-NC-4.0.txt) unless you have separate permission. This restriction does not apply to Select Background, manual tools or Irodori’s Apache-2.0 code. The same terms apply to the model in 0.3.0, whose MIT-only notice was incomplete.
+
+For commercial use of **Select Sky**, build from a checkout containing the [EoMT-S replacement](licensing.md#select-sky). Check the model name in `assets/app/object-selection/automatic/NOTICE` before building.
 
 ## Build from source
 

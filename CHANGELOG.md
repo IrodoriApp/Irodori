@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Select Sky** now uses EoMT-S, a model that permits commercial use. It keeps more fine branches and needles out of the mask while selecting sky through gaps. Existing masks keep their saved coverage. The previous model’s noncommercial restriction still applies to downloads through 0.3.15.
+
 ## 0.3.15 — Desktop update checks and release notes
 
 - In builds with update checks enabled, Irodori quietly checks for a compatible download after startup. Choose **Update** beside Settings to review it, or keep editing. Checking never downloads or installs the app.

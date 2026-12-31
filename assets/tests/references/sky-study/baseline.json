@@ -1,0 +1,224 @@
+{
+  "revision": "d18923bd6f312f2881344452d7403cae1f9986ef",
+  "model": "2035d1c38fff88ee792d32002b269fe29f5c561009e9256200bdd9e3fbfb515f",
+  "scenes": {
+    "ridge": {
+      "groups": {
+        "open": {
+          "mean": 254.75,
+          "accepted": 8
+        },
+        "near-ridge": {
+          "mean": 244.04,
+          "accepted": 12
+        },
+        "rock": {
+          "mean": 10.78,
+          "accepted": 16
+        }
+      },
+      "nonzero": 1272763
+    },
+    "needles": {
+      "groups": {
+        "blue-openings": {
+          "mean": 254.69,
+          "accepted": 12
+        },
+        "needle-gaps": {
+          "mean": 254.82,
+          "accepted": 22
+        },
+        "leaf-gaps": {
+          "mean": 255,
+          "accepted": 10
+        },
+        "needles": {
+          "mean": 156.85,
+          "accepted": 2
+        },
+        "leaves": {
+          "mean": 128.61,
+          "accepted": 1
+        },
+        "branches": {
+          "mean": 125.13,
+          "accepted": 5
+        },
+        "trunk": {
+          "mean": 3.37,
+          "accepted": 12
+        }
+      },
+      "nonzero": 6447593
+    },
+    "sunset": {
+      "groups": {
+        "orange-gaps": {
+          "mean": 253.83,
+          "accepted": 18
+        },
+        "solar-disc": {
+          "mean": 254.62,
+          "accepted": 6
+        },
+        "silhouettes": {
+          "mean": 128.79,
+          "accepted": 1
+        },
+        "trunk": {
+          "mean": 31.64,
+          "accepted": 7
+        }
+      },
+      "nonzero": 18874240
+    },
+    "storm": {
+      "groups": {
+        "clouds": {
+          "mean": 247.38,
+          "accepted": 12
+        },
+        "branch-gaps": {
+          "mean": 129.06,
+          "accepted": 4
+        },
+        "branches": {
+          "mean": 0,
+          "accepted": 10
+        },
+        "treeline": {
+          "mean": 0.76,
+          "accepted": 12
+        }
+      },
+      "nonzero": 538029
+    },
+    "bridge": {
+      "groups": {
+        "open": {
+          "mean": 251.74,
+          "accepted": 10
+        },
+        "near-roof": {
+          "mean": 241.98,
+          "accepted": 12
+        },
+        "roof": {
+          "mean": 7.53,
+          "accepted": 12
+        },
+        "architecture": {
+          "mean": 1.74,
+          "accepted": 12
+        }
+      },
+      "nonzero": 2582501
+    },
+    "valley": {
+      "groups": {
+        "clouds": {
+          "mean": 246.64,
+          "accepted": 12
+        },
+        "pine-gaps": {
+          "mean": 248.61,
+          "accepted": 6
+        },
+        "reflected-sky": {
+          "mean": 0.03,
+          "accepted": 14
+        },
+        "pine-silhouettes": {
+          "mean": 0.2,
+          "accepted": 12
+        },
+        "mountain": {
+          "mean": 45.52,
+          "accepted": 4
+        }
+      },
+      "nonzero": 963793
+    },
+    "lake": {
+      "groups": {
+        "pale-sky": {
+          "mean": 252.19,
+          "accepted": 9
+        },
+        "rock-and-trees": {
+          "mean": 5.25,
+          "accepted": 12
+        },
+        "water": {
+          "mean": 0,
+          "accepted": 7
+        }
+      },
+      "nonzero": 573863
+    },
+    "mug": {
+      "groups": {
+        "no-sky": {
+          "mean": 0,
+          "accepted": 9
+        }
+      },
+      "nonzero": 0
+    },
+    "glass": {
+      "groups": {
+        "no-sky": {
+          "mean": 0,
+          "accepted": 9
+        }
+      },
+      "nonzero": 0
+    },
+    "wig": {
+      "groups": {
+        "no-sky": {
+          "mean": 0,
+          "accepted": 9
+        }
+      },
+      "nonzero": 0
+    },
+    "robin": {
+      "groups": {
+        "no-sky": {
+          "mean": 0.06,
+          "accepted": 9
+        }
+      },
+      "nonzero": 413770
+    },
+    "bicycle": {
+      "groups": {
+        "no-sky": {
+          "mean": 0,
+          "accepted": 9
+        }
+      },
+      "nonzero": 0
+    },
+    "flamingo": {
+      "groups": {
+        "no-sky": {
+          "mean": 0,
+          "accepted": 9
+        }
+      },
+      "nonzero": 0
+    },
+    "tea": {
+      "groups": {
+        "no-sky": {
+          "mean": 0,
+          "accepted": 9
+        }
+      },
+      "nonzero": 0
+    }
+  }
+}

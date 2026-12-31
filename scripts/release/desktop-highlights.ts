@@ -6,7 +6,7 @@ import {
   validateDesktopHistory,
   type DesktopRelease,
 } from '../../src/main/desktop-updates/discovery/releases.ts'
-import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
+import { skyModelCredit } from '../../src/shared/sky-model-license.ts'
 import { trialBaseVersion, trialVersions } from '../../src/main/desktop-updates/homebrew/layout.ts'
 
 // Only the separately bundled practice entry accepts this synthetic version.
@@ -109,7 +109,7 @@ export async function stageDesktopHighlights(
 ) {
   const changelog = await readFile(join(root, 'CHANGELOG.md'), 'utf8')
   const history = trial ? trialHistory(changelog, version) : desktopHistory(changelog, version)
-  const offline = JSON.stringify({ schema: 1, notice: skyModelNotice, history })
+  const offline = JSON.stringify({ schema: 1, notice: skyModelCredit, history })
   await writeFile(join(stage, highlightsFile), offline)
   return offline
 }

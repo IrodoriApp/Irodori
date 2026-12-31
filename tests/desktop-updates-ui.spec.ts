@@ -118,7 +118,8 @@ test.describe('signed fixture in the isolated main process', () => {
       await expect(panel(page)).toContainText('Color inside masks')
       await expect(panel(page)).toContainText('More room for photos')
       await expect(panel(page)).toContainText('Mac 0.3.6')
-      await expect(panel(page)).toContainText('noncommercial use only')
+      await expect(panel(page)).toContainText('EoMT-S')
+      await expect(panel(page)).not.toContainText('noncommercial use only')
       await expect(
         panel(page).getByRole('button', { name: /restart|install|discard|cancel download/i }),
       ).toHaveCount(0)

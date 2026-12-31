@@ -72,11 +72,16 @@ or you are restoring a different machine. Never initialize over prior state.
    Keep the signed revision and its digest separately as well. A full
    rollback or loss of this Mac cannot be detected from local files alone.
 
-## Upgrade a configured picker-only kit
+## Upgrade a configured kit
+
+Before adding the first EoMT-S download, use a signer built with the
+version-aware archive check. It requires the original Select Sky notice
+through version 0.3.15 and the EoMT-S credit in later downloads. Older
+editors still require the original notice in the desktop v1 feed.
 
 Leave the current signer closed. Build and independently check the new kit
 as in setup step 1. Compare the old fingerprint with the original installation
-record. With explicit owner approval, run the [one-time upgrade](mac-feed-upgrade.ts)
+record. With explicit owner approval, run the [upgrade](mac-feed-upgrade.ts)
 on the signing Mac. Use the absolute path of the new kit and the two independently
 recorded fingerprints.
 
@@ -84,7 +89,9 @@ recorded fingerprints.
 node scripts/release/mac-feed-upgrade.ts "$NEW_KIT" "$OLD_KIT_SHA256" "$NEW_KIT_SHA256"
 ```
 
-Keep the backup of the old kit. The upgrade changes the executable fingerprint
+Keep each backup. The original picker-only kit uses `Irodori Release Signer.backup`.
+Kits with `Review.command` append a hyphen and the outgoing kit fingerprint
+to that backup name. The upgrade changes the executable fingerprint
 in the existing owner record and preserves the signing identity, policy, last
 receipt and revision reservations. Do not repeat initial setup. If the upgrade
 stops, preserve the files and inspect the state before any retry.

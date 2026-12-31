@@ -31,7 +31,6 @@ import { captureWindow } from './window-capture.helpers'
 import { navigateInspector } from './inspector.helpers'
 import { setEditorContentSize } from './editor-window-size.helpers'
 import { verifySplitDrag } from './split-divider.helpers'
-import { skyModelNotice } from '../src/shared/sky-model-license'
 
 const executable =
   process.env.IRODORI_PACKAGED_EXECUTABLE ??
@@ -453,12 +452,12 @@ test(
       const chooser = page.getByRole('menu', { name: 'Create mask', exact: true })
       const sky = chooser.getByRole('menuitem', { name: 'Select Sky', exact: true })
       await expect(sky).toBeEnabled()
-      await expect(sky).toHaveAccessibleDescription(skyModelNotice)
-      await expect(sky.getByText(skyModelNotice, { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect(sky).not.toHaveAccessibleDescription(/noncommercial/i)
+      await expect(chooser).not.toContainText(/noncommercial/i)
       await expect(
         chooser.getByRole('menuitem', { name: 'Select Background', exact: true }),
       ).not.toHaveAccessibleDescription(/noncommercial/i)
-      await captureWindow(app, page, info.outputPath('packaged-select-sky-terms.png'))
+      await captureWindow(app, page, info.outputPath('packaged-select-sky.png'))
       await page.keyboard.press('Escape')
       // Start the packaged PTY worker with a local stand-in, never a user's CLI or account.
       const fixture = await agentCliFixture(
@@ -641,7 +640,7 @@ test(
         expect(
           tools.find((tool) => tool.name === 'irodori_create_object_selection')?.inputSchema
             .properties?.selection,
-        ).toMatchObject({ description: skyModelNotice })
+        ).toEqual({ type: 'string', enum: ['sky', 'background'] })
         const edits = await client.callTool({
           name: 'irodori_get_edits',
           arguments: { photoId: photo.id },

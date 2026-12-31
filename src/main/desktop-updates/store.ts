@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { skyModelNotice } from '../../shared/sky-model-license.ts'
+import { skyModelCredit } from '../../shared/sky-model-license.ts'
 import {
   compareStableVersions,
   highlightsFile,
@@ -41,7 +41,7 @@ export async function bundledHistory(appPath: string, version: string): Promise<
   validateDesktopHistory(notes.history)
   if (
     notes.schema !== 1 ||
-    notes.notice !== skyModelNotice ||
+    notes.notice !== skyModelCredit ||
     notes.history.at(-1).version !== version
   )
     throw new Error('Invalid bundled release highlights.')

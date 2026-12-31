@@ -16,12 +16,12 @@ import urllib.request
 
 PINS = {
     "sky": {
-        "repository": "facebook/mask2former-swin-tiny-ade-semantic",
-        "revision": "c8cf1b5e823aee214d937d0d001c1850ba44ef6a",
-        "checkpoint": "pytorch_model.bin",
+        "repository": "tue-mps/coco_panoptic_eomt_small_640_2x",
+        "revision": "10f5326794a8ce7e0e975791033ae1c13aec3767",
+        "checkpoint": "model.safetensors",
         "files": {
-            "pytorch_model.bin": "97bb47771b1f679d0d8b2de75f2d48ce8ad53a60ab56d489c792d48ccb044500",
-            "config.json": "7929dfd52f551f8dc0d6302dc9329abc7741277c8e853c5abcd479776745e65e",
+            "model.safetensors": "516b0b23acace639cc27739593881dda1c0010b3bec06aae138b615717fb8855",
+            "config.json": "de222958bcd41d63e57059ffb42bfedbe6dddc6f8ac61529af8558e86667d2cc",
         },
     },
     "background": {
@@ -39,11 +39,11 @@ PINS = {
 VERSIONS = {
     "torch": "2.8.0",
     "torchvision": "0.23.0",
-    "transformers": "4.52.4",
+    "transformers": "4.57.6",
     "timm": "1.0.15",
     "einops": "0.8.1",
     "safetensors": "0.5.3",
-    "huggingface-hub": "0.32.4",
+    "huggingface-hub": "0.36.2",
     "kornia": "0.7.4",
     "scipy": "1.18.1",
     "numpy": "2.5.4",
@@ -89,6 +89,16 @@ def contained_file(directory, name):
     return path
 
 
+def load_sky(directory):
+    from safetensors.torch import load_file
+    from transformers import EomtConfig, EomtForUniversalSegmentation
+
+    config = EomtConfig.from_dict(json.loads((directory / "config.json").read_bytes()))
+    model = EomtForUniversalSegmentation(config)
+    model.load_state_dict(load_file(str(directory / "model.safetensors"), device="cpu"), strict=True)
+    return model.cpu().float().eval()
+
+
 def load_background(directory):
     # The exact reviewed snapshot uses local constant model names in eval(), no
     # user expressions. Its pretrained-backbone branch remains disabled.
@@ -126,7 +136,6 @@ def main():
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     import numpy as np
     import torch
-    from transformers import Mask2FormerForUniversalSegmentation
 
     torch.set_num_threads(min(8, os.cpu_count() or 1))
     torch.manual_seed(0)
@@ -139,18 +148,12 @@ def main():
     if manifest.get("version") != 1 or len(cases) != 7 or manifest.get("officialReference"):
         raise ValueError("Prepare a fresh seven-case input manifest before generating references.")
     results = []
-    for kind in ("sky", "background"):
-        model = (
-            Mask2FormerForUniversalSegmentation.from_pretrained(
-                args.models.resolve() / "sky", local_files_only=True, use_safetensors=False
-            ).cpu().float().eval()
-            if kind == "sky"
-            else load_background(args.models.resolve() / "background")
-        )
+    for kind, loader in (("sky", load_sky), ("background", load_background)):
+        model = loader(args.models.resolve() / kind)
         for case in cases:
             if case["selection"] != kind:
                 continue
-            expected_input = [1, 3, 512, 512] if kind == "sky" else [1, 3, 1024, 1024]
+            expected_input = [1, 3, 640, 640] if kind == "sky" else [1, 3, 1024, 1024]
             if case["input"]["shape"] != expected_input:
                 raise ValueError("Unexpected official model input shape.")
             source = contained_file(directory, case["input"]["file"]).read_bytes()
@@ -170,7 +173,7 @@ def main():
                     )
                 else:
                     values = model(tensor)[-1]
-            shape = [1, 150, 128, 128] if kind == "sky" else [1, 1, 1024, 1024]
+            shape = [1, 133, 160, 160] if kind == "sky" else [1, 1, 1024, 1024]
             if list(values.shape) != shape or not bool(torch.isfinite(values).all()):
                 raise ValueError("Official model output has invalid shape or values.")
             data = values.detach().cpu().numpy().astype("<f4", copy=False).tobytes()

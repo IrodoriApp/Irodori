@@ -10,7 +10,12 @@ Open HEIC and HEIF photos, including supported Apple and ISO HDR gain maps. To s
 
 Open the version in the status bar for **What’s new** offline. In builds with update checks enabled, **Update** appears beside Settings when a compatible download is available. You can turn off automatic checks in About. Installation is manual.
 
-**Select Sky model: noncommercial use only (CC BY-NC 4.0).** Meta and the Mask2Former authors trained the Swin-T ADE20K weights; ShaderError converted them to ONNX and Irodori adapted the graph for native WebGPU. The [credits and changes](app/out/main/object-selection-model/automatic/NOTICE) and [full model license](app/out/main/object-selection-model/automatic/LICENSE-Mask2Former-weights-CC-BY-NC-4.0.txt) are included offline. This restriction does not apply to Select Background, manual editing, or [Irodori’s Apache-2.0 code](app/LICENSE).
+**Select Sky model: EoMT-S (MIT).** TU/e’s Mobile Perception Systems Lab trained
+the model with Meta’s DINOv2 backbone. Greycard converted it to ONNX and Irodori
+adapted the graph for native WebGPU. The [credits and changes](app/out/main/object-selection-model/automatic/NOTICE),
+[EoMT license](app/out/main/object-selection-model/automatic/LICENSE-EoMT.txt) and
+[DINOv2 license](app/out/main/object-selection-model/automatic/LICENSE-DINOv2.txt)
+are included offline.
 
 ## Sources and replaceable libraries
 

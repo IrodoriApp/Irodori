@@ -13,18 +13,26 @@ const nativeCapture = foregroundTest(
 
 for (const fixture of [
   {
+    scene: 'sunset',
     selection: 'sky',
     label: 'Select Sky',
     path: 'assets/tests/images/raster/wikimedia/sky-selection/originals/Sunset_through_branches_0528.jpg',
   },
   {
+    scene: 'foliage',
+    selection: 'sky',
+    label: 'Select Sky',
+    path: 'assets/tests/images/raster/wikimedia/sky-selection/originals/Treesky.jpg',
+  },
+  {
+    scene: 'robin',
     selection: 'background',
     label: 'Select Background',
     path: 'assets/tests/images/raster/wikimedia/object-selection/originals/European_Robin_(Erithacus_rubecula)_with_mealworm.jpeg',
   },
 ] as const) {
   test(
-    `automatic ${fixture.selection} has a visible registered proposal at Fit and native detail with Console open`,
+    `automatic ${fixture.selection} on ${fixture.scene} has a visible registered proposal at Fit and native detail with Console open`,
     nativeCapture,
     async ({ irodori: { app, page } }, info) => {
       test.setTimeout(120000)

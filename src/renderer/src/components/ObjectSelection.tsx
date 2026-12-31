@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import type { ObjectSelectionController } from '../hooks/useObjectSelection'
 import type { PresentedPreviewGeometry, Size } from '../preview/geometry'
 import { inspectionGeometryMatches } from '../preview/inspection-geometry'
-import { skyModelNotice } from '../../../shared/sky-model-license'
 import {
   selectionCanonicalBox,
   selectionCanonicalPoint,
@@ -58,7 +57,6 @@ export function ObjectSelectionControls({
         </div>
       )}
       <p className={styles.hint}>
-        {selection.selection === 'sky' && <>{skyModelNotice} </>}
         {selection.busy
           ? selection.status === 'preparing'
             ? 'Preparing selection…'
