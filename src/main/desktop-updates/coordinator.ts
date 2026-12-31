@@ -12,7 +12,7 @@ import {
   type UpdateInstaller,
   type VerifiedInstall,
 } from './install'
-import { skyModelNotice } from '../../shared/sky-model-license'
+import { skyModelCredit } from '../../shared/sky-model-license'
 import {
   compareStableVersions,
   desktopChanges,
@@ -83,7 +83,7 @@ export class DesktopUpdates {
     skipped: null,
     offer: null,
     notes: [],
-    notice: skyModelNotice,
+    notice: skyModelCredit,
   }
 
   constructor(options: DesktopUpdateOptions) {

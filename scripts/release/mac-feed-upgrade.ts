@@ -1,4 +1,4 @@
-// One-time transition from the picker-only kit. Keep all key material, the
+// Upgrade a reviewed kit in place. Keep all key material, the
 // existing owner settings and the authenticated signing history in place.
 import assert from 'node:assert/strict'
 import { constants } from 'node:fs'
@@ -22,12 +22,22 @@ export async function upgradeSigner(
   const root = join(home, '.irodori-signing')
   const records = join(root, 'feed-signer')
   const trust = join(home, 'Irodori Feed Trust')
-  const backup = join(home, kitName + '.backup')
-  const incoming = join(backup, 'incoming')
-  const saved = join(backup, kitName)
   const owner = await signerOwner(root)
   assert(owner.kit === original && original !== replacement)
-  assert((await legacyKitDigest(kit)) === original && (await kitDigest(staged)) === replacement)
+  await privateDirectory(kit)
+  // The original picker kit had only one launcher. Never omit Review.command
+  // from the fingerprint when it is present, even on a failed verification.
+  const directReview = (await readdir(kit)).includes(reviewLauncher)
+  const installedDigest = async (directory: string) => {
+    await privateDirectory(directory)
+    assert((await readdir(directory)).includes(reviewLauncher) === directReview)
+    return directReview ? kitDigest(directory) : legacyKitDigest(directory)
+  }
+  assert((await installedDigest(kit)) === original && (await kitDigest(staged)) === replacement)
+  // A Mac that signed 0.3.15 may already have the picker-only backup.
+  const backup = join(home, kitName + '.backup' + (directReview ? '-' + original : ''))
+  const incoming = join(backup, 'incoming')
+  const saved = join(backup, kitName)
   await privateDirectory(trust)
   const pins = await readReleasePolicy(trust)
   assert(
@@ -78,7 +88,7 @@ export async function upgradeSigner(
     await syncFile(target)
   }
   await syncFile(incoming)
-  assert((await kitDigest(incoming)) === replacement && (await legacyKitDigest(kit)) === original)
+  assert((await kitDigest(incoming)) === replacement && (await installedDigest(kit)) === original)
   const next = join(records, 'owner.next')
   const updated = { ...owner, kit: replacement }
   await unchanged()
@@ -87,7 +97,7 @@ export async function upgradeSigner(
   try {
     await rename(incoming, kit)
     installed = true
-    assert((await legacyKitDigest(saved)) === original && (await kitDigest(kit)) === replacement)
+    assert((await installedDigest(saved)) === original && (await kitDigest(kit)) === replacement)
     await syncFile(backup)
     await syncFile(home)
     await unchanged()

@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.3.16 — Clearer popups
+## 0.3.16 — Clearer popups and finer sky masks
 
-- Click the version number in the status bar to open **About Irodori** or **What’s new**. Both stay just above the button when you open or resize Console.
-- A brighter edge and a deeper shadow make menus, status panels and display details easier to see against the editor.
+- **Select Sky** now uses EoMT-S, a model that permits commercial use and keeps more fine branches out of sky masks. **About Irodori** and **What’s new** stay above the version button when you open or resize Console.
+- Click the version number in the status bar to open **About Irodori**, then choose **What’s new** to read release notes offline. A brighter edge and a deeper shadow make menus, status panels and display details easier to see against the editor.
+- Select Sky can find sky through gaps in foliage. Use **Paint** or **Erase** to refine the result. Existing masks keep their saved coverage. The previous model’s noncommercial restriction still applies to downloads through 0.3.15.
 
 ## 0.3.15 — Desktop update checks and release notes
 

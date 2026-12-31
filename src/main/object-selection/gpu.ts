@@ -1,12 +1,15 @@
+import { projectSky, skyRgb } from './sky-shaders'
 import { RawGpuRenderer } from '../gpu/raw-renderer'
 import { OBJECT_SELECTION_MAX_PIXELS } from './model'
 
 const preprocessing = `
-struct Params { width:u32, height:u32, horizontal:u32, unused:u32 }
+${skyRgb}
+struct Params { width:u32, height:u32, horizontal:u32, skyGuide:u32 }
 @group(0) @binding(0) var<uniform> p:Params;
 @group(0) @binding(1) var<storage,read> input:array<u32>;
 @group(0) @binding(2) var<storage,read_write> intermediate:array<vec4f>;
 fn rgb(pixel:u32)->vec4f {
+ if(p.skyGuide!=0u){return vec4f(skyRgb(pixel),0.);}
  return vec4f(f32(pixel&255u),f32((pixel>>8u)&255u),f32((pixel>>16u)&255u),0.)/255.;
 }
 // PyTorch antialiased bilinear is a normalized separable triangle widened for reduction.
@@ -121,10 +124,11 @@ export async function createObjectSelectionGpu(edge = 1024, normalize = false, m
     )
     const reconstruct = await make(reconstruction, 'reconstruct')
     const run = async (
-      operation: 'preprocess' | 'reconstruct',
+      operation: 'preprocess' | 'reconstruct' | 'sky',
       input: Uint8Array | Float32Array,
       width: number,
       height: number,
+      skyGuide = false,
     ) => {
       validateObjectSelectionSize(width, height)
       if (owner.failure) throw new Error(owner.failure)
@@ -145,12 +149,12 @@ export async function createObjectSelectionGpu(edge = 1024, normalize = false, m
         device.queue.writeBuffer(
           uniform,
           0,
-          new Uint32Array([width, height, horizontal ? 1 : 0, 0]),
+          new Uint32Array([width, height, horizontal ? 1 : 0, Number(skyGuide)]),
         )
         const source = buffer(input.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST)
         device.queue.writeBuffer(source, 0, input as GPUAllowSharedBufferSource)
         const outputBytes =
-          operation === 'preprocess' ? 3 * edge * edge * 4 : Math.ceil((width * height) / 4) * 4
+          operation === 'reconstruct' ? Math.ceil((width * height) / 4) * 4 : 3 * edge * edge * 4
         const output = buffer(outputBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC)
         const readback = buffer(outputBytes, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST)
         const encoder = device.createCommandEncoder()
@@ -177,7 +181,16 @@ export async function createObjectSelectionGpu(edge = 1024, normalize = false, m
           pass.dispatchWorkgroups(x, y)
           pass.end()
         }
-        if (operation === 'preprocess') {
+        if (operation === 'sky') {
+          if (
+            edge !== 128 ||
+            width > 640 ||
+            height > 640 ||
+            input.byteLength !== 133 * 160 * 160 * 4
+          )
+            throw new Error('Unexpected Select Sky score geometry.')
+          dispatch(await make(projectSky, 'projectSky'), source, output, 16, 16)
+        } else if (operation === 'preprocess') {
           if (input.byteLength !== width * height * 4)
             throw new Error('Object selection RGBA source byte count changed.')
           const intermediate = buffer(edge * Math.min(width, height) * 16, GPUBufferUsage.STORAGE)
@@ -218,8 +231,17 @@ export async function createObjectSelectionGpu(edge = 1024, normalize = false, m
       get failure() {
         return owner.failure
       },
-      async preprocess(rgba: Uint8Array, width: number, height: number): Promise<Float32Array> {
-        const data = await run('preprocess', rgba, width, height)
+      async preprocess(
+        rgba: Uint8Array,
+        width: number,
+        height: number,
+        skyGuide = false,
+      ): Promise<Float32Array> {
+        const data = await run('preprocess', rgba, width, height, skyGuide)
+        return new Float32Array(data.buffer, data.byteOffset, data.byteLength / 4)
+      },
+      async projectSky(scores: Float32Array, width: number, height: number) {
+        const data = await run('sky', scores, width, height)
         return new Float32Array(data.buffer, data.byteOffset, data.byteLength / 4)
       },
       async reconstruct(logits: Float32Array, width: number, height: number): Promise<Uint8Array> {

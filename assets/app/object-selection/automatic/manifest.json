@@ -1,54 +1,50 @@
 {
   "version": 1,
-  "identity": "mask2former-sky-birefnet-background-fp32-v1",
+  "identity": "eomt-small-coco-sky-birefnet-background-fp32-v2",
   "runtime": "onnxruntime-node@1.31.1",
   "components": [
     {
       "name": "sky",
-      "bytes": 287296604,
-      "sha256": "2035d1c38fff88ee792d32002b269fe29f5c561009e9256200bdd9e3fbfb515f",
+      "bytes": 96025697,
+      "sha256": "dd16a542f7693a595c276eb0acf390582a3a01d1e9819aeb46aec257da9bba83",
       "compression": "gzip",
-      "compressedBytes": 188727320,
-      "compressedSha256": "80ec5a43fa6891f26e4efe9158b1070d9efd44811ca35187db1ed1abe7945f6e",
+      "compressedBytes": 89110280,
+      "compressedSha256": "a3b2da947b7564785fb5bfaaf96390b99d3afe1cee92f70d0abca3fddf1a4b42",
       "parts": [
         {
           "file": "sky.onnx.gz.00",
           "bytes": 51380224,
-          "sha256": "9623d4030acbef0ee70575cae590896c8d345a6521fbc90d6743fbc5614f0809"
+          "sha256": "a36e1498a6ac225d03e9c18b23e9e6ac69279a5cfa503bdb5a256c3be68ba543"
         },
         {
           "file": "sky.onnx.gz.01",
-          "bytes": 51380224,
-          "sha256": "86ddb1a7e003e35626a983cf2917140ac9302c2c122fa6c107831e37a5b1a495"
-        },
-        {
-          "file": "sky.onnx.gz.02",
-          "bytes": 51380224,
-          "sha256": "d1c2965e563a88e53e1025bd05683438e8f050231d945dcd61ca0af0e42043be"
-        },
-        {
-          "file": "sky.onnx.gz.03",
-          "bytes": 34586648,
-          "sha256": "2e3de4539d4552328cbf22e793085012b084352d6504d9cae371a4eaad1d45eb"
+          "bytes": 37730056,
+          "sha256": "61f8f259e1eb4eb685ae5268792237dbb800b2bb80d1a5c4d925fd35137429ae"
         }
       ],
-      "sourceRepository": "https://huggingface.co/ShaderError/perspectra-mask2former",
-      "sourceRevision": "fe51622c751dcb93f8778f0e80abe5a685ffe416",
-      "license": "CC-BY-NC-4.0",
+      "sourceRepository": "https://huggingface.co/jessolmstead/greycard-sky",
+      "sourceRevision": "c30732066a8e738b971a458906af01ca02174728",
+      "license": "MIT",
       "conversionLicense": "MIT",
-      "weightsLicenseSource": "https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/MODEL_ZOO.md#license",
-      "changes": "Sky graph: static shape simplification, FP32 sampling-coordinate arithmetic, exact FP32 boolean counts, exact GELU expansion and equivalent opset-18 bilinear GridSample. Background graph unchanged.",
+      "weightsLicenseSource": "https://huggingface.co/tue-mps/coco_panoptic_eomt_small_640_2x/blob/10f5326794a8ce7e0e975791033ae1c13aec3767/README.md",
+      "backbone": {
+        "name": "DINOv2 ViT-S/14 with registers",
+        "license": "Apache-2.0",
+        "configuration": "https://github.com/tue-mps/eomt/blob/aa017c34afbe023de9462b17ae6067b52fef9867/configs/dinov2/coco/panoptic/eomt_small_640_2x.yaml",
+        "licenseSource": "https://github.com/facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/README.md#license"
+      },
+      "changes": "Expose FP32 semantic scores on the 160 by 160 grid via class softmax, no-object exclusion, mask sigmoid and matrix multiplication. No trained parameters changed.",
       "originalGraph": {
-        "file": "mask2former_swint_ade_512.onnx",
-        "bytes": 192910092,
-        "sha256": "eb59758c041fcba3a34097845e259eb7cd584f9b56fdc94df15f8c1c6066f682"
+        "file": "eomt-s-coco-640.onnx",
+        "bytes": 96025182,
+        "sha256": "805ed0fb363784811a7f3979335c2c64a7d40f91ae943326f79a56ff477f372d"
       },
       "officialCheckpoint": {
-        "repository": "facebook/mask2former-swin-tiny-ade-semantic",
-        "revision": "c8cf1b5e823aee214d937d0d001c1850ba44ef6a",
-        "file": "pytorch_model.bin",
-        "bytes": 190189605,
-        "sha256": "97bb47771b1f679d0d8b2de75f2d48ce8ad53a60ab56d489c792d48ccb044500"
+        "repository": "tue-mps/coco_panoptic_eomt_small_640_2x",
+        "revision": "10f5326794a8ce7e0e975791033ae1c13aec3767",
+        "file": "model.safetensors",
+        "bytes": 95927796,
+        "sha256": "516b0b23acace639cc27739593881dda1c0010b3bec06aae138b615717fb8855"
       }
     },
     {

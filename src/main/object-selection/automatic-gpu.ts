@@ -1,4 +1,7 @@
-/** Fast RGB guided filtering, radius 8 / epsilon 0.001 on the model grid.
+import { foliageShader, skyRgb } from './sky-shaders'
+import type { SkyPrediction } from './eomt'
+
+/** Fast RGB guided filtering, radius 4 for EoMT and 8 otherwise, epsilon 0.001 on the model grid.
  * Coefficients are upsampled and evaluated against native source pixels.
  * This recovers image boundaries; it cannot repair incorrect semantic labels.
  */
@@ -21,7 +24,7 @@ const moments =
  output[i*4u+2u]=vec4f(v.g*v.b,v.b*v.b,v.r*v.a,v.g*v.a);
  output[i*4u+3u]=vec4f(v.b*v.a,0.,0.,0.);
 }`
-const box =
+const box = (radius: number) =>
   common +
   `
 @group(0) @binding(1) var<storage,read> input:array<vec4f>;
@@ -30,11 +33,11 @@ fn boxMean(i:u32,horizontal:bool){
  if(i>=p.edge*p.edge){return;}let x=i%p.edge;let y=i/p.edge;
  for(var c=0u;c<p.channels;c++){
   var total=vec4f(0.);
-  for(var d=-8;d<=8;d++){
+  for(var d=-${radius};d<=${radius};d++){
    let pos=select(reflect(i32(y)+d)*p.edge+x,y*p.edge+reflect(i32(x)+d),horizontal);
    total+=input[pos*p.channels+c];
   }
-  output[i*p.channels+c]=total/17.;
+  output[i*p.channels+c]=total/${radius * 2 + 1}.;
  }
 }
 @compute @workgroup_size(256) fn row(@builtin(global_invocation_id) id:vec3u){boxMean(id.x,true);}
@@ -56,8 +59,9 @@ const coefficients =
  let slope=vec3f(dot(r0,covariance),dot(r1,covariance),dot(r2,covariance))/max(dot(c0,r0),1e-12);
  output[i]=vec4f(slope,m.a-dot(slope,m.rgb));
 }`
-const reconstruction =
+const reconstruction = (sky: boolean) =>
   common +
+  (sky ? skyRgb + foliageShader : '') +
   `
 @group(0) @binding(1) var<storage,read> input:array<vec4f>;
 @group(0) @binding(2) var<storage,read> rgba:array<u32>;
@@ -68,8 +72,9 @@ fn coverage(pixel:u32)->u32 {
  let top=mix(input[lo.y*p.edge+lo.x],input[lo.y*p.edge+hi.x],f.x);
  let bottom=mix(input[hi.y*p.edge+lo.x],input[hi.y*p.edge+hi.x],f.x);
  let coeff=mix(top,bottom,f.y);let v=rgba[pixel];
- let rgb=vec3f(f32(v&255u),f32((v>>8u)&255u),f32((v>>16u)&255u))/255.;
- return u32(round(clamp(dot(coeff.rgb,rgb)+coeff.a,0.,1.)*255.));
+ ${sky ? 'if((v>>24u)==0u){return 0u;} let rgb=skyRgb(v);' : 'let rgb=vec3f(f32(v&255u),f32((v>>8u)&255u),f32((v>>16u)&255u))/255.;'}
+ let alpha=clamp(dot(coeff.rgb,rgb)+coeff.a,0.,1.);
+ return u32(round(${sky ? 'foliage(rgb,alpha,lo,hi,f)' : 'alpha'}*255.));
 }
 @compute @workgroup_size(256) fn reconstruct(@builtin(global_invocation_id) id:vec3u){
  let word=id.x+id.y*65535u*256u;let pixel=word*4u;if(pixel>=p.width*p.height){return;}
@@ -85,12 +90,14 @@ export async function refineAutomaticSelection(
   width: number,
   height: number,
   edge: 128 | 1024,
+  sky?: ReturnType<SkyPrediction['foliage']>,
 ): Promise<Uint8Array> {
   const pixels = edge * edge
   if (
     rgba.byteLength !== width * height * 4 ||
     guide.length !== pixels * 3 ||
-    mask.length !== pixels
+    mask.length !== pixels ||
+    (sky && (edge !== 128 || sky.region.length !== pixels || sky.palette.length > 16))
   )
     throw new Error('Automatic selection source or model grid changed.')
   if (!guide.every(Number.isFinite) || !mask.every(Number.isFinite))
@@ -119,10 +126,11 @@ export async function refineAutomaticSelection(
       return device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } })
     }
     const initialize = await pipeline(moments, 'moments')
-    const row = await pipeline(box, 'row')
-    const column = await pipeline(box, 'column')
+    const blur = box(sky ? 4 : 8)
+    const row = await pipeline(blur, 'row')
+    const column = await pipeline(blur, 'column')
     const solve = await pipeline(coefficients, 'coefficients')
-    const finish = await pipeline(reconstruction, 'reconstruct')
+    const finish = await pipeline(reconstruction(Boolean(sky)), 'reconstruct')
     const parameters = (channels: number) =>
       allocate(
         16,
@@ -170,7 +178,17 @@ export async function refineAutomaticSelection(
     dispatch(solve, [four, second, slopes], groups)
     dispatch(row, [one, slopes, smoothed], groups)
     dispatch(column, [one, smoothed, slopes], groups)
-    dispatch(finish, [one, slopes, native, output], Math.ceil(bytes / 4 / 256))
+    const inputs = [one, slopes, native, output]
+    if (sky) {
+      const params = new Uint32Array(4 + 16 * 4)
+      params[0] = sky.palette.length
+      new Float32Array(params.buffer, 16).set(sky.palette.flat())
+      inputs.push(
+        allocate(sky.region.byteLength, storage | GPUBufferUsage.COPY_DST, sky.region),
+        allocate(params.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, params),
+      )
+    }
+    dispatch(finish, inputs, Math.ceil(bytes / 4 / 256))
     encoder.copyBufferToBuffer(output, 0, readback, 0, bytes)
     device.queue.submit([encoder.finish()])
     await readback.mapAsync(GPUMapMode.READ)

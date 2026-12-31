@@ -61,12 +61,12 @@ const automatic = join(source, 'automatic')
 const automaticManifest = JSON.parse(await readFile(join(automatic, 'manifest.json'), 'utf8'))
 if (
   automaticManifest.version !== 1 ||
-  automaticManifest.identity !== 'mask2former-sky-birefnet-background-fp32-v1' ||
+  automaticManifest.identity !== 'eomt-small-coco-sky-birefnet-background-fp32-v2' ||
   automaticManifest.runtime !== 'onnxruntime-node@1.31.1'
 )
   throw new Error('Unsupported bundled automatic selection model.')
 for (const [name, bytes, sha256] of [
-  ['sky', 287296604, '2035d1c38fff88ee792d32002b269fe29f5c561009e9256200bdd9e3fbfb515f'],
+  ['sky', 96025697, 'dd16a542f7693a595c276eb0acf390582a3a01d1e9819aeb46aec257da9bba83'],
   ['background', 199681624, '50a57872cc739192446da2a934159f957c81af8b5a161dfda8e3daa51660ca67'],
 ]) {
   const component = automaticManifest.components.find((entry) => entry.name === name)

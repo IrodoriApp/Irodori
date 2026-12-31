@@ -9,7 +9,7 @@ import {
   type DesktopTarget,
 } from '../src/main/desktop-updates/discovery/releases'
 import type { DesktopUpdateConfig } from '../src/main/desktop-updates/discovery/source'
-import { skyModelNotice } from '../src/shared/sky-model-license'
+import { legacySkyModelNotice, skyModelCredit } from '../src/shared/sky-model-license'
 
 const changelog = readFileSync('CHANGELOG.md', 'utf8')
 const { privateKey, publicKey } = generateKeyPairSync('ed25519')
@@ -54,7 +54,7 @@ export function feed(now = Date.now()): DesktopFeed {
     revision: 5,
     issuedAt: now - 1_000,
     expiresAt: now + 7 * 86400_000,
-    notice: skyModelNotice,
+    notice: legacySkyModelNotice,
     history: desktopHistory(changelog, '0.3.10'),
     builds: [build('0.3.10'), build('0.3.10', linux), build('0.3.9'), build('0.3.8')],
   }
@@ -66,10 +66,10 @@ export function signed(value: DesktopFeed) {
   return Buffer.concat([sign(null, payload, privateKey), payload])
 }
 
-export function highlights(version: string) {
+export function highlights(version: string, notice = skyModelCredit) {
   return JSON.stringify({
     schema: 1,
-    notice: skyModelNotice,
+    notice,
     history: desktopHistory(changelog, version),
   })
 }

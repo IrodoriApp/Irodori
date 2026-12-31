@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
 import {
   chmod,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -15,7 +17,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { desktopAsset } from '../src/main/desktop-updates/discovery/releases.ts'
-import { skyModelNotice } from '../src/shared/sky-model-license.ts'
+import { skyModelCredit } from '../src/shared/sky-model-license.ts'
 
 const script = resolve('scripts/release/desktop-release.ts')
 const version = '9.8.7'
@@ -126,7 +128,7 @@ test('a session pins a clean source, selection and complete release notes withou
   expect(ok('start', 'mac')).toContain(commit)
   expect(ok('status')).not.toContain('Bazzite')
   expect(await readFile(join(session, 'release-notes.md'), 'utf8')).toBe(
-    `## ${version} — Fixture\n\n- Release highlight.\n- Full notes.\n\n${skyModelNotice}\n`,
+    `## ${version} — Fixture\n\n- Release highlight.\n- Full notes.\n\n${skyModelCredit}\n`,
   )
   expect(refuses('start', 'linux')).toContain('already exists')
   expect(refuses('resume', 'queue')).toContain('No Linux')
@@ -419,4 +421,40 @@ test('queue rejects public destinations, modified requests and ambiguous drafts 
   await writeFile(file, JSON.stringify([published]))
   expect(refuses('resume', 'queue')).toContain('draft identity')
   expect((await readFile(join(root, 'calls'), 'utf8')).match(/POST/g)).toHaveLength(1)
+})
+
+test('desktop model audits require the reviewed EoMT bundle and reject leftover sky files', async () => {
+  const models = join(root, 'out/main/object-selection-model/automatic')
+  await cp('assets/app/object-selection/automatic', models, {
+    recursive: true,
+    mode: constants.COPYFILE_FICLONE,
+  })
+  const check = (system: 'MACOS' | 'LINUX') => {
+    const result = execFileSync(process.platform === 'darwin' ? 'python3.12' : 'python3', [
+      '-IB',
+      '-c',
+      `
+import json, runpy, sys
+from pathlib import Path
+audit = runpy.run_path("scripts/release/download_checks.py")["audit_automatic_models"]
+notice = Path(sys.argv[2])
+print(json.dumps(audit(Path(sys.argv[1]), notice, notice)))
+`,
+      root,
+      `scripts/release/${system}-README.md`,
+    ])
+    return JSON.parse(result.toString())
+  }
+  expect(check('MACOS')).toEqual([])
+  expect(check('LINUX')).toEqual([])
+  const leftover = join(models, 'sky.onnx.gz.02')
+  await writeFile(leftover, 'obsolete')
+  expect(check('MACOS')).toContain('Unexpected or missing automatic selection model files.')
+  await rm(leftover)
+  await writeFile(join(models, 'sky.onnx.gz.00'), 'changed')
+  expect(check('LINUX')).toContain('Model part does not match manifest: sky.onnx.gz.00')
+  await rm(join(models, 'LICENSE-EoMT.txt'))
+  expect(check('MACOS')).toContain(
+    'Missing or unreviewed automatic model metadata or terms: LICENSE-EoMT.txt',
+  )
 })

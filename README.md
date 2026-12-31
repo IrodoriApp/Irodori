@@ -18,7 +18,7 @@ Both apps can [check a signed list for updates](docs/using-irodori.md#check-for-
 
 No developer tools or account are needed for manual editing. There is no Intel Mac or Windows download.
 
-The bundled **Select Sky** model is [noncommercial only (CC BY-NC 4.0)](assets/app/object-selection/automatic/NOTICE). This restriction does not apply to Irodori’s own code or its manual editing tools.
+Both **0.3.15 downloads** include a **Select Sky** model for [noncommercial use only (CC BY-NC 4.0)](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE). The [replacement model in this source tree](docs/licensing.md#select-sky) permits commercial use.
 
 ## Try your first edit
 

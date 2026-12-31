@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from download_checks import audit_sky_edition, audit_tree, check_native_checksum, check_system_heic, sha256
+from download_checks import audit_automatic_models, audit_tree, check_native_checksum, check_system_heic, sha256
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -157,7 +157,7 @@ def wrap_checked(dist, cache, destination, version, notice):
         check_native_checksum(app / "out/main" / helper / "darwin-arm64")
     check_system_heic(app)
     failures = audit_tree(bundle)
-    failures += audit_sky_edition(app, resources / "READ-ME-FIRST.md", notice, "noncommercial-sky")
+    failures += audit_automatic_models(app, resources / "READ-ME-FIRST.md", notice)
     for excluded in ("tests", "assets/tests", "assets/readme", "out/main/native-raw", "node_modules/electron"):
         if (app / excluded).exists():
             failures.append(f"Unexpected content in the Mac package: {excluded}")

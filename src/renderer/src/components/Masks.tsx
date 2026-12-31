@@ -37,7 +37,6 @@ import {
   type MaskLight,
 } from '../../../shared/masks'
 import type { MaskDetailTab } from '../../../shared/workspace'
-import { skyModelNotice } from '../../../shared/sky-model-license'
 import { Button, IconButton, TabPanel, Tabs } from './ui/Controls'
 import { CommandMenu, type CommandMenuAction, type MenuInitialFocus } from './ui/CommandMenu'
 import { AdjustmentInput } from './AdjustmentInput'
@@ -742,9 +741,6 @@ export function Masks({
                         {(['sky', 'background'] as const).map((selection) => (
                           <Button
                             key={selection}
-                            aria-describedby={
-                              selection === 'sky' ? 'mask-refine-sky-notice' : undefined
-                            }
                             disabled={!objectSelection.available || !masks.available}
                             onClick={() =>
                               void objectSelection.start(
@@ -762,8 +758,7 @@ export function Masks({
                         ))}
                       </div>
                       <p className={styles.hint}>
-                        <span id="mask-refine-sky-notice">{skyModelNotice}</span> Update the
-                        selection while retaining manual corrections and adjustments.
+                        Updating the selection keeps your manual corrections and adjustments.
                       </p>
                     </div>
                   )}

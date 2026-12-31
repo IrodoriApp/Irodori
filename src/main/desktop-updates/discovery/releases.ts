@@ -2,7 +2,7 @@ import { createHash, KeyObject, verify } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import type { ReleaseNote } from '../../../shared/desktop-updates.ts'
-import { skyModelNotice } from '../../../shared/sky-model-license.ts'
+import { legacySkyModelNotice } from '../../../shared/sky-model-license.ts'
 
 export interface DesktopRelease extends ReleaseNote {
   catalogVersion: number
@@ -38,7 +38,7 @@ export interface DesktopFeed {
   revision: number
   issuedAt: number
   expiresAt: number
-  notice: typeof skyModelNotice
+  notice: typeof legacySkyModelNotice
   history: DesktopRelease[]
   builds: DesktopBuild[]
 }
@@ -165,7 +165,7 @@ export function validateDesktopFeed(feed: DesktopFeed, minimumRevision: number, 
       'builds',
     ]) ||
     feed.schema !== 'irodori-desktop-v1' ||
-    feed.notice !== skyModelNotice ||
+    feed.notice !== legacySkyModelNotice ||
     !Array.isArray(feed.builds) ||
     !feed.builds.length
   )

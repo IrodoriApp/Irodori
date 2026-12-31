@@ -6,10 +6,11 @@ Add/Subtract/Intersect/replace menus. The same application API and
 `irodori_create_object_selection` MCP command accept `selection: "sky"` or
 `"background"` without points or boxes. Guided Select object remains available.
 
-**Select Sky model: noncommercial use only (CC BY-NC 4.0).** The chooser,
-refinement controls and editing API disclose this before inference. See the
-[credits and modifications](../../assets/app/object-selection/automatic/NOTICE).
-The restriction does not apply to Select Background or manual masking.
+[Issue #282](https://github.com/VaclavKlima/Irodori/issues/282) replaces the sky
+model with EoMT-S and refines sky openings through foliage. The new
+[model licenses](../licensing.md#select-sky) allow commercial use. Previous
+[0.3.15 downloads](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.15)
+retain their original terms.
 
 ## Editable proposals
 
@@ -42,22 +43,36 @@ preserve accepted settings. Retry uses a new GPU worker; CPU fallback is disable
 ## Common processing and resources
 
 The existing native ONNX Runtime Node **1.31.1 WebGPU** worker owns both pinned
-FP32 models. Sky uses Mask2Former Swin Tiny ADE20K (512² input, 128² semantic grid).
-The **same model** processes color and luminance views sequentially; the union of
-their sky labels avoids missing strongly orange sky. Background uses unchanged
-BiRefNet Lite (1024² input/logits), inverted after sigmoid. ImageNet normalization
-and antialiased bilinear preparation run on the common GPU path. Model buffers
-are released on accept/cancel or before switching model kinds.
+FP32 models. Sky uses TU/e EoMT-S COCO. In the isolated worker, sharp/libvips
+composites transparent pixels over black before fitting RGB inside 640 × 640
+once using linear sampling. The sky guide and native refinement use the same
+colors. Fully transparent pixels receive zero sky coverage. The worker packs
+ImageNet-normalized RGB and luminance views with black padding on the right
+or bottom. Both views run sequentially to pick up strongly colored sunsets.
+The graph produces 133 class scores on a 160 × 160 grid. Dawn bilinearly
+projects the unpadded region into the 128 × 128 RGB guide before choosing
+the highest-scoring label across both views. The strongest sky score must
+exceed 0.85 where sky wins or 0.15 where trees win. Other winning classes,
+including water and buildings, receive no sky seeds.
 
-RGB guided reconstruction estimates local linear coefficients on the model grid,
-using radius 8 and epsilon 0.001, then evaluates them against native RGB. This
-improves branches and thin boundaries without enlarging a coarse binary mask.
-It is an internal automatic-selection stage. The general user-operated Refine
-Edge study/implementation [#77](https://github.com/VaclavKlima/Irodori/issues/77) /
-[#78](https://github.com/VaclavKlima/Irodori/issues/78) remain separate.
+Background uses BiRefNet Lite with its unchanged 1024 × 1024 GPU input and
+inverted sigmoid output. Model buffers are released on accept/cancel or
+before switching model kinds.
+
+RGB guided reconstruction estimates local linear coefficients with epsilon
+0.001 and a radius of four guide pixels for sky or eight for background.
+It evaluates them against native RGB. Where trees win, a second cue recovers
+small openings and protects dark needles. Group the original guide colors
+where sky wins above 0.5 into 8 × 8 × 8 RGB bins. Keep up to 16 mean colors
+with at least three samples and 5% of the sky samples each. This limits
+contamination from isolated flare or branches. The final GPU pass uses
+distance to those colors to adjust native coverage inside trees. The effect
+fades with weak sky evidence and preserves bright clipped highlights. With
+no supported colors the guided result stands. This is separate from the
+user-operated [Refine Edge](https://github.com/VaclavKlima/Irodori/issues/78).
 
 Source bounds remain 32 MP and 8192 pixels per side. Admission includes the
-existing source reservation, a 1 GiB opaque model allowance, actual preprocessing
+existing source reservation, a 1 GiB opaque model allowance, bounded preprocessing, sky projection
 and guided-filter buffers, and a 2 GiB host allowance. Sequential phases use their
 maximum, not their sum; there is no automatic resolution reduction. The actual
 20 MP RAW case estimates about 2456 MiB GPU memory and is refused at a 2 GiB
@@ -70,14 +85,71 @@ The 32 MiB combined retained photo-content and 256 MiB coverage-atlas bounds sta
 fixed. Oversized results are refused before publication. Existing mask-stack
 admission still accounts for decoded coverage and the raster presentation cap.
 
-The sky weights' CC BY-NC 4.0 notice, code and background-model licenses,
-source revisions, official checkpoint digests, compatibility
-changes and every chunk/graph hash ship in the [model bundle](../../assets/app/object-selection/automatic/README.md).
-The additional offline payload is 353,762,781 compressed bytes. Setup never
-downloads models or runs Python. The [research recipe](../../scripts/research/sky-selection/README.md)
-reproduces the qualified sky graph and documents independent references.
+The [model bundle](../../assets/app/object-selection/automatic/README.md)
+contains both models, attribution, licenses, revisions and hashes. The
+automatic models total 254,145,741 compressed bytes, 99,617,040 fewer than
+before. Setup never downloads models or runs Python. The separate
+[research recipe](../../scripts/research/sky-selection/README.md) reproduces
+the graph and prepares independent references.
 
-## Photographic coverage and acceptance limits
+## EoMT-S photographic and numerical checks
+
+Run `sky-photographic-gpu` against the [14 permitted originals and 416
+landmarks](../../assets/tests/references/sky-study/README.md). Compare
+native foreground spill and sky openings separately, especially when
+reviewing fine, blurred needles at 100%. The suite also requires an explicit
+empty result on all seven no-sky controls. It supplements the independent
+projection, color falloff and guided-filter checks in `automatic-selection-gpu`.
+Use `automatic-selection-reference-gpu` with prepared official tensors to
+check model conversion. Keep the original RAW/HDR export and restart gates.
+
+### Apple Silicon results — December 31, 2026
+
+On macOS 27.2.1 (26B131), M4 Pro, 24 GiB and bundled Node 24.23.0, the
+native WebGPU provider passed all 20,428,800 EoMT-S and 1,048,576 BiRefNet
+values against official PyTorch weights. Maximum absolute sky score error
+was 0.000011981. All values met the absolute plus relative tolerance
+`0.001 + 0.001 × abs(reference)`. There were no checked sky/tree label or
+threshold changes and no background sign changes. The macOS provider
+profile identifies WebGPU but does not expose a physical adapter ID.
+
+The native worker produced the following counts. Higher is better in
+both columns. A sky sample needs a mean coverage above 200 of 255 and
+foreground needs a mean below 50.
+
+| Sample group                                | Earlier model | EoMT-S with refinement |
+| ------------------------------------------- | ------------: | ---------------------: |
+| Sky in the seven positive scenes            |       153/159 |                157/159 |
+| Foreground in those scenes                  |       139/194 |                188/194 |
+| Treesky needles, leaves, branches and trunk |         20/58 |                  55/58 |
+| Treesky openings                            |         44/44 |                  42/44 |
+| Sunset silhouettes                          |          1/15 |                  14/15 |
+| Sunset orange gaps                          |         18/18 |                  18/18 |
+| Storm openings through trees                |          4/10 |                  10/10 |
+| Entirely empty results on no-sky controls   |           6/7 |                    7/7 |
+
+The scene rows overlap the totals. The seven controls have another 63
+non-sky samples. At Fit and native size, the new masks keep fine needles
+and branches clearer. Some blurred edges become too hard and the dense
+blue canopy loses two openings. Sun flare still gives partial coverage
+and mist over distant mountains remains ambiguous (four of six samples
+clear for both models). The water reflection samples stayed clear. Use
+Paint/Erase for local corrections. The photographs informed the settings,
+so these figures cannot predict general accuracy on other photographs.
+
+The focused workflow covered the 1100 × 700 editor with Console open,
+Fit and 100% inspection, MCP, genuine Sony RAW and three-exposure HDR
+selection, local edits, frozen SDR/HDR exports and restart. The unsigned
+local Mac package passed offline startup, import, mask export and restart.
+Release signing and publication are outside this change. See
+[#282](https://github.com/VaclavKlima/Irodori/issues/282) for verification,
+[#285](https://github.com/VaclavKlima/Irodori/issues/285) for Bazzite and
+[#125](https://github.com/VaclavKlima/Irodori/issues/125) for Windows.
+
+## Historical Mask2Former qualification — November 2026
+
+The following measurements and device results describe the earlier model.
+They are retained to document the original acceptance criteria.
 
 The [licensed, privacy-reviewed sample set](../../assets/tests/images/raster/wikimedia/sky-selection/README.md)
 contains unchanged originals for sunny blue sky through needles/leaves, orange

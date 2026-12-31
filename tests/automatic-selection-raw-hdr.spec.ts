@@ -1,13 +1,14 @@
 import { test, expect } from './electron.fixture'
 import { importPhotos } from './import.helpers'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import sharp from 'sharp'
 import {
+  acceptanceHash,
   acceptedExport,
   completedTask,
   inspectAcceptedJpeg,
+  managedOriginalHashes,
 } from './professional-editing-acceptance.helpers'
 import { defaultExportOptions } from '../src/shared/export'
 import { identityCrop } from '../src/shared/crop'
@@ -40,9 +41,15 @@ test('automatic sky bases register on a genuine Sony RAW and three-RAW HDR maste
   const paths = ['DSC03277.ARW', 'DSC03278.ARW', 'DSC03279.ARW'].map((name) =>
     resolve('assets/tests/images/raw/sony-zv-1a/forest-bracket/originals', name),
   )
-  const originals = await Promise.all(paths.map((path) => readFile(path)))
-  const ids = originals.map((bytes) => createHash('sha256').update(bytes).digest('hex'))
+  const hashes = await Promise.all(paths.map(acceptanceHash))
   await importPhotos(app, page, paths, false, 'keyboard')
+  // Folder imports have local photo IDs. Match the three exposures by content
+  // and keep bracket order independent of the current Library sort.
+  const imported = (await page.evaluate(() => window.irodori.listPhotos())).photos
+  const sources = hashes.map((hash) => imported.find((photo) => photo.sourceSha256 === hash)!)
+  const ids = sources.map((photo) => photo.id)
+  const originals = await managedOriginalHashes(irodori.userDataDir, sources)
+  expect(originals.map((source) => source.sha256)).toEqual(hashes)
   const review = await page.evaluate(
     (photoIds) => window.irodori.createMergeReview(photoIds, 'hdr'),
     ids,
@@ -205,6 +212,6 @@ test('automatic sky bases register on a genuine Sony RAW and three-RAW HDR maste
     expect(
       (await page.evaluate((id) => window.irodori.getEdits(id), photoId)).settings.maskStack[0],
     ).toEqual(mask)
-  for (let index = 0; index < paths.length; index++)
-    expect(await readFile(paths[index])).toEqual(originals[index])
+  expect(await managedOriginalHashes(irodori.userDataDir, sources)).toEqual(originals)
+  expect(await Promise.all(paths.map(acceptanceHash))).toEqual(hashes)
 })

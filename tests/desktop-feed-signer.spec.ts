@@ -42,6 +42,7 @@ import {
 import { account, vault, fixture } from './desktop-release-vault.helpers'
 import { fixtureArchive, fixtureMac } from './desktop-release-archive.helpers'
 import { highlights, linux } from './desktop-updates.helpers'
+import { legacySkyModelNotice, skyModelCredit } from '../src/shared/sky-model-license'
 
 const apple = process.platform === 'darwin' && process.arch === 'arm64'
 let root: string
@@ -54,7 +55,7 @@ function archive(version: string, platform: 'linux' | 'darwin' = 'darwin', label
   return fixtureArchive(
     root,
     version,
-    highlights(version),
+    highlights(version, legacySkyModelNotice),
     platform === 'darwin' ? fixtureMac : linux,
     label,
   )
@@ -148,6 +149,48 @@ test('the native response must match a fresh challenge and the full payload dige
 
 test.describe('Apple Silicon feed handoff', () => {
   test.skip(!apple, 'Native signer and system archive reader require Apple Silicon.')
+
+  for (const mismatch of ['neither', 'legacy', 'current']) {
+    test(`mixed v1 downloads check each archive's Select Sky credit (incorrect credit on ${mismatch})`, async () => {
+      const f = await setup()
+      const legacy = fixtureArchive(
+        root,
+        '0.3.15',
+        highlights('0.3.15', mismatch === 'legacy' ? skyModelCredit : legacySkyModelNotice),
+        fixtureMac,
+      )
+      const feed = await f.prepare([legacy])
+      // Add a synthetic next release without changing the project's public release history.
+      const version = '0.3.16'
+      const history = [...feed.history, { ...feed.history.at(-1)!, version, title: 'Fixture' }]
+      const notice = mismatch === 'current' ? legacySkyModelNotice : skyModelCredit
+      const archive = fixtureArchive(
+        root,
+        version,
+        JSON.stringify({ schema: 1, notice, history }),
+        linux,
+      )
+      const asset = desktopAsset(version, 'linux')
+      const size = readFileSync(join(root, basename(asset.url))).length
+      const build = { ...archive, ...asset, installation: 'manual' as const, size }
+      writeFileSync(f.request, feedRequest({ ...feed, history, builds: [build, ...feed.builds] }))
+      if (mismatch !== 'neither') {
+        await expect(f.sign()).rejects.toThrow(/Notes differ/)
+        expect(f.reviews).toEqual([])
+        expect(f.calls).toEqual([])
+        expect(existsSync(f.output)).toBe(false)
+        return
+      }
+      const result = await f.sign()
+      const signed = verifyDesktopFeed(
+        readFileSync(result.output),
+        (await readReleasePolicy(f.trust)).keys,
+        7,
+      )
+      expect(signed.notice).toBe(legacySkyModelNotice)
+      expect(signed.builds).toEqual([build, ...feed.builds])
+    })
+  }
 
   test('direct launch reports the exact displayed feed and cancellation reads no key material', async () => {
     const f = await setup()
