@@ -1,11 +1,11 @@
 import { join } from 'node:path'
 import { loadBundledSelectionGraph } from './model'
 
-export const AUTOMATIC_SELECTION_ID = 'mask2former-sky-birefnet-background-fp32-v1'
+export const AUTOMATIC_SELECTION_ID = 'eomt-small-coco-sky-birefnet-background-fp32-v2'
 export const automaticSelectionGraphs = {
   sky: {
-    bytes: 287_296_604,
-    sha256: '2035d1c38fff88ee792d32002b269fe29f5c561009e9256200bdd9e3fbfb515f',
+    bytes: 96_025_697,
+    sha256: 'dd16a542f7693a595c276eb0acf390582a3a01d1e9819aeb46aec257da9bba83',
   },
   background: {
     bytes: 199_681_624,

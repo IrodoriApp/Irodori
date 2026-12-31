@@ -37,7 +37,7 @@ import {
   brewFeedName,
   desktopUpdateSource,
 } from '../../../src/main/desktop-updates/discovery/source.ts'
-import { skyModelNotice } from '../../../src/shared/sky-model-license.ts'
+import { legacySkyModelNotice, skyModelCredit } from '../../../src/shared/sky-model-license.ts'
 import { trialHistory } from '../desktop-highlights.ts'
 import { brewCommit, catalog, hashedInputs, rubyDigest } from './mac-brew-trial-inputs.ts'
 
@@ -209,7 +209,7 @@ async function prepare(work: string, home: string) {
     const history = trialHistory(changelog, version)
     assert.deepEqual(JSON.parse(readFileSync(join(module, highlightsFile), 'utf8')), {
       schema: 1,
-      notice: skyModelNotice,
+      notice: skyModelCredit,
       history,
     })
     const main = readFileSync(join(module, 'out/main/index.js'), 'utf8')
@@ -266,7 +266,7 @@ async function prepare(work: string, home: string) {
       revision: index + 1,
       issuedAt,
       expiresAt: issuedAt + 7 * 86400_000,
-      notice: skyModelNotice,
+      notice: legacySkyModelNotice,
       history,
       builds: [release],
     }

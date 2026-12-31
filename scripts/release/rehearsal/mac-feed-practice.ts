@@ -11,7 +11,7 @@ import {
   verifyDesktopFeed,
 } from '../../../src/main/desktop-updates/discovery/releases.ts'
 import { privateDirectory } from '../../../src/main/desktop-updates/homebrew/files.ts'
-import { skyModelNotice } from '../../../src/shared/sky-model-license.ts'
+import { skyModelCredit } from '../../../src/shared/sky-model-license.ts'
 import { fixtureArchive, fixtureMac } from '../../../tests/desktop-release-archive.helpers.ts'
 import { fixture } from '../../../tests/desktop-release-vault.helpers.ts'
 import { practiceVersion as version } from '../desktop-highlights.ts'
@@ -32,7 +32,7 @@ async function sample(directory: string) {
     settingsVersion: 21,
     migrationWarning: null,
   }))
-  const notes = JSON.stringify({ schema: 1, notice: skyModelNotice, history })
+  const notes = JSON.stringify({ schema: 1, notice: skyModelCredit, history })
   const archive = fixtureArchive(directory, version, notes, fixtureMac)
   const asset = desktopAsset(version, 'darwin')
   const size = (await readFile(join(directory, basename(asset.url)))).length

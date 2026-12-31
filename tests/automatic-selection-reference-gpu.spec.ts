@@ -5,7 +5,7 @@ import { lstat, readFile, readdir, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
-test('both automatic models match every official-weight Float32 value without sky or foreground label flips', async ({}, info) => {
+test('both automatic models match every official-weight Float32 value without sky, tree or foreground label flips', async ({}, info) => {
   test.setTimeout(240000)
   const references = resolve(
     process.env.IRODORI_AUTOMATIC_REFERENCE_DIR ?? 'artifacts/sky-selection/model-reference',
@@ -91,7 +91,7 @@ test('both automatic models match every official-weight Float32 value without sk
   expect(result.cases).toHaveLength(7)
   expect(
     result.cases.reduce((total: number, entry: { values: number }) => total + entry.values, 0),
-  ).toBe(15_794_176)
+  ).toBe(21_477_376)
   for (const fixture of result.cases) {
     expect(fixture.violations).toBe(0)
     expect(fixture.flips).toBe(0)

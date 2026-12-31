@@ -27,6 +27,7 @@ import { backupKeys, createKeys } from '../scripts/release/mac-release-vault'
 import { account, vault, fixture } from './desktop-release-vault.helpers'
 import { fixtureArchive, fixtureMac } from './desktop-release-archive.helpers'
 import { highlights } from './desktop-updates.helpers'
+import { legacySkyModelNotice } from '../src/shared/sky-model-license'
 
 let home: string
 test.beforeEach(() => {
@@ -72,7 +73,12 @@ test('upgrade preserves a signed revision, its reservation and the existing owne
     'Synthetic ZIP uses Apple tools.',
   )
   const f = await setup()
-  const item = fixtureArchive(home, '0.3.14', highlights('0.3.14'), fixtureMac)
+  const item = fixtureArchive(
+    home,
+    '0.3.14',
+    highlights('0.3.14', legacySkyModelNotice),
+    fixtureMac,
+  )
   const inventory = join(home, 'inventory.json')
   writeFileSync(inventory, JSON.stringify({ revision: 7, qualified: [item] }))
   const request = join(home, requestName)
@@ -89,6 +95,22 @@ test('upgrade preserves a signed revision, its reservation and the existing owne
   expect(snapshot()).toEqual(before)
   expect(f.calls).toEqual([])
   await expect(upgradeSigner(home, f.staged, f.old, f.next)).rejects.toThrow()
+  // The version-aware signer must also install over the two-launcher kit
+  // while keeping the original picker backup and the existing signed feed.
+  writeFileSync(join(f.staged, 'signer.mjs'), 'version-aware fixture')
+  const replacement = await kitDigest(f.staged)
+  const launcherPath = join(f.kit, reviewLauncher)
+  const original = readFileSync(launcherPath)
+  writeFileSync(launcherPath, 'modified')
+  await expect(upgradeSigner(home, f.staged, f.next, replacement)).rejects.toThrow()
+  writeFileSync(launcherPath, original)
+  const updated = await upgradeSigner(home, f.staged, f.next, replacement)
+  expect(await legacyKitDigest(result.backup)).toBe(f.old)
+  expect(await kitDigest(updated.backup)).toBe(f.next)
+  expect(await kitDigest(f.kit)).toBe(replacement)
+  expect(await signerOwner(f.keys)).toEqual({ ...f.owner, kit: replacement })
+  expect(snapshot()).toEqual(before)
+  expect(f.calls).toEqual([])
   const refresh = await signFeed(f.keys, f.trust, first.output, f.provider, async () => true)
   expect(refresh.revision).toBe(8)
 })

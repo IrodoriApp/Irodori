@@ -32,6 +32,7 @@ import {
   type BrewSupervisor,
 } from '../src/main/desktop-updates/homebrew/owner'
 import { brewArchiveName } from '../src/main/desktop-updates/homebrew/download'
+import { skyModelCredit } from '../src/shared/sky-model-license'
 import { DesktopUpdateStore } from '../src/main/desktop-updates/store'
 import { DesktopUpdates } from '../src/main/desktop-updates/coordinator'
 import { ShutdownCoordinator } from '../src/main/shutdown'
@@ -168,7 +169,7 @@ function prepare(f: BrewFixture) {
     join(root, 'release-highlights.json'),
     JSON.stringify({
       schema: 1,
-      notice: value.notice,
+      notice: skyModelCredit,
       history: value.history.slice(0, -1),
     }),
   )

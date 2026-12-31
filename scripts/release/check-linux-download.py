@@ -10,10 +10,10 @@ import json
 from pathlib import Path
 import sys
 
-from download_checks import audit_tree, audit_sky_edition, check_native_checksum, check_system_heic
+from download_checks import audit_tree, audit_automatic_models, check_native_checksum, check_system_heic
 
 
-def audit(package, edition):
+def audit(package):
     root = package.resolve(strict=True)
     app = root / "resources/app"
     if not (root / "irodori").is_file() or not (app / "package.json").is_file():
@@ -38,17 +38,16 @@ def audit(package, edition):
         manifest = json.loads((directory / "build-manifest.json").read_bytes())
         if any(key in manifest for key in ("root", "steps", "hostSourceSnapshot", "staged")):
             failures.append(f"Local build log staged as a public receipt: {helper}")
-    failures += audit_sky_edition(app, root / "READ-ME-FIRST.md",
-                                  Path(__file__).with_name("LINUX-README.md"), edition)
+    failures += audit_automatic_models(app, root / "READ-ME-FIRST.md",
+                                       Path(__file__).with_name("LINUX-README.md"))
     return failures
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    parser.add_argument("--edition", choices=["general-use", "noncommercial-sky"], default="general-use")
     args = parser.parse_args()
-    failures = audit(args.package, args.edition)
+    failures = audit(args.package)
     if failures:
         sys.exit("\n".join(f"BLOCKED: {reason}" for reason in failures))
-    print(f"Local package preflight passed for {args.edition}. No upload performed.")
+    print("Local package preflight passed. No upload performed.")

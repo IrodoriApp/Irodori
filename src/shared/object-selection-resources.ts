@@ -22,8 +22,15 @@ export function objectSelectionMemoryPlan(
   // before encoder execution; reconstruction runs after decoder completion.
   const preprocessing = pixels * 4 + 1024 * Math.min(width, height) * 16 + 2 * MODEL_INPUT + 16
   const guideEdge = selection === 'background' ? 1024 : 128
+  // EoMT projection uses 133 × 160² scores and two 3 × 128² buffers,
+  // fitting inside the existing conservative preprocessing reservation.
+  const foliageBytes = selection === 'sky' ? guideEdge * guideEdge * 4 + 272 : 0
   const reconstruction = selection
-    ? pixels * 6 + guideEdge * guideEdge * (16 + 3 * 64 + 2 * 16) + 32
+    ? pixels * 4 +
+      Math.ceil(pixels / 4) * 8 +
+      guideEdge * guideEdge * (16 + 3 * 64 + 2 * 16) +
+      32 +
+      foliageBytes
     : Math.ceil(pixels / 4) * 8 + 256 * 256 * 4 + 16
   const sourcePreparation = pixels * 12
   const additionalVram = Math.max(

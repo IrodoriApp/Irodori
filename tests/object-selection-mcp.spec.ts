@@ -44,7 +44,10 @@ function selectionLibrary(root: string) {
     resolve('out/main/preview-worker.js'),
   )
   args[16] = new PreviewProcess(resolve('out/main/preview-worker.js'))
-  return new PhotoLibrary(...args)
+  const library = new PhotoLibrary(...args)
+  library.cropAdmission = async () => cropAdmission()
+  library.fullPreviews.installCropAdmission(library.cropAdmission)
+  return library
 }
 
 async function registerSelectionPhoto(
@@ -204,7 +207,6 @@ test('actual managed MCP delivers a native proposal and preserves manual edits t
   }
   try {
     await library.open()
-    library.cropAdmission = async () => cropAdmission()
     relocateSelectionWorkers()
     const { dimensions, registeredPath } = await registerSelectionPhoto(
       library,
@@ -248,15 +250,19 @@ test('actual managed MCP delivers a native proposal and preserves manual edits t
       expect(result.isError, JSON.stringify(result.content)).not.toBe(true)
       return result.structuredContent as unknown as T
     }
+    const { tools } = await client.listTools()
     for (const name of [
       'irodori_get_object_selection_context',
       'irodori_create_object_selection',
       'irodori_accept_object_selection',
       'irodori_cancel_object_selection',
     ])
-      expect(
-        (await client.listTools()).tools.find((tool) => tool.name === name)?.inputSchema.required,
-      ).toContain('requestId')
+      expect(tools.find((tool) => tool.name === name)?.inputSchema.required).toContain('requestId')
+    const createTool = tools.find((tool) => tool.name === 'irodori_create_object_selection')
+    expect(createTool?.inputSchema.properties?.selection).toEqual({
+      type: 'string',
+      enum: ['sky', 'background'],
+    })
     await call('irodori_update_edits', {
       photoId,
       expectedRevision: 0,
@@ -428,7 +434,11 @@ test('actual managed MCP delivers a native proposal and preserves manual edits t
       photoId,
       expectedRevision: confirmed.revision,
     })
-    expect(skyContext.capabilities.automaticModelNotices.sky).toContain('noncommercial use only')
+    expect(skyContext.capabilities.automaticModels).toEqual({
+      sky: 'eomt-small-coco-640-fp32',
+      background: 'birefnet-lite-fp32',
+    })
+    expect(skyContext.capabilities.automaticModelNotices).toEqual({})
     const sky = await call<Proposal>('irodori_create_object_selection', {
       photoId,
       expectedRevision: confirmed.revision,
@@ -453,7 +463,6 @@ test('actual managed MCP delivers a native proposal and preserves manual edits t
     await library.close()
     library = createLibrary()
     await library.open()
-    library.cropAdmission = async () => cropAdmission()
     ;(
       library.objectSelections as unknown as {
         runtime: { run: () => Promise<never>; close: () => Promise<void> }
@@ -552,7 +561,6 @@ test('managed Background selection freezes its compound destination and commits 
   let gate: AgentRequestGate | undefined
   try {
     await library.open()
-    library.cropAdmission = async () => cropAdmission()
     const dependencies = library.objectSelections as unknown as {
       runtime: Pick<ObjectSelectionProcess, 'run' | 'close'>
       decoder: PreviewProcess

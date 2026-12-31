@@ -14,7 +14,7 @@ import {
   type DesktopFeed,
   type QualifiedArchive,
 } from '../../src/main/desktop-updates/discovery/releases.ts'
-import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
+import { legacySkyModelNotice } from '../../src/shared/sky-model-license.ts'
 import { desktopHistory, requireReleaseHistory } from './desktop-highlights.ts'
 
 export const requestName = 'desktop.irodorifeed'
@@ -37,7 +37,7 @@ export function datedFeed(
     revision,
     issuedAt,
     expiresAt: issuedAt + desktopFeedLifetime,
-    notice: skyModelNotice,
+    notice: legacySkyModelNotice,
     history,
     builds,
   }

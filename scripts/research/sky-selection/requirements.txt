@@ -1,6 +1,7 @@
-# Isolated diagnostic/reproduction environment; never an application dependency.
+# Isolated graph reproduction, Python 3.12.16. Never an app dependency.
 numpy==2.5.4
-onnx==1.23.2
-onnxslim==0.1.99
-onnxruntime==1.31.1
+onnx==1.17.0
+protobuf==5.29.6
+safetensors==0.5.3
+# Used only to regenerate the guided filter fixture.
 opencv-contrib-python-headless==5.0.0.93

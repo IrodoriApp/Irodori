@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { lstat, realpath, statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { skyModelCredit } from '../../src/shared/sky-model-license.ts'
 import { APP_NAME } from '../../src/shared/app-identity.ts'
 import {
   compareStableVersions,
@@ -160,7 +161,7 @@ export async function inspectFirstInstall(
     lastLaunch,
     version: build.version,
     productVersion,
-    notice: feed.notice,
+    notice: skyModelCredit,
     changes,
     release: build.releaseUrl,
     cask: `${brewTap}/${brewToken}`,

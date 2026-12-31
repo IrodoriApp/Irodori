@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { createZstdDecompress } from 'node:zlib'
 import {
+  compareStableVersions,
   highlightsFile,
   maxDesktopFeedBytes,
   verifyDesktopArchive,
@@ -26,6 +27,7 @@ import {
 } from '../../src/main/desktop-updates/homebrew/files.ts'
 import { syncFile } from '../../src/main/export/files.ts'
 import { DESKTOP_ID } from '../../src/shared/desktop-identity.ts'
+import { legacySkyModelNotice, skyModelCredit } from '../../src/shared/sky-model-license.ts'
 import { datedFeed, feedRequest, requestName } from './desktop-inventory.ts'
 import { requireReleaseHistory } from './desktop-highlights.ts'
 import { readReleasePolicy } from './mac-release-policy.ts'
@@ -205,7 +207,10 @@ async function checkArchives(directory: string, feed: DesktopFeed, additions: De
         0,
         feed.history.findIndex((r) => r.version === build.version) + 1,
       )
-      assert(notes.equals(encode({ schema: 1, notice: feed.notice, history })), 'Notes differ.')
+      // The v1 wire notice is fixed. Each archive must still match its own bundled model.
+      const notice =
+        compareStableVersions(build.version, '0.3.15') <= 0 ? legacySkyModelNotice : skyModelCredit
+      assert(notes.equals(encode({ schema: 1, notice, history })), 'Notes differ.')
     }
     const after = await brewFile(path, archiveLimit)
     for (const info of [before, after])
