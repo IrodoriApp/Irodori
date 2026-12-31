@@ -82,7 +82,7 @@ Dismiss with **Done** or Escape and reopen them from About. A first launch
 without a previous version record (including older apps that never kept one)
 establishes a baseline; it does not report an upgrade.
 
-The [0.3.15 downloads for Mac and Linux](install.md) can check a signed list
+The [Mac 0.3.16 and Linux 0.3.15 downloads](install.md) can check a signed list
 for compatible updates. **Installation is manual.** On Linux, update offers
 require Bazzite x86-64 and `/usr/bin/readelf` to check library compatibility.
 

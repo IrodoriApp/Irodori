@@ -2,30 +2,30 @@
 
 ## Before upgrading
 
-Quit Irodori on all devices that share a photo folder. Irodori 0.3.15 on Mac and Linux uses the same storage format as 0.3.9. Upgrading from 0.3.8 or earlier migrates the device catalog and writable folder settings for [color controls inside masks](features/local-adjustments.md#masked-creative-color--issue-213). Irodori saves a backup of `Irodori.settings.sqlite` beside the folder database before migrating it. Original photos stay unchanged.
+Quit Irodori on all devices that share a photo folder. Mac 0.3.16 and Linux 0.3.15 use the same storage format as 0.3.9. Upgrading from 0.3.8 or earlier migrates the device catalog and writable folder settings for [color controls inside masks](features/local-adjustments.md#masked-creative-color--issue-213). Irodori saves a backup of `Irodori.settings.sqlite` beside the folder database before migrating it. Original photos stay unchanged.
 
 **Versions before 0.3.9 cannot read upgraded edits.** Update all devices before reopening a shared folder, or keep a separate copy of the whole folder for older versions.
 
 Back up the whole photo folder first, including `Irodori.settings.sqlite` and any `.irodori` directories. Keep the working app until the new copy opens normally. Restoring an older app does not undo a database migration.
 
-Install 0.3.15 manually using the download for your platform. Both apps check a signed list for compatible updates after startup. To [turn off automatic checks or check manually](using-irodori.md#check-for-updates-and-read-release-notes), click the version in the status bar. Checking never downloads or installs an update.
+Install the download for your platform manually. Both apps check a signed list for compatible updates after startup. To [turn off automatic checks or check manually](using-irodori.md#check-for-updates-and-read-release-notes), click the version in the status bar. Checking never downloads or installs an update.
 
 ## macOS download
 
-Use the [Irodori 0.3.15 Apple Silicon app](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.15/Irodori-0.3.15-macos-arm64.zip) on a Mac with an **Apple M-series chip and macOS 26 or later**. Check **Apple menu → About This Mac** if you’re unsure. HEIC uses built-in macOS codecs. There is no Intel Mac download.
+Use the [Irodori 0.3.16 Apple Silicon app](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.16/Irodori-0.3.16-macos-arm64.zip) on a Mac with an **Apple M-series chip and macOS 26 or later**. Check **Apple menu → About This Mac** if you’re unsure. HEIC uses built-in macOS codecs. There is no Intel Mac download.
 
-1. Download the ZIP and its [SHA-256 checksum](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.15/Irodori-0.3.15-macos-arm64.zip.sha256) to the same folder. In Terminal, open that folder (for example `cd ~/Downloads`) and run:
+1. Download the ZIP and its [SHA-256 checksum](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.16/Irodori-0.3.16-macos-arm64.zip.sha256) to the same folder. In Terminal, open that folder (for example `cd ~/Downloads`) and run:
 
    ```sh
-   shasum -a 256 -c Irodori-0.3.15-macos-arm64.zip.sha256
+   shasum -a 256 -c Irodori-0.3.16-macos-arm64.zip.sha256
    ```
 
-   Continue only if it prints `Irodori-0.3.15-macos-arm64.zip: OK`. If Safari already expanded the ZIP, turn off **Open “safe” files after downloading** in Safari settings and download it again to verify the archive.
+   Continue only if it prints `Irodori-0.3.16-macos-arm64.zip: OK`. If Safari already expanded the ZIP, turn off **Open “safe” files after downloading** in Safari settings and download it again to verify the archive.
 
 2. Quit any running copy of Irodori and [check folder compatibility](#before-upgrading) if you’re upgrading. Double-click the verified ZIP in Finder, then move the entire **Irodori.app** to **Applications** in your home folder (`~/Applications`). Open it from there. No installer, administrator privileges, developer tools or account are needed for manual editing.
 3. This build has an **ad-hoc signature**. It has no Developer ID signature or Apple notarization. If macOS says it cannot verify the developer, and you trust this verified download, try opening it once, then use **System Settings → Privacy & Security → Open Anyway** for **Irodori**. Do not disable Gatekeeper. If the checksum differs or macOS reports damage or malware, stop. Do not override that warning. [Apple’s first-launch guidance](https://support.apple.com/en-us/102445).
 
-When you’re ready, [try your first edit](../README.md#try-your-first-edit). The [release notes](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.15) and `Contents/Resources/READ-ME-FIRST.md` inside the app identify its corresponding sources and third-party notices.
+When you’re ready, [try your first edit](../README.md#try-your-first-edit). The [release notes](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.16) and `Contents/Resources/READ-ME-FIRST.md` inside the app identify its corresponding sources and third-party notices.
 
 ## Linux download
 
@@ -59,15 +59,15 @@ If you’re upgrading, quit Irodori and [check folder compatibility](#before-upg
 
 ## Model terms for both downloads
 
-Both **0.3.15 downloads** and the **v0.3.15 source archive** include [Meta’s Mask2Former weights](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE) for **Select Sky**. These weights are for [noncommercial use only (CC BY-NC 4.0)](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/LICENSE-Mask2Former-weights-CC-BY-NC-4.0.txt) unless you have separate permission. This restriction does not apply to Select Background, manual tools or Irodori’s Apache-2.0 code. The same terms apply to the model in 0.3.0, whose MIT-only notice was incomplete.
+The **Mac 0.3.16 download** and the **v0.3.16 source archive** use [EoMT-S for Select Sky](licensing.md#select-sky). The model permits commercial use. See the [credits and licenses](https://github.com/VaclavKlima/Irodori/blob/v0.3.16/assets/app/object-selection/automatic/NOTICE).
 
-For commercial use of **Select Sky**, build from a checkout containing the [EoMT-S replacement](licensing.md#select-sky). Check the model name in `assets/app/object-selection/automatic/NOTICE` before building.
+The **Linux 0.3.15 download** and other versions through 0.3.15 include [Meta’s Mask2Former weights](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE) for **noncommercial use only**. Older apps may show this warning when offering the upgrade. It applies to their bundled model.
 
 ## Build from source
 
 If you prefer to build locally, use **Apple Silicon macOS** or **Linux x86-64**. Windows packaging is not supported.
 
-Download and extract the [v0.3.15 application source](https://github.com/VaclavKlima/Irodori/archive/refs/tags/v0.3.15.tar.gz), or use a Git clone if contributing. The source archive includes the build inputs but omits test photographs; a clone includes them. Run the following in the extracted `Irodori-0.3.15` directory or the root of your clone.
+Download and extract the [v0.3.16 application source](https://github.com/VaclavKlima/Irodori/archive/refs/tags/v0.3.16.tar.gz), or use a Git clone if contributing. The source archive includes the build inputs but omits test photographs; a clone includes them. Run the following in the extracted `Irodori-0.3.16` directory or the root of your clone.
 
 Install Node.js **24 or newer** (24 LTS recommended), npm, Rust with Cargo, Python 3, a C/C++ toolchain and an archiver. Linux also needs GNU Make, CMake, NASM, `patch`, `curl` and `tar`. Keep npm optional dependencies and install scripts enabled.
 
