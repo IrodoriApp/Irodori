@@ -108,6 +108,25 @@ test('HDR guidance distinguishes rendered brightness from display clipping and d
   expect(workflow).toContain('output.clipped, exceedsHeadroom and gamutLimited')
   expect(workflow).toContain('without flattening the HDR master')
   expect(workflow).toContain('cannot establish physical nits')
+  expect(workflow).toContain('hdrReview.region.percentilesWhite (p05, p50, p95, p99)')
+  expect(workflow).toContain('mean Michelson contrast of adjacent pixels')
+  expect(workflow).toContain('hdrReview.simulations by clippedPercent')
+  expect(workflow).toContain('hdrReview.sdr.highlightPercent and shadowPercent')
+  expect(workflow).toContain(
+    'Red marks excess luminance, magenta negative out-of-gamut channels and yellow high channels',
+  )
+  expect(workflow).toContain('Use clipped for the total')
+  const overlays = inspection.examples
+    .map(({ args }) => validatePhotoInspectionOptions(args.inspection))
+    .filter((options) => options.clippingTarget !== undefined)
+  expect(overlays).toEqual([
+    { hdrView: 'overlay', clippingTarget: { targetGeneration: expect.any(Number) } },
+    {
+      hdrView: 'overlay',
+      clippingTarget: 'p3-4x',
+      region: expect.objectContaining({ gridIdentity: expect.any(String) }),
+    },
+  ])
   const spots = inspection.examples.find(
     ({ args }) => validatePhotoInspectionOptions(args.inspection).hdrSpots,
   )
@@ -122,6 +141,14 @@ test('HDR guidance distinguishes rendered brightness from display clipping and d
   })
   const proof = getEditingGuidance({ topic: 'export' })
   expect(proof.workflow.join('\n')).toContain('decoded HDR proof')
+  expect(proof.workflow.join('\n')).toContain('before starting an authorized HDR export')
+  expect(proof.workflow.join('\n')).toContain(
+    'both proofRendition members from the same encoded file',
+  )
+  expect(proof.workflow.join('\n')).toContain('"hdr-highlights"')
+  expect(proof.workflow.join('\n')).toContain('"sdr-primary"')
+  expect(proof.workflow.join('\n')).toContain('Do not treat successful proofing as authorization')
+  expect(proof.examples[1].args.inspection).toEqual({ hdrView: 'highlights' })
   expect(proof.examples.map(({ args }) => validateExportOptions(args.options).output)).toEqual([
     'sdr',
     'hdr',

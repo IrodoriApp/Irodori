@@ -1,17 +1,12 @@
 import { open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  REC2020_LUMINANCE,
-  REC2020_TO_SRGB,
-  encodeHdr,
-  luminance,
-  type RGB,
-} from '../../shared/hdr'
+import { encodeHdr, luminance, type RGB } from '../../shared/hdr'
 import {
   HDR_REVIEW_PIXEL_LIMIT,
   hdrReviewViews,
   validateNativeInspectionBounds,
   type HdrReview,
+  type HdrReviewTarget,
   type HdrPoint,
   type HdrSpot,
   type HdrReviewView,
@@ -24,6 +19,7 @@ import {
 } from '../../shared/export-resources'
 import { RawGpuRenderer } from '../gpu/raw-renderer'
 import { resizeLinearGpu } from './resize'
+import { measurementShader, reviewLimits, reviewMeasurements } from './hdr-review-measurements'
 
 interface ReviewInput {
   path: string
@@ -36,35 +32,36 @@ interface ReviewInput {
   width: number
   height: number
   view: HdrReviewView
+  target?: HdrReviewTarget
+  clippingMap?: boolean
   /** Full-photo coordinates. The photo renderer has already extracted the region. */
   photoSpots?: { points: HdrPoint[]; origin: HdrPoint }
   admission: ExportAdmission
 }
 
 const scale = { highlights: 10, '-1ev': 2, '-2ev': 4, '-3ev': 8 }
-const matrix = [0, 1, 2].map(
-  (c) => `vec3f(${REC2020_TO_SRGB[c]},${REC2020_TO_SRGB[c + 3]},${REC2020_TO_SRGB[c + 6]})`,
-)
 
 // A reduced overlay retains the highest band in every cell, even for one bright native pixel.
 // The high byte orders the packed colors. It is discarded before encoding.
-function shader(overlay: boolean) {
+function shader(overlay: boolean, input: ReviewInput) {
   return `
-struct Params { stride:u32, channels:u32, left:u32, top:u32, cols:u32, rows:u32, width:u32, height:u32, count:u32, divisor:u32 }
+struct Params { stride:u32, channels:u32, left:u32, top:u32, cols:u32, rows:u32, width:u32, height:u32, count:u32, divisor:u32, peak:f32, headroom:f32 }
 @group(0) @binding(0) var<uniform> p:Params;
 @group(0) @binding(1) var<storage,read> pixels:array<f32>;
 @group(0) @binding(2) var<storage,read_write> stats:array<atomic<u32>>;
 @group(0) @binding(3) var<storage,read_write> result:array<${overlay ? 'atomic<u32>' : 'f32'}>;
+${measurementShader(typeof input.target === 'object' && input.target.colorSpace === 'srgb')}
 @compute @workgroup_size(64) fn review(@builtin(global_invocation_id) id:vec3u) {
   if(id.x>=p.count){return;}
   let x=id.x%p.cols;
   let y=id.x/p.cols;
-  let i=(y*p.stride+p.left+x)*p.channels+select(0u,3u,p.channels==6u);
+  let i=((y+select(0u,1u,p.top>0u))*p.stride+p.left+x)*p.channels+select(0u,3u,p.channels==6u);
   let rgb=vec3f(pixels[i],pixels[i+1u],pixels[i+2u]);
   if(any((bitcast<vec3u>(rgb)&vec3u(0x7f800000u))==vec3u(0x7f800000u))){
     atomicOr(&stats[6],1u);return;
   }
-  let l=max(0.,dot(rgb,vec3f(${REC2020_LUMINANCE.join(',')})));
+  let l=max(0.,dot(rgb,luma));
+  let warning=measure(i,rgb,l,x,y+p.top);
   atomicAdd(&stats[0],1u);
   if(l>1.){atomicAdd(&stats[1],1u);}
   if(l>2.){atomicAdd(&stats[2],1u);}
@@ -76,13 +73,17 @@ struct Params { stride:u32, channels:u32, left:u32, top:u32, cols:u32, rows:u32,
       ? `
   let dst=(p.top+y)*p.height/p.rows*p.width+x*p.width/p.cols;
   var color=u32(round(160.*sqrt(min(1.,l))))*0x010101u;
-  if(l>1.){color=0x01ffff00u;}
+  ${
+    input.clippingMap
+      ? 'if(warning!=0u){color=warning;}'
+      : `if(l>1.){color=0x01ffff00u;}
   if(l>2.){color=0x0200ffffu;}
   if(l>4.){color=0x030080ffu;}
-  if(l>8.){color=0x04ff00ffu;}
+  if(l>8.){color=0x04ff00ffu;}`
+  }
   atomicMax(&result[dst],color);`
       : `
-  let linear=mat3x3f(${matrix.join(',')})*rgb/f32(p.divisor);
+  let linear=toSrgb*rgb/f32(p.divisor);
   result[id.x*3u]=linear.r;
   result[id.x*3u+1u]=linear.g;
   result[id.x*3u+2u]=linear.b;`
@@ -118,6 +119,8 @@ export async function reviewHdrPixels(
   )
     throw new Error('Invalid HDR review geometry or view.')
   const overlay = view === 'overlay'
+  if (input.clippingMap && (!overlay || !input.target))
+    throw new Error('A clipping map requires an overlay and an HDR target.')
   const spots: HdrSpot[] = []
   const allocation = hdrReviewAllocation(
     sourceWidth,
@@ -152,7 +155,7 @@ export async function reviewHdrPixels(
         label: 'Irodori HDR review',
         layout: 'auto',
         compute: {
-          module: device.createShaderModule({ code: shader(overlay) }),
+          module: device.createShaderModule({ code: shader(overlay, input) }),
           entryPoint: 'review',
         },
       })
@@ -170,7 +173,10 @@ export async function reviewHdrPixels(
         allocation.stripBytes,
         GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       )
-      const stats = allocate(28, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC)
+      const stats = allocate(
+        allocation.statsBytes,
+        GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      )
       const output = allocate(
         allocation.outputBytes,
         GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
@@ -198,10 +204,13 @@ export async function reviewHdrPixels(
         }
       }
       const strip = Buffer.alloc(allocation.stripBytes)
-      for (let top = 0; top < bounds.height; top += allocation.rows) {
-        const rows = Math.min(allocation.rows, bounds.height - top)
-        const size = rows * sourceWidth * channels * 4,
-          offset = (top + bounds.y) * sourceWidth * channels * 4
+      device.queue.writeBuffer(params, 40, new Float32Array(reviewLimits(input.target)))
+      for (let top = 0; top < bounds.height;) {
+        // Reserve one row in the same bounded buffer for the previous strip's edge.
+        const halo = Number(top > 0)
+        const rows = Math.min(allocation.rows - halo, bounds.height - top)
+        const size = (rows + halo) * sourceWidth * channels * 4,
+          offset = (top + bounds.y - halo) * sourceWidth * channels * 4
         let read = 0
         while (read < size) {
           const { bytesRead } = await file.read(strip, read, size - read, offset + read)
@@ -215,7 +224,7 @@ export async function reviewHdrPixels(
           for (const [index, { x, y }] of samples.points.entries()) {
             const row = y - samples.origin.y - top
             if (row < 0 || row >= rows) continue
-            const offset = ((row * sourceWidth + x - samples.origin.x) * 6 + 3) * 4
+            const offset = (((row + halo) * sourceWidth + x - samples.origin.x) * 6 + 3) * 4
             const rgb: RGB = [
               strip.readFloatLE(offset),
               strip.readFloatLE(offset + 4),
@@ -262,8 +271,9 @@ export async function reviewHdrPixels(
           if (linear) await linear.writeFile(Buffer.from(values))
           else writeRgb(new Float32Array(values), top)
         }
+        top += rows
       }
-      counters = new Uint32Array(await readback(stats, 28))
+      counters = new Uint32Array(await readback(stats, allocation.statsBytes))
       if (overlay) {
         const words = new Uint32Array(await readback(output, allocation.outputBytes))
         for (let i = 0; i < words.length; i++) {
@@ -300,10 +310,12 @@ export async function reviewHdrPixels(
       view,
       domain: channels === 6 ? 'rendered-hdr' : 'decoded-hdr-export',
       description:
-        (view === 'overlay'
-          ? 'Brightest native luminance per cell. Cyan >1×, yellow >2×, orange >4×, magenta >8× white.'
-          : `Linear HDR divided by ${scale[view]} for display in sRGB. Bright or saturated colors can clip in this view.`) +
-        ' Counts and peak use native Rec.2020 Float32 luminance relative to white before reduction. Rounding can affect threshold counts. Check display clipping separately.',
+        (input.clippingMap
+          ? 'Clipping map in order of priority. Red above headroom, magenta negative gamut, yellow high channel. Counts may overlap.'
+          : view === 'overlay'
+            ? 'Brightest native luminance per cell. Cyan >1×, yellow >2×, orange >4×, magenta >8× white.'
+            : `Linear HDR divided by ${scale[view]} for display in sRGB. Bright or saturated colors can clip in this view.`) +
+        ' Native Rec.2020 Float32 luminance relative to white before reduction. Rounding can affect thresholds. Percentiles use 1/16 stop bins. Contrast averages adjacent Michelson values (0–1). P3 simulations are models.',
       referenceWhite: 1,
       nativePixels: counters[0],
       aboveWhite: counters[1],
@@ -311,6 +323,7 @@ export async function reviewHdrPixels(
       above4x: counters[3],
       above8x: counters[4],
       peakWhite: new Float32Array(counters.buffer)[5],
+      ...reviewMeasurements(counters, channels === 6, input.target),
       ...(input.photoSpots && { spots }),
     },
   }

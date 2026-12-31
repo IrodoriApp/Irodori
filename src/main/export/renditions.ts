@@ -860,6 +860,8 @@ export async function exportRenditions(
         width: geometry.width,
         height: geometry.height,
         view: hdrView,
+        target: job.inspection?.reviewTarget,
+        clippingMap: job.inspection?.clippingMap,
         photoSpots: job.inspection?.hdrPoints
           ? { points: job.inspection.hdrPoints, origin: region }
           : undefined,

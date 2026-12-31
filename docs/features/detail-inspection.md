@@ -127,6 +127,56 @@ the normal SDR transfer encoders. Conversion to sRGB can limit saturated
 colors. Each view allows up to 4,194,304 delivered pixels, with the usual
 payload and resource checks. Use a smaller region for native detail.
 
+### Regional measurements and clipping maps
+
+Select an area with the existing grid-bound `region`. Read the same region
+before and after editing. Every HDR view reports native measurements before
+image reduction in `hdrReview`. The HDR preview's delivered image remains SDR.
+
+- `region.percentilesWhite` gives the 5th, 50th, 95th and 99th percentiles of
+  luminance relative to white. The GPU uses nearest ranks in 1/16-stop bins
+  from −24 to +8 stops, with a separate zero bin. Values outside the range
+  use the nearest endpoint. Compare the upper percentiles with the peak to
+  distinguish a small glint from a broad bright sky.
+- `region.localContrast` averages the absolute difference divided by the sum
+  for horizontal and vertical neighbors in the region. Each pair counts once,
+  even across strips. Values are quantized in steps of 1/255. Two black pixels
+  contribute zero. A single pixel returns null. Noise and edges both affect
+  this measure, so inspect the image before adjusting detail.
+- `simulations` gives clipped pixel counts and percentages at 2×, 4× and 8×
+  white with Display P3 primaries. These are modeled channel limits. They do
+  not predict another device's tone mapping. Photo readings also include
+  `sdr.highlightPercent` and `sdr.shadowPercent` from the actual SDR rendition
+  at 8-bit sRGB endpoints (any channel at 255 or all at zero). Use the ordinary
+  preview and SDR diagnostics to see that rendition.
+
+For a map of a display limit, request `irodori_get_photo_preview` with
+`inspection` set to `{"hdrView":"overlay","clippingTarget":"p3-4x"}`.
+Use `p3-2x` or `p3-8x` for the other simulations. For the actual HDR frame,
+replace the preset with an object containing the current `targetGeneration`.
+This is a current-edit request. Ask for `hdrSpots` separately. A stale
+display or mismatched frame rejects a live request.
+
+The map uses red for luminance above headroom, magenta for a negative
+converted channel and yellow for a channel above the output peak, in that
+priority order. Each reduced pixel keeps the highest-priority warning.
+`hdrReview.clipping` counts overlapping causes separately. The clipped total
+counts a pixel once if any converted channel is outside the output range.
+The same counts accompany current-display spot requests. These Float32
+measurements also work through masks, Texture and curves. The separate
+exact-analysis tools retain their existing restrictions.
+
+### Reviewing an HDR export
+
+After export preparation, request `irodori_get_output_proof` with the intended
+settings and `inspection.hdrView` set to `highlights`. Omit `comparison`.
+One encode and decode returns two `after` images with matching geometry.
+`proofRendition` identifies `hdr-highlights` and `sdr-primary`. Check bright
+detail in the reconstruction and contrast in the embedded SDR image before
+starting an authorized export. A failed transfer refuses the pair. Explicit
+neutral Before and Before/After requests keep their original meanings.
+Proofing alone never starts an export or changes a destination.
+
 ### Checking points against the current display
 
 Read `irodori_get_photo_presentation_context` before editing, after the final

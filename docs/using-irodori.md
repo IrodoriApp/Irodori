@@ -48,6 +48,8 @@ Manual editing works locally without sign-in. If you want help, install a compat
 
 For an HDR photo, try “Keep the sunset bright. Check the sun, cloud edges and foreground on my HDR display before and after editing.” The assistant can inspect a [brightness overlay and darker views](features/detail-inspection.md#hdr-review) made from the edited HDR image. It can sample the same spots through local edits and check whether their colors fit the current HDR display. The assistant receives SDR images and calculated readings. Judge the final brightness on your screen.
 
+For sharing, try “Compare the sky on a 2× and a 4× HDR screen, then check the embedded SDR image. Don't export yet.” The Console can mark clipped colors, compare contrast in a region and inspect both renditions of a proposed HDR file. The simulated screens use Display P3 channel limits. They leave the workspace display setting alone.
+
 For a longer job, choose a specific **Photo folder** before sending your request. Codex can read its name, list filenames, and inspect and edit photos in it **even if they aren’t selected**. Try “List the next ten photos,” “Go back three photos,” or “Brighten the next five photos individually.” The [folder and its contents](features/agent-console.md#working-through-a-folder) are fixed for the request. To limit access to just the active photo and selection, choose **All Photos** before submitting.
 
 With **Follow edits** on (the default), the Editor shows each photo as Codex saves a change. Uncheck it in the Console to browse independently. Neither browsing nor following changes the targets of a request already in progress.

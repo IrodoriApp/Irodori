@@ -102,6 +102,24 @@ test('HDR review is opt-in and bounded independently of strict HDR image deliver
   })
 })
 
+test('clipping targets are explicit and cannot be injected into proofs, pairs or other views', () => {
+  const request = { hdrView: 'overlay', clippingTarget: { targetGeneration: 0 } }
+  expect(validatePhotoInspectionOptions(request)).toEqual(request)
+  expect(() => validateInspectionOptions(request)).toThrow()
+  for (const patch of [
+    { comparison: 'pair' },
+    { comparison: 'before' },
+    { hdrView: 'highlights' },
+    { hdrSpots: {} },
+    { clippingTarget: { targetGeneration: 1, peak: 100 } },
+    { clippingTarget: { targetGeneration: -1 } },
+    { clippingTarget: { targetGeneration: 0.5 } },
+    { clippingTarget: 'p3-16x' },
+    { clippingTarget: null },
+  ])
+    expect(() => validatePhotoInspectionOptions({ ...request, ...patch })).toThrow()
+})
+
 test('spot requests require a current HDR view, a bounded list and an explicit photo grid', () => {
   const point = { x: 0, y: 7 }
   const hdrSpots = { gridIdentity: 'a'.repeat(64), points: [point], targetGeneration: 0 }

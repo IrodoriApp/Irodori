@@ -123,6 +123,19 @@ test('managed assistant checks HDR intent and the confirmed result using matched
   )
   expect(instructions).toContain('Omit for content alone')
   expect(instructions).toContain('spot output for clipping and gamut limits')
+  expect(instructions).toContain('compare hdrReview.region percentilesWhite and localContrast')
+  expect(instructions).toContain('Check hdrReview.simulations and hdrReview.sdr')
+  expect(instructions).toContain(
+    'overlay without spots using inspection.clippingTarget={targetGeneration} on presented HDR',
+  )
+  expect(instructions).toContain('"p3-2x"/"p3-4x"/"p3-8x" for simulations')
+  expect(instructions).toContain('Preserve HDR detail across displays')
+  expect(instructions).toContain('before authorized HDR export call irodori_get_output_proof')
+  expect(instructions).toContain('inspection:{hdrView:"highlights"}, omitting comparison')
+  expect(instructions).toContain(
+    'Review both hdr-highlights and sdr-primary from the same encoded file',
+  )
+  expect(instructions).toContain('Export only to an authorized app destination')
 })
 
 test('managed assistant respects actual SDR proofing, missing capabilities and production feature requests', () => {

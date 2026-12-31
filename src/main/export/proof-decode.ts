@@ -25,6 +25,7 @@ export interface OutputProofDecodeJob {
   hdr: boolean
   admission: ExportAdmission
   inspection?: InspectionTransfer
+  includeSdrPrimary?: boolean
 }
 export interface OutputProofDecoded {
   width: number
@@ -34,6 +35,7 @@ export interface OutputProofDecoded {
   linear?: LinearAsset
   overview: { width: number; height: number; byteLength: number; sha256: string }
   inspection?: Awaited<ReturnType<typeof encodeInspectionTransfer>>
+  sdrPrimary?: Awaited<ReturnType<typeof encodeInspectionTransfer>>
 }
 
 /** Runs only in the bundled Node decoder, after the exporter has exited. */
@@ -92,6 +94,18 @@ export async function decodeOutputProof(
       output,
       job.admission,
     )
+    // Both transfers come from this decode. Only metadata and files survive each
+    // await, so the two encoders can reuse the same scratch and memory budgets.
+    const sdrPrimary = job.includeSdrPrimary
+      ? await encodeInspectionTransfer(
+          primary.data,
+          job,
+          { ...job.inspection, hdrView: undefined },
+          output,
+          job.admission,
+          'inspection-primary',
+        )
+      : undefined
     return {
       width: job.width,
       height: job.height,
@@ -99,6 +113,7 @@ export async function decodeOutputProof(
       sha256: hash(primary.data),
       linear,
       inspection,
+      sdrPrimary,
       overview: { width: 1, height: 1, byteLength: 0, sha256: '' },
     }
   }

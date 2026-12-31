@@ -23,6 +23,12 @@ The [diagnostic views](features/detail-inspection.md#hdr-review) use one
 bundled-Node Dawn stage on rendered or decoded Rec.2020 strips. It counts
 brightness bands at native resolution, preserves the brightest band when
 reducing an overlay and uses the existing Lanczos3 owner for exposure views.
+The same pass accumulates regional luminance and adjacent contrast histograms,
+P3 simulations and selected target warnings. A one-row overlap inside the
+existing strip allocation supplies vertical neighbors. Only the new rows count.
+SDR endpoints come from the separate linear primary in photo strips. The
+current HDR highlight proof encodes its matched SDR transfer sequentially
+from the same decode, with both payloads charged to the inspection budget.
 For current-photo spot readings the worker copies up to eight linear RGB
 triples from those strips. Main checks the presented frame and generation
 before and after rendering and applies the shared `presentHdrContent` transform

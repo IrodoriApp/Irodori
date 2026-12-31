@@ -278,6 +278,18 @@ async function verifyDiagnostics(
       }
     }
     expect((await sample(generation + 1)).isError).toBe(true)
+    const clipping = (targetGeneration: number) =>
+      call('irodori_get_photo_preview', {
+        ...args,
+        inspection: { region, hdrView: 'overlay', clippingTarget: { targetGeneration } },
+      })
+    const map = await clipping(generation)
+    expect(map.isError).not.toBe(true)
+    const measured = (map.structuredContent as unknown as InspectionResult).members[0].hdrReview!
+    expect(measured.clipping).toMatchObject({ target: 'current' })
+    expect(measured.display).toEqual(hdrReview!.display)
+    expect(measured.clipping).toEqual(hdrReview!.clipping)
+    expect((await clipping(generation + 1)).isError).toBe(true)
     expect(
       (
         await call('irodori_get_photo_diagnostics', {

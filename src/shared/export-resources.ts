@@ -123,6 +123,10 @@ export function exportProofDecodePlan(
   return { ...plan, accepted: plan.accepted && own <= EXPORT_ENCODER_LIMIT_BYTES }
 }
 
+/** Counts, a zero bin plus 1/16-stop bins from -24 to +8, and adjacent contrast. */
+export const HDR_REVIEW_COUNTERS = 24
+export const HDR_REVIEW_LUMA_BINS = 514
+export const HDR_REVIEW_CONTRAST_BINS = 256
 /** One native strip, its projection or a persistent peak map, readback and RGB delivery. */
 export function hdrReviewAllocation(
   sourceWidth: number,
@@ -142,13 +146,14 @@ export function hdrReviewAllocation(
   const rows = Math.min(64, bounds.height)
   const stripBytes = sourceWidth * rows * channels * 4
   const outputBytes = overlay ? count * 4 : bounds.width * rows * 12
-  const stagingBytes = Math.max(outputBytes, 28)
+  const statsBytes = (HDR_REVIEW_COUNTERS + HDR_REVIEW_LUMA_BINS + HDR_REVIEW_CONTRAST_BINS) * 4
+  const stagingBytes = Math.max(outputBytes, statsBytes)
   const plan = allocation(
     admission,
-    count * 3 + 2 * stripBytes + 2 * stagingBytes + 4096,
-    48 + 28 + stripBytes + outputBytes + stagingBytes,
+    count * 3 + 2 * stripBytes + 2 * stagingBytes + statsBytes + 4096,
+    48 + statsBytes + stripBytes + outputBytes + stagingBytes,
   )
-  return { ...plan, rows, stripBytes, outputBytes, stagingBytes }
+  return { ...plan, rows, stripBytes, outputBytes, stagingBytes, statsBytes }
 }
 
 /** Exact explicit buffers; device limits may further decline only the optional retained HDR plane. */

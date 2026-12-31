@@ -1,5 +1,10 @@
 import { agentDepthTools, agentRetouchTools, agentTools } from '../src/main/agent/policy.ts'
-import { HDR_REVIEW_PIXEL_LIMIT, HDR_SPOT_LIMIT, hdrReviewViews } from '../src/shared/inspection.ts'
+import {
+  HDR_REVIEW_PIXEL_LIMIT,
+  HDR_SPOT_LIMIT,
+  hdrReviewViews,
+  hdrSimulations,
+} from '../src/shared/inspection.ts'
 import { maskBrushIdSchema, maskStrokeSchema } from '../src/shared/mask-brush.ts'
 import { presetGroupKeys } from '../src/shared/preset-controls.ts'
 import { presetIcons, presetColors } from '../src/shared/preset-appearance.ts'
@@ -99,6 +104,14 @@ const inspection = schema(
 const photoInspection = schema(
   {
     ...inspection.properties,
+    clippingTarget: {
+      oneOf: [
+        schema({ targetGeneration: { type: 'integer', minimum: 0 } }),
+        { type: 'string', enum: hdrSimulations },
+      ],
+      description:
+        'With hdrView overlay on the current photo, replace brightness bands with a clipping map. Supply the presented HDR generation or a simulated P3 display. Red exceeds luminance headroom, magenta is outside gamut, yellow exceeds a channel limit. Request hdrSpots separately.',
+    },
     hdrSpots: {
       ...schema(
         {
@@ -391,7 +404,7 @@ let tools = [
   {
     name: 'irodori_get_photo_preview',
     description:
-      'Inspect the complete photograph or a grid-bound pixel/normalized region. Optional inspection controls resolutionPercent independently from JPEG quality or lossless SDR PNG and comparison after/before/pair. For HDR edits use inspection.hdrView "overlay" and "highlights" separately to inspect the rendered result including masks, Texture and curves. Above white alone does not mean clipping. 100 percent is photo-native. Omitted resolution fits the selected extent within 1024 pixels without enlargement. Before neutralizes the confirmed revision with current crop, lens and working size. Extended payload limits are 8 MiB per image and 16 MiB per pair. Oversized requests fail without reducing quality/resolution. Omit inspection for legacy whole-image SDR JPEG 1024/q80/1 MiB.',
+      'Inspect the complete photograph or a grid-bound pixel/normalized region. Optional inspection controls resolutionPercent independently from JPEG quality or lossless SDR PNG and comparison after/before/pair. For HDR edits use inspection.hdrView "overlay" and "highlights" separately to inspect the rendered result including masks, Texture and curves. Each HDR view reports regional luminance percentiles, local contrast and P3 clipping at 2×, 4× and 8× white. Above white alone does not mean clipping. 100 percent is photo-native. Omitted resolution fits the selected extent within 1024 pixels without enlargement. Before neutralizes the confirmed revision with current crop, lens and working size. Extended payload limits are 8 MiB per image and 16 MiB per pair. Oversized requests fail without reducing quality/resolution. Omit inspection for legacy whole-image SDR JPEG 1024/q80/1 MiB.',
     inputSchema: schema({ photoId, expectedRevision, inspection: photoInspection }, [
       'photoId',
       'expectedRevision',
@@ -400,7 +413,7 @@ let tools = [
   {
     name: 'irodori_get_output_proof',
     description:
-      'Encode/decode a frozen JPEG or HEIC export using shared Output preview including output sharpening. Prepare export first and use a unique UUID proofToken. Optional inspection shares photo region/grid, resolution, JPEG/PNG and matched neutral Before/After. For HDR output, inspection.hdrView visualizes the reconstructed HDR export in SDR. Without hdrView the image shows the decoded SDR primary. Regions map into the decoded export grid. 100 percent is export-native and may differ from photo-native. Both complete pair members are separately encoded/decoded with identical export settings before region extraction. Export quality in options and transfer JPEG quality in inspection are independent. No destination/history/preference writes. Omit inspection for legacy compact SDR overview.',
+      'Encode/decode a frozen JPEG or HEIC export using shared Output preview including output sharpening. Prepare export first and use a unique UUID proofToken. Optional inspection shares photo region/grid, resolution, JPEG/PNG and matched neutral Before/After. Before HDR export use inspection.hdrView="highlights" without comparison to inspect both the reconstructed HDR highlights and embedded SDR primary from one encode. Without hdrView the image shows the decoded SDR primary. Regions map into the decoded export grid. 100 percent is export-native and may differ from photo-native. For comparison:"pair" the before and after edits are separately encoded/decoded with identical export settings before region extraction. Export quality in options and transfer JPEG quality in inspection are independent. No destination/history/preference writes. Omit inspection for legacy compact SDR overview.',
     inputSchema: schema(
       {
         preparationId: { type: 'string' },

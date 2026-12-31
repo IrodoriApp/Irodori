@@ -129,11 +129,30 @@ export class AgentPhotoPreviews {
       signal,
       async (source, directory, active, validate) => {
         const spots = options.hdrSpots
-        const generation = spots?.targetGeneration
-        if (generation !== undefined) await this.spotDisplay(photoId, revision, generation)
-        const result = await this.renderInspection(source, directory, active, validate, options)
-        if (!spots) return result
+        const map = options.clippingTarget
+        const generation = typeof map === 'object' ? map.targetGeneration : spots?.targetGeneration
+        const display =
+          generation !== undefined
+            ? await this.reviewDisplay(photoId, revision, generation)
+            : undefined
+        const result = await this.renderInspection(
+          source,
+          directory,
+          active,
+          validate,
+          options,
+          0,
+          display,
+        )
         const review = result.members[0]?.hdrReview
+        if (map && review?.clipping?.target !== (typeof map === 'string' ? map : 'current'))
+          throw new Error('The rendered clipping map did not match the requested display.')
+        if (display && review) {
+          await this.reviewDisplay(photoId, revision, display.targetGeneration)
+          active.throwIfAborted()
+          review.display = display
+        }
+        if (!spots) return result
         const readings = review?.spots
         if (
           !review ||
@@ -151,10 +170,7 @@ export class AgentPhotoPreviews {
           })
         )
           throw new Error('The rendered HDR samples did not match the requested points.')
-        if (generation !== undefined) {
-          const display = await this.spotDisplay(photoId, revision, generation)
-          active.throwIfAborted()
-          review.display = display
+        if (display) {
           for (const spot of readings) {
             const proof = presentHdrContent(spot.rgb, display)
             spot.output = {
@@ -171,7 +187,7 @@ export class AgentPhotoPreviews {
     )
   }
 
-  private async spotDisplay(
+  private async reviewDisplay(
     id: string,
     revision: number,
     generation: number,
@@ -189,7 +205,7 @@ export class AgentPhotoPreviews {
       context.revision !== revision
     )
       throw new Error(
-        'HDR spots need a matching presented HDR frame. Refresh presentation context or omit targetGeneration for content only.',
+        'Display checks need a matching presented HDR frame. Refresh presentation context or inspect content without a current target.',
       )
     return {
       targetGeneration: generation,
@@ -273,6 +289,7 @@ export class AgentPhotoPreviews {
     validate: () => Promise<void>,
     options: PhotoInspectionOptions,
     retainedBytes = 0,
+    display?: HdrSpotDisplay,
   ): Promise<InspectionResult> {
     const photoId = source.photo.id,
       revision = source.processing.revision
@@ -288,7 +305,7 @@ export class AgentPhotoPreviews {
         active,
         freezeLease(lease),
       )
-      const { hdrSpots, ...base } = options
+      const { hdrSpots, clippingTarget, ...base } = options
       const resolved = resolveInspection(base, prepared.context)
       if (hdrSpots) {
         if (hdrSpots.gridIdentity !== prepared.context.gridIdentity)
@@ -348,6 +365,8 @@ export class AgentPhotoPreviews {
               encoding: resolved.encoding.format,
               hdrView: resolved.hdrView,
               hdrPoints: hdrSpots?.points,
+              reviewTarget: typeof clippingTarget === 'string' ? clippingTarget : display,
+              clippingMap: clippingTarget !== undefined,
             },
             hdr: Boolean(resolved.hdrView),
             directory: memberDirectory,

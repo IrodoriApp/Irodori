@@ -11,7 +11,7 @@ import {
 } from '../../shared/export-resources'
 import { resizeLinearGpu } from './resize'
 import { reviewHdrPixels } from './hdr-review'
-import type { HdrReview, HdrReviewView } from '../../shared/inspection'
+import { INSPECTION_IMAGE_LIMIT, type HdrReview, type HdrReviewView } from '../../shared/inspection'
 
 export interface InspectionTransfer {
   hdrView?: HdrReviewView
@@ -28,6 +28,7 @@ export async function encodeInspectionTransfer(
   transfer: InspectionTransfer,
   directory: string,
   admission: ExportAdmission,
+  asset: 'inspection' | 'inspection-primary' = 'inspection',
 ) {
   const { bounds, width, height, encoding } = transfer,
     resizing = width !== bounds.width || height !== bounds.height,
@@ -105,11 +106,11 @@ export async function encodeInspectionTransfer(
       ? encoder.png()
       : encoder.jpeg({ quality: encoding.quality, chromaSubsampling: '4:4:4' })
   const bytes = await encoder.toBuffer()
-  if (bytes.byteLength > 8 * 1024 ** 2)
+  if (bytes.byteLength > INSPECTION_IMAGE_LIMIT)
     throw new Error(
       'Inspection exceeds the 8 MiB image payload limit. Request a smaller region, lower resolution percentage or lower JPEG quality.',
     )
-  const path = join(directory, `inspection.${encoding.format === 'png' ? 'png' : 'jpg'}`)
+  const path = join(directory, `${asset}.${encoding.format === 'png' ? 'png' : 'jpg'}`)
   await writeFile(path, bytes, { flag: 'wx' })
   return {
     hdrReview,

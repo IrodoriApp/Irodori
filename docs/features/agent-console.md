@@ -227,6 +227,8 @@ on the same photo before and after editing. When the current revision is
 presented in HDR, it can compare those readings with the active display's
 reported headroom and check for channel clipping. Without a matching frame
 it can still inspect the HDR content.
+For a sky, face or foreground, inspect a region and compare its luminance
+percentiles, local contrast and [clipping on different screens](detail-inspection.md#regional-measurements-and-clipping-maps).
 
 ## Verification and limitations
 
@@ -330,7 +332,10 @@ The default image response is a clearly labelled SDR overview of the decoded JPE
 with its own dimensions (longest edge at most 1024) and payload at most 1 MiB.
 Noisy overviews can use a smaller edge to meet that limit; the full output's size
 and quality remain unchanged. Extended inspection can review the decoded HDR
-rendition with the same diagnostic views as photo inspection. Full proof assets
+rendition with the same diagnostic views as photo inspection. For an authorized
+HDR export the assistant is instructed to [review both renditions](detail-inspection.md#reviewing-an-hdr-export)
+before starting. The current highlight proof includes the embedded SDR image
+from the same encoded file. Manual export is unchanged. Full proof assets
 are released before returning the response. Existing
 `irodori_get_photo_preview` behavior remains unchanged.
 

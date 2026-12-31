@@ -16,6 +16,8 @@ export const hdrReviewViews = ['overlay', 'highlights', '-1ev', '-2ev', '-3ev'] 
 export type HdrReviewView = (typeof hdrReviewViews)[number]
 export const HDR_REVIEW_PIXEL_LIMIT = 4 * 1024 ** 2
 export const HDR_SPOT_LIMIT = 8
+export const hdrSimulations = ['p3-2x', 'p3-4x', 'p3-8x'] as const
+export type HdrSimulation = (typeof hdrSimulations)[number]
 export type HdrPoint = Pick<InspectionBounds, 'x' | 'y'>
 export interface HdrSpotDisplay {
   targetGeneration: number
@@ -23,6 +25,24 @@ export interface HdrSpotDisplay {
   headroom: number
   peak: number
   physicalOutputVerified: false
+}
+/** Only main can resolve a live display. No caller-supplied matrix or brightness. */
+export type HdrReviewTarget = HdrSpotDisplay | HdrSimulation
+export interface HdrReviewAnalysis {
+  region: {
+    percentilesWhite: { p05: number; p50: number; p95: number; p99: number }
+    localContrast: number | null
+  }
+  simulations: { target: HdrSimulation; clipped: number; clippedPercent: number }[]
+  sdr?: { highlightPercent: number; shadowPercent: number }
+  clipping?: {
+    target: 'current' | HdrSimulation
+    clipped: number
+    clippedPercent: number
+    exceedingHeadroom: number
+    gamutLimited: number
+    highChannel: number
+  }
 }
 export interface HdrSpot extends HdrPoint {
   /** Linear Rec.2020 content, independent of review encoding and screen. */
@@ -37,7 +57,7 @@ export interface HdrSpot extends HdrPoint {
     exceedsHeadroom: boolean
   }
 }
-export interface HdrReview {
+export interface HdrReview extends Partial<HdrReviewAnalysis> {
   view: HdrReviewView
   description: string
   domain: 'rendered-hdr' | 'decoded-hdr-export'
@@ -62,6 +82,7 @@ export interface InspectionOptions {
 }
 /** Only the current committed photo can be matched to a live display frame. */
 export interface PhotoInspectionOptions extends InspectionOptions {
+  clippingTarget?: HdrSimulation | { targetGeneration: number }
   hdrSpots?: {
     gridIdentity: string
     points: HdrPoint[]
@@ -196,10 +217,32 @@ export function validateInspectionOptions(value: unknown): InspectionOptions {
   return structuredClone(value) as InspectionOptions
 }
 export function validatePhotoInspectionOptions(value: unknown): PhotoInspectionOptions {
-  if (!value || typeof value !== 'object' || !('hdrSpots' in value))
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    (!('hdrSpots' in value) && !('clippingTarget' in value))
+  )
     return validateInspectionOptions(value)
-  const { hdrSpots, ...base } = value
+  const { hdrSpots, clippingTarget, ...base } = value as Record<string, unknown>
   const options = validateInspectionOptions(base)
+  if (clippingTarget !== undefined) {
+    if (
+      options.hdrView !== 'overlay' ||
+      (options.comparison && options.comparison !== 'after') ||
+      hdrSpots !== undefined
+    )
+      throw new Error('Use clippingTarget with the current overlay. Request spots separately.')
+    if (typeof clippingTarget === 'string') {
+      const simulation = hdrSimulations.find((target) => target === clippingTarget)
+      if (!simulation) throw new Error('Invalid HDR simulation.')
+      return { ...options, clippingTarget: simulation }
+    }
+    record(clippingTarget, ['targetGeneration'])
+    const generation = clippingTarget.targetGeneration
+    if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0)
+      throw new Error('A current clipping map requires the display generation.')
+    return { ...options, clippingTarget: { targetGeneration: generation } }
+  }
   if (!options.hdrView || (options.comparison && options.comparison !== 'after'))
     throw new Error('HDR spots require an hdrView of the current edit only.')
   record(hdrSpots, ['gridIdentity', 'points', 'targetGeneration'])

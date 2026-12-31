@@ -155,6 +155,8 @@ export interface ExportRenderJob {
   inspection?: {
     hdrView?: import('../../shared/inspection').HdrReviewView
     hdrPoints?: import('../../shared/inspection').HdrPoint[]
+    reviewTarget?: import('../../shared/inspection').HdrReviewTarget
+    clippingMap?: boolean
     bounds: import('../../shared/inspection').InspectionBounds
     width: number
     height: number

@@ -303,6 +303,35 @@ test('Console can review HDR brightness through a Texture mask and decoded HDR p
       )
       expect(actual).toEqual(index === 0 ? new Uint8Array(marked.length).fill(1) : marked)
     }
+    const map = await call('irodori_get_photo_preview', {
+      ...args,
+      inspection: { region, hdrView: 'overlay', clippingTarget: 'p3-2x', resolutionPercent: 50 },
+    })
+    const mapped = (map.structuredContent as unknown as InspectionResult).members[0].hdrReview!
+    expect(mapped.clipping).toMatchObject({
+      target: 'p3-2x',
+      clipped: bright,
+      exceedingHeadroom: bright,
+    })
+    expect(mapped.simulations![0]).toMatchObject({ target: 'p3-2x', clipped: bright })
+    expect(mapped.simulations![2].clipped).toBe(0)
+    expect(mapped.region!.percentilesWhite).toMatchObject({ p05: 0.5, p95: 4 })
+    expect(mapped.region!.localContrast).toBeGreaterThan(0)
+    expect(mapped.display).toBeUndefined()
+    const warning = map.content.find((part) => part.type === 'image')!
+    const warningPixels = await sharp(Buffer.from(warning.data, 'base64'))
+      .removeAlpha()
+      .raw()
+      .toBuffer()
+    expect(
+      Uint8Array.from(marked, (_, i) =>
+        Number(
+          warningPixels[i * 3] === 255 &&
+            warningPixels[i * 3 + 1] === 0 &&
+            warningPixels[i * 3 + 2] === 0,
+        ),
+      ),
+    ).toEqual(marked)
     // Sample the masked center first, then an earlier row outside it. Both lie on
     // the same 4× patch, so the local −3 EV treatment accounts for the difference.
     const points = [
@@ -360,6 +389,46 @@ test('Console can review HDR brightness through a Texture mask and decoded HDR p
       // At −3 EV, 4× white maps to sRGB code 188. Using the decoded SDR primary would give <100.
       expect(Math.abs(pixels[0] - 188)).toBeLessThan(8)
       expect(Math.abs(pixels[(30 * 32 + 16) * 3] - 71)).toBeLessThan(8)
+
+      const review = await call('irodori_get_output_proof', {
+        photoId,
+        preparationId,
+        proofToken: crypto.randomUUID(),
+        options: { ...defaultExportOptions, output: 'auto', quality: 100, metadata: 'none' },
+        inspection: {
+          region,
+          hdrView: 'highlights',
+          encoding: { format: 'png' },
+          resolutionPercent: 50,
+        },
+      })
+      const pair = { label: 'after', width: 16, height: 30, native: 'export-native', revision: 1 }
+      expect(review.structuredContent).toMatchObject({
+        export: { output: 'hdr' },
+        members: [
+          {
+            ...pair,
+            proofRendition: 'hdr-highlights',
+            hdrReview: { view: 'highlights', domain: 'decoded-hdr-export', nativePixels: 1920 },
+          },
+          { ...pair, proofRendition: 'sdr-primary' },
+        ],
+      })
+      expect(review.content.map(({ type }) => type)).toEqual(['text', 'image', 'text', 'image'])
+      for (const [i, role] of ['hdr-highlights', 'sdr-primary'].entries()) {
+        const label = review.content[2 * i],
+          image = review.content[2 * i + 1]
+        expect(label.type === 'text' && JSON.parse(label.text)).toMatchObject({
+          ...pair,
+          proofRendition: role,
+        })
+        expect(image.type === 'image' && image.mimeType).toBe('image/png')
+        if (image.type === 'image') {
+          const rgb = await sharp(Buffer.from(image.data, 'base64')).removeAlpha().raw().toBuffer()
+          // Both images must show the masked center in the same part of this nonzero crop.
+          expect(rgb[0]).toBeGreaterThan(rgb[(15 * 16 + 8) * 3] + 45)
+        }
+      }
     } finally {
       await call('irodori_dispose_export_preparation', { preparationId })
     }
@@ -510,6 +579,13 @@ test('merge source regions retain mask coordinates, curves and denoise/sharpenin
       height: 36,
       hdrReview: { view: '-2ev', nativePixels: 96 * 72, domain: 'rendered-hdr' },
     })
+    const map = await previews.inspect(source.photo.id, 4, {
+      hdrView: 'overlay',
+      clippingTarget: 'p3-4x',
+    })
+    const measured = map.members[0].hdrReview!
+    expect(measured.clipping?.clipped).toBe(reduced.members[0].hdrReview!.simulations![1].clipped)
+    expect(measured.region).toEqual(reduced.members[0].hdrReview!.region)
   } finally {
     await previews.close()
     await rm(root, { recursive: true, force: true })
