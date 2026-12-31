@@ -377,7 +377,10 @@ function About({
         )}
         <p role={error || updates?.status === 'failed' ? 'alert' : 'status'}>
           {!error && updates?.status === 'current' && <CircleCheck size={16} aria-hidden="true" />}
-          {error || (updates ? updates.message : 'Updates unavailable.')}
+          {error ||
+            (updates?.status === 'idle'
+              ? 'Ready to check for updates.'
+              : (updates?.message ?? 'Updates unavailable.'))}
         </p>
         <label>
           <input
@@ -437,7 +440,7 @@ export function AboutControl({
         !notes && (
           <div className={styles.version}>
             Version{' '}
-            <span data-selectable-text tabIndex={0} aria-label="App version">
+            <span role="definition" data-selectable-text tabIndex={0} aria-label="App version">
               {info.version}
             </span>{' '}
             · {platform}

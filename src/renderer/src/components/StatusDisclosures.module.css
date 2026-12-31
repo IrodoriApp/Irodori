@@ -28,8 +28,12 @@
   position: absolute;
   z-index: 20;
   right: 0;
+  /* Clear the 1px status bar border and leave an 8px gap. */
+  bottom: calc(100% + 9px);
+}
+.hoverBridge {
+  /* Keep pointer travel to Performance inside the hover target. */
   bottom: 100%;
-  /* Bridge the 1px status bar border and 8px gap for pointer travel to Performance. */
   padding-bottom: 9px;
 }
 .alignLeft {

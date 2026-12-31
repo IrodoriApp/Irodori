@@ -126,7 +126,7 @@ export function Disclosure({
           className={
             id === 'update'
               ? styles.below
-              : `${styles.position} ${id === 'saves' ? styles.alignLeft : ''}`
+              : `${styles.position} ${hover ? styles.hoverBridge : id === 'saves' ? styles.alignLeft : ''}`
           }
         >
           <section

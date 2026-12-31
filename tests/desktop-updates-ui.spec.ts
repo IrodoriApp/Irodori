@@ -1,6 +1,7 @@
 import type { ElectronApplication, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { testUiMode } from '../scripts/test-ui-mode.mjs'
 import { minimumAdjustmentWindow } from './adjustment-input.helpers'
 import { activateButton } from './button.helpers'
 import {
@@ -176,6 +177,7 @@ test.describe('signed fixture in the isolated main process', () => {
     const automatic = page.getByRole('checkbox', { name: 'Check for updates automatically' })
     await automatic.press('Space')
     await expect(automatic).not.toBeChecked()
+    await expect(page.getByText('Ready to check for updates.')).toBeVisible()
     await activateButton(button(page, 'Check for updates'))
     await expect(update).toBeVisible()
     await expect(button(page, 'Check for updates')).toBeFocused()
@@ -301,14 +303,22 @@ test.describe('installed version matches the signed feed', () => {
           rightGap: trigger.right - box.right,
           bottomGap: bar.top - box.bottom,
           aboveConsole: element.contains(target),
+          gapTarget: element
+            .closest('footer')!
+            .contains(document.elementFromPoint(box.right - 20, box.bottom + 4)),
         }
       })
-      expect(layout).toEqual({ width: 312, rightGap: 0, bottomGap: 8, aboveConsole: true })
+      expect(layout.width).toBeCloseTo(312)
+      expect(layout.rightGap).toBeCloseTo(0)
+      expect(Math.abs(layout.bottomGap - 8)).toBeLessThan(1)
+      expect(layout.aboveConsole).toBe(true)
+      expect(layout.gapTarget).toBe(false)
     }
 
-    const checkPanels = async (capture = false) => {
+    const checkPanels = async (checkUpdates = false) => {
+      const capture = checkUpdates && testUiMode() === 'foreground'
       await activateButton(about)
-      if (capture) {
+      if (checkUpdates) {
         await activateButton(button(page, 'Check for updates'))
         await expect(footer.getByText('No other compatible update is available.')).toBeVisible()
       }

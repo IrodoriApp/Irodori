@@ -55,7 +55,7 @@ test('idle footer: About has a copyable version; performance samples only on dem
     await expect(readings).toBeHidden()
     await activateButton(about)
     const info = await page.evaluate(() => window.irodori.getAppInfo())
-    const version = bar.getByLabel('App version', { exact: true })
+    const version = bar.getByRole('definition', { name: 'App version', exact: true })
     await expect(version).toHaveText(info.version)
     await expect(bar.getByRole('region', { name: 'About Irodori' })).toContainText(
       { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }[info.platform],
