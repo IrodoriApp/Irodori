@@ -4,6 +4,9 @@ import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { access, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { publishedReminder } from '../scripts/release/mac-feed-reminder'
+import { desktopFeedEndpoint } from '../src/main/desktop-updates/discovery/source'
 import {
   desktopHistory,
   stageDesktopHighlights,
@@ -164,6 +167,90 @@ test('build pin generation rejects malformed keys, duplicates and invalid revisi
     expect(cli('config', revision, key, 'bad.json', ...additional).status).not.toBe(0)
     await expect(access(join(directory, 'bad.json'))).rejects.toThrow(/ENOENT/)
   }
+})
+
+test('only the exact verified live feed sets a deadline seven days before expiration', async () => {
+  const { bytes, feed } = await generate([await archive('0.3.10', mac)], 7)
+  const config = {
+    minimumRevision: 7,
+    installation: 'manual' as const,
+    publicKeys: [publicKey.export({ type: 'spki', format: 'der' }).toString('base64')],
+  }
+  const serve =
+    (body: Buffer): typeof fetch =>
+    async (url, options) => {
+      expect(url).toBe(desktopFeedEndpoint)
+      expect(options).toMatchObject({ redirect: 'error', credentials: 'omit', cache: 'no-store' })
+      return new Response(new Uint8Array(body))
+    }
+  const plan = await publishedReminder(bytes, config, serve(bytes))
+  expect(plan).toEqual({
+    revision: 7,
+    digest: createHash('sha256').update(bytes).digest('hex'),
+    alarm: Math.floor((feed.expiresAt - 7 * 86400_000) / 60_000) * 60_000,
+    expires: new Date(feed.expiresAt).toISOString(),
+  })
+  const changed = Buffer.from(bytes)
+  changed[0] ^= 1
+  await expect(publishedReminder(bytes, config, serve(changed))).rejects.toThrow(/Pages/)
+  await expect(publishedReminder(changed, config, serve(changed))).rejects.toThrow(/signature/)
+  await expect(
+    publishedReminder(bytes, { ...config, minimumRevision: 8 }, serve(bytes)),
+  ).rejects.toThrow(/Stale/)
+  for (const remaining of [0, 7 * 86400_000]) {
+    const body = Buffer.from(JSON.stringify({ ...feed, expiresAt: Date.now() + remaining }))
+    const wire = Buffer.concat([sign(null, body, privateKey), body])
+    await expect(publishedReminder(wire, config, serve(wire))).rejects.toThrow(
+      remaining ? /Refresh/ : /Stale/,
+    )
+  }
+  expect(cli('verify-published', 'feed-7.signed', 'public.der', '.').stderr).toContain('Usage:')
+})
+
+test('the Mac reminder reuses its own task, refuses conflicts and confirms the saved alarm', async () => {
+  // Exercise the JXA script with an in-memory object model only, never Reminders.
+  const source = await readFile('scripts/release/mac-reminders-automation.js', 'utf8')
+  const records: Record<string, unknown>[] = []
+  const app = {
+    reminders: {
+      whose:
+        ({ name }: { name: string }) =>
+        () =>
+          records
+            .filter((r) => r.name === name)
+            .map((r) => new Proxy(r, { get: (record, key: string) => () => record[key] })),
+    },
+    Reminder: (data: object) => ({ ...data, completed: false }),
+    defaultList: () => ({ reminders: records }),
+  }
+  const alarm = Math.floor(Date.now() / 60_000) * 60_000 + 86400_000
+  const set = (revision: number, when = alarm, digest = 'bc'.repeat(32)) => {
+    const expires = new Date(when + 7 * 86400_000).toISOString()
+    return runInNewContext(`${source}\nrun([input])`, {
+      Application: () => app,
+      input: JSON.stringify({ revision, alarm: when, digest, expires }),
+    })
+  }
+  expect(set(3)).toBe('scheduled')
+  expect(set(3)).toBe('scheduled')
+  expect(records).toHaveLength(1)
+  const task = records[0]
+  task.completed = true
+  expect(set(4, alarm + 60_000)).toBe('scheduled')
+  expect(task.completed).toBe(false)
+  expect((task.remindMeDate as Date).getTime()).toBe(alarm + 60_000)
+  expect(() => set(4, alarm, 'cd'.repeat(32))).toThrow(/Changed/)
+  expect(() => set(3)).toThrow(/Conflicting/)
+  records.push({ ...task })
+  expect(() => set(5)).toThrow(/Check reminders/)
+  records.pop()
+  task.body = 'A personal note'
+  expect(() => set(5)).toThrow(/Conflicting/)
+  expect(task.body).toBe('A personal note')
+  expect((task.remindMeDate as Date).getTime()).toBe(alarm + 60_000)
+  records.length = 0
+  app.Reminder = (data) => ({ ...data, completed: true })
+  expect(() => set(6)).toThrow(/not confirmed/)
 })
 
 test('ordinary signing and Pages staging both refuse reserved trial history', async () => {

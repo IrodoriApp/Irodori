@@ -10,6 +10,7 @@ import {
   verify,
   type KeyObject,
 } from 'node:crypto'
+import { lstatSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir, userInfo } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -361,11 +362,16 @@ export async function createKeys(root: string, vault: Vault, minimumRevision: nu
   return policy
 }
 
-async function localKeys(root: string, policy: string) {
+async function localPolicy(root: string, policy: string) {
   checkPolicy(policy)
   await privateDirectory(root)
   const record = await readReleasePolicy(join(root, 'trust'))
   requireValid(record.policy === policy)
+  return record
+}
+
+async function localKeys(root: string, policy: string) {
+  const record = await localPolicy(root, policy)
   const { bytes } = await readBrewFile(join(root, filename), 4096, true)
   const backup = decode(bytes)
   requireValid(backup.minimumRevision === record.minimumRevision)
@@ -449,6 +455,9 @@ export interface SigningChecks {
   revision?: number
   config?: DesktopUpdateConfig
   enrollment?: string
+  // The feed signer rechecks the approved inputs and reserves its revision
+  // after any interactive 1Password delay, before a signature can exist.
+  beforeSign?: () => Promise<void>
 }
 
 export async function signWithVault(
@@ -462,11 +471,19 @@ export async function signWithVault(
   checks: SigningChecks = {},
 ) {
   requireValid(!vault.rehearsal)
-  const { bytes, record, backup } = await localKeys(root, policy)
+  const record = await localPolicy(root, policy)
   requireValid(
     expected.type === 'public' && hash(publicKey(expected)) === record.fingerprints[role],
   )
-  if (checks.revision !== undefined) requireValid(checks.revision >= record.minimumRevision)
+  if (checks.revision !== undefined) {
+    requireValid(checks.revision >= record.minimumRevision)
+    if (
+      role === 'desktop' &&
+      !checks.beforeSign &&
+      lstatSync(join(root, 'feed-signer'), { throwIfNoEntry: false })
+    )
+      throw Error('Use the configured feed signer to preserve the desktop revision record.')
+  }
   if (checks.config) requireValid(isDeepStrictEqual(checks.config, record.trust.config))
   if (checks.enrollment) requireValid(checks.enrollment === record.trust.enrollment)
   const data = Buffer.from(payload)
@@ -476,11 +493,15 @@ export async function signWithVault(
     `Sign ${description}\nRole: ${role}\nPolicy: ${policy}\nPayload SHA-256: ${digest}`,
     `SIGN ${digest.slice(0, 8)}`,
   )
+  // Even the encrypted local key file stays closed until the owner approves.
+  const { bytes, backup } = await localKeys(root, policy)
   // Don't pin a key in a release until it has a byte-identical recovery copy.
   if (!download(vault, policy).equals(bytes))
     throw Error('The backed-up keys do not match this Mac. Stop and check recovery.')
   const key = unlock(vault, role, policy, backup.keys[role])
   requireValid(createPublicKey(key).equals(expected))
+  if (checks.beforeSign) await checks.beforeSign()
+  requireValid(data.equals(payload))
   const signature = sign(null, data, key)
   requireValid(verify(null, payload, expected, signature))
   return signature

@@ -1,68 +1,19 @@
 import { createHash } from 'node:crypto'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
-  compareStableVersions,
-  desktopAsset,
-  desktopFeedLifetime,
-  validateDesktopFeed,
   verifyDesktopArchive,
   verifyDesktopFeed,
-  type DesktopBuild,
-  type DesktopFeed,
-  type QualifiedArchive,
 } from '../../src/main/desktop-updates/discovery/releases.ts'
 import {
   desktopUpdateSource,
   type DesktopUpdateConfig,
 } from '../../src/main/desktop-updates/discovery/source.ts'
-import { skyModelNotice } from '../../src/shared/sky-model-license.ts'
-import { desktopHistory, requireReleaseHistory } from './desktop-highlights.ts'
+import { requireReleaseHistory } from './desktop-highlights.ts'
+import { feedRequest, prepareFeed, requestName } from './desktop-inventory.ts'
 import { stagePages } from './desktop-pages.ts'
+import { publishedReminder, scheduleReminder } from './mac-feed-reminder.ts'
 import { releaseSignature, signingArguments } from './release-signature.ts'
-
-// Rebuild the entire supported inventory, not a diff against an untrusted public
-// feed. Only the maintainer's reviewed pins qualify files for signing.
-async function prepareFeed(inventory: string): Promise<DesktopFeed> {
-  const { revision, qualified }: { revision: number; qualified: QualifiedArchive[] } = JSON.parse(
-    await readFile(inventory, 'utf8'),
-  )
-  if (!Array.isArray(qualified) || !qualified.length) throw new Error('Empty desktop inventory.')
-  const builds: DesktopBuild[] = []
-  for (const archive of qualified) {
-    const asset = desktopAsset(archive.version, archive.platform)
-    if (
-      Object.keys(archive).some(
-        (key) => !['version', 'platform', 'upgradeFrom', 'requirements', 'sha256'].includes(key),
-      )
-    )
-      throw new Error('Unexpected qualification field.')
-    const path = join(dirname(inventory), basename(asset.url))
-    const build: DesktopBuild = {
-      ...archive,
-      ...asset,
-      installation: 'manual',
-      size: (await stat(path)).size,
-    }
-    await verifyDesktopArchive(path, build)
-    builds.push(build)
-  }
-  builds.sort(
-    (a, b) => compareStableVersions(a.version, b.version) || a.platform.localeCompare(b.platform),
-  )
-  const issuedAt = Date.now()
-  const feed: DesktopFeed = {
-    schema: 'irodori-desktop-v1',
-    revision,
-    issuedAt,
-    expiresAt: issuedAt + desktopFeedLifetime,
-    notice: skyModelNotice,
-    history: desktopHistory(await readFile('CHANGELOG.md', 'utf8'), builds.at(-1)!.version),
-    builds,
-  }
-  validateDesktopFeed(feed, 1, issuedAt)
-  return feed
-}
 
 // Validate the exact public bytes using the same rules as the app. A DER
 // decoder alone can accept trailing data that must never enter a build.
@@ -73,23 +24,33 @@ async function publicConfig(revision: number, paths: string[]): Promise<DesktopU
 
 const { args, attended } = signingArguments(process.argv.slice(2), process.argv[2])
 const [action, input, keyPath, destination, ...extra] = args
-if (
+if (action === 'request' && input && args.length === 2) {
+  const path = join(dirname(input), requestName)
+  await writeFile(path, feedRequest(await prepareFeed(input)), {
+    flag: 'wx',
+    mode: 0o600,
+    flush: true,
+  })
+  console.log(`Prepared ${path} for owner review. Nothing signed or published.`)
+} else if (
   !input ||
   !keyPath ||
   !destination ||
-  !['config', 'sign', 'verify', 'stage-pages'].includes(action) ||
+  !['config', 'sign', 'verify', 'stage-pages', 'verify-published'].includes(action) ||
+  (action === 'verify-published' && !keyPath.endsWith('.json')) ||
   (action === 'config'
     ? !destination.endsWith('.json') || extra.length > 3
     : extra.length !== (action === 'stage-pages' ? 1 : 0))
-)
+) {
   throw new Error(
     'Usage: node scripts/release/desktop-feed.ts config MIN_REVISION PUBLIC.der NEW_CONFIG.json [OTHER_PUBLIC.der ...]\n' +
+      '       node scripts/release/desktop-feed.ts request INVENTORY\n' +
       '       node scripts/release/desktop-feed.ts sign INVENTORY PUBLIC.der NEW_FEED < PRIVATE.pem\n' +
       '       node scripts/release/desktop-feed.ts verify FEED PUBLIC.der|CONFIG.json ARCHIVE_DIRECTORY\n' +
+      '       node scripts/release/desktop-feed.ts verify-published FEED CONFIG.json ARCHIVE_DIRECTORY  (Mac: schedules renewal in Reminders)\n' +
       '       node scripts/release/desktop-feed.ts stage-pages FEED PUBLIC.der|CONFIG.json ARCHIVE_DIRECTORY NEW_PAGES_ROOT',
   )
-
-if (action === 'config') {
+} else if (action === 'config') {
   if (!/^[1-9]\d*$/.test(input)) throw new Error('Expected a positive revision floor.')
   const config = await publicConfig(Number(input), [keyPath, ...extra])
   desktopUpdateSource(config)
@@ -131,5 +92,11 @@ if (action === 'config') {
   if (action === 'stage-pages') {
     await stagePages(extra[0], bytes)
     console.log(`Staged desktop revision ${feed.revision} for GitHub Pages. Nothing was published.`)
+  } else if (action === 'verify-published') {
+    const plan = await publishedReminder(bytes, config)
+    scheduleReminder(plan)
+    console.log(
+      `Verified live revision ${plan.revision}. Renewal reminder set for ${new Date(plan.alarm).toISOString()}. Expires ${plan.expires}.`,
+    )
   } else console.log(JSON.stringify(feed, null, 2))
 }
