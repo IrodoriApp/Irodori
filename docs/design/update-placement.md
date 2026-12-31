@@ -23,6 +23,12 @@ Console. In Library, it temporarily covers part of the grid. **B — Status bar*
 remains a comparison only, not a preference or a second update button. Keep
 the version button there for **About Irodori**, manual checks and release notes.
 
+**December 31, 2026 — [popup style and placement](../design-system.md#floating-popups).**
+About and What’s new open 8px above the status bar, right-aligned with the
+version button. They can cover Console. Keep the inspector-width Update panel
+below the header and clear of Console. The original comparison below records
+the choice of update location. Use the current design system for popup styling.
+
 Open [the comparison](update-placement.html) from a Git checkout. Choose A or B
 without changing the scenario, workspace or window size. Start with **First
 notice**, then compare **Shared folders**, **Export running**, **Save
