@@ -127,6 +127,7 @@ export interface ExportDiagnostics {
   stages: Record<string, number>
 }
 export interface ExportRenderResult {
+  hdrReview?: import('../../shared/inspection').HdrReview
   sourceGeometry?: {
     width: number
     height: number
@@ -152,6 +153,10 @@ export interface ExportRenderJob {
   preparedMaskStack?: import('../processing/prepared-mask-stack').PreparedMaskStackRequest
   /** Main-owned inspection extraction occurs after all full-source spatial/geometry processing. */
   inspection?: {
+    hdrView?: import('../../shared/inspection').HdrReviewView
+    hdrPoints?: import('../../shared/inspection').HdrPoint[]
+    reviewTarget?: import('../../shared/inspection').HdrReviewTarget
+    clippingMap?: boolean
     bounds: import('../../shared/inspection').InspectionBounds
     width: number
     height: number

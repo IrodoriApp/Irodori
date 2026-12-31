@@ -101,6 +101,44 @@ test('managed assistant requires scene-coherence review and correction while pre
   )
 })
 
+test('managed assistant checks HDR intent and the confirmed result using matched diagnostic views', () => {
+  const instructions = agentInstructions(false)
+  expect(instructions).toContain('For requested HDR or a confirmed HDR frame')
+  expect(instructions).toContain('inspection.hdrView="overlay" then "highlights"')
+  expect(instructions).toContain('before editing and after the final confirmed edit')
+  expect(instructions).toContain('Compare matching views and hdrReview counts')
+  expect(instructions).toContain('Reuse hdrReview. Skip duplicate statistics. For exact checks use')
+  expect(instructions).toContain('Above white alone does not mean clipping')
+  expect(instructions).toContain('Use the same views on HDR output proofs')
+  expect(instructions).toContain('the SDR transfer and which HDR checks informed the shared edits')
+  expect(instructions).toContain('content-hdr defaults to an SDR target')
+  expect(instructions).toContain('verify the presented photo and revision')
+  expect(instructions).toContain(
+    'At both revisions and after display changes read irodori_get_photo_presentation_context',
+  )
+  expect(instructions).toContain('workspaceTarget.headroom (ratio) and peak (output limit)')
+  expect(instructions).toContain('inspection.hdrSpots with gridIdentity')
+  expect(instructions).toContain('the same highlights, nearby detail and subject')
+  expect(instructions).toContain(
+    'targetGeneration only for frame.status=presented with both modes hdr',
+  )
+  expect(instructions).toContain('Omit for content alone')
+  expect(instructions).toContain('spot output for clipping and gamut limits')
+  expect(instructions).toContain('compare hdrReview.region percentilesWhite and localContrast')
+  expect(instructions).toContain('Check hdrReview.simulations and hdrReview.sdr')
+  expect(instructions).toContain(
+    'overlay without spots using inspection.clippingTarget={targetGeneration} on presented HDR',
+  )
+  expect(instructions).toContain('"p3-2x"/"p3-4x"/"p3-8x" for simulations')
+  expect(instructions).toContain('Preserve HDR detail across displays')
+  expect(instructions).toContain('before authorized HDR export call irodori_get_output_proof')
+  expect(instructions).toContain('inspection:{hdrView:"highlights"}, omitting comparison')
+  expect(instructions).toContain(
+    'Review both hdr-highlights and sdr-primary from the same encoded file',
+  )
+  expect(instructions).toContain('Export only to an authorized app destination')
+})
+
 test('managed assistant respects actual SDR proofing, missing capabilities and production feature requests', () => {
   const instructions = agentInstructions(false)
   expect(instructions).toContain('An explicit SDR deliverable takes precedence')
@@ -147,6 +185,7 @@ test('managed assistant keeps ownership, conflict, deletion and restricted-tool 
   )
   expect(instructions).toContain('never invent paths')
   expect(Buffer.byteLength(instructions, 'utf8')).toBeLessThan(8 * 1024)
+  expect(Buffer.byteLength(agentInstructions(true), 'utf8')).toBeLessThan(8 * 1024)
 })
 
 test('sign-in opens the exact OSC hyperlink and rejects reconstructed, duplicated and unrelated URLs', () => {

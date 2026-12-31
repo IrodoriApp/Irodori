@@ -13,7 +13,13 @@ import { AgentRequestGate } from '../src/main/agent/request-gate'
 import { readAgentPresentationContext } from '../src/main/agent/presentation-context'
 import { DisplayState } from '../src/main/display-state'
 import { defaultExportOptions } from '../src/shared/export'
-import { inspectionHdrCapability } from '../src/shared/inspection'
+import {
+  HDR_SPOT_LIMIT,
+  hdrReviewViews,
+  inspectionHdrCapability,
+  type HdrReview,
+  type InspectionOptions,
+} from '../src/shared/inspection'
 import type { PhotoLibrary } from '../src/main/library'
 import type { PhotoDiagnosticsRequest } from '../src/shared/photo-diagnostics'
 
@@ -71,6 +77,45 @@ for (const managed of [false, true])
       height: 8,
       hdr: { available: false, reason: 'Unqualified client.' },
     }
+    const hdrSpots = {
+      gridIdentity,
+      points: [{ x: 4, y: 2 }],
+      targetGeneration: target.generation,
+    }
+    const overlay: HdrReview = {
+      view: 'overlay',
+      description: 'Native luminance bands',
+      domain: 'rendered-hdr',
+      referenceWhite: 1,
+      nativePixels: 96,
+      aboveWhite: 12,
+      above2x: 4,
+      above4x: 1,
+      above8x: 0,
+      peakWhite: 5,
+      display: {
+        targetGeneration: target.generation,
+        colorSpace: 'display-p3',
+        headroom: 4,
+        peak: 4,
+        physicalOutputVerified: false,
+      },
+      spots: [
+        {
+          ...hdrSpots.points[0],
+          rgb: [5, 5, 5],
+          relativeLuminance: 5,
+          stopsAboveReferenceWhite: Math.log2(5),
+          output: {
+            rgb: [4, 4, 4],
+            relativeLuminance: 4,
+            clipped: true,
+            exceedsHeadroom: true,
+            gamutLimited: false,
+          },
+        },
+      ],
+    }
     const library = {
       getEdits: async () => ({ revision: 3 }),
       getPhotoDiagnostics: async (request: PhotoDiagnosticsRequest) => {
@@ -118,11 +163,7 @@ for (const managed of [false, true])
       agentPreviews: {
         context: async () => ({ ...context, geometry: { privateRendererMapping: 'lens-table' } }),
         get: async () => ({ photoId, revision: 3, mimeType: 'image/jpeg', data: jpeg }),
-        inspect: async (
-          _id: string,
-          _revision: number,
-          inspection: { hdr?: boolean; comparison?: string },
-        ) => {
+        inspect: async (_id: string, _revision: number, inspection: InspectionOptions) => {
           calls.push(structuredClone(inspection))
           if (inspection.hdr) throw new Error('HDR image delivery unavailable: unqualified client.')
           return {
@@ -132,6 +173,7 @@ for (const managed of [false, true])
               : [inspection.comparison ?? 'after']
             ).map((label) => ({
               label,
+              ...(inspection.hdrView === 'overlay' && { hdrReview: overlay }),
               mimeType: 'image/png',
               byteLength: Buffer.from(data, 'base64').length,
               width: 12,
@@ -180,6 +222,23 @@ for (const managed of [false, true])
         )
       const tools = await client.listTools()
       expect(tools.tools.map((t) => t.name)).toContain('irodori_get_preview_context')
+      for (const name of [
+        'irodori_get_photo_preview',
+        'irodori_get_output_proof',
+        'irodori_get_edit_comparison_preview',
+      ]) {
+        const tool = tools.tools.find((entry) => entry.name === name)!
+        expect(tool.inputSchema.properties?.inspection).toMatchObject({
+          properties: { hdrView: { enum: hdrReviewViews } },
+        })
+        const options = tool.inputSchema.properties!.inspection as JsonSchemaType
+        if (name === 'irodori_get_photo_preview') {
+          const valid = new AjvJsonSchemaValidator().getValidator(options)
+          expect(valid({ hdrView: 'overlay', hdrSpots }).valid).toBe(true)
+          const points = Array(HDR_SPOT_LIMIT + 1).fill(hdrSpots.points[0])
+          expect(valid({ hdrView: 'overlay', hdrSpots: { ...hdrSpots, points } }).valid).toBe(false)
+        } else expect(options).not.toHaveProperty('properties.hdrSpots')
+      }
       expect(
         JSON.stringify(
           (await call('irodori_get_preview_context', { photoId, expectedRevision: 3 }))
@@ -198,6 +257,7 @@ for (const managed of [false, true])
           encoding: { format: 'png' },
         },
         { comparison: 'pair' },
+        { hdrView: 'overlay', hdrSpots },
       ]) {
         const result = await call('irodori_get_photo_preview', {
           photoId,
@@ -209,6 +269,14 @@ for (const managed of [false, true])
         expect(images).toHaveLength('comparison' in inspection ? 2 : 1)
         expect(images.every((image) => 'data' in image && image.data === data)).toBe(true)
         expect(JSON.stringify(result.structuredContent)).not.toContain(data)
+        if ('hdrView' in inspection) {
+          expect(calls.at(-1)).toEqual(inspection)
+          expect(result.structuredContent).toMatchObject({ members: [{ hdrReview: overlay }] })
+          expect(result.content[0]).toMatchObject({
+            type: 'text',
+            text: expect.stringContaining(JSON.stringify(overlay)),
+          })
+        }
         if (managed) {
           expect(result.structuredContent).toMatchObject({ displayMismatch })
           expect(result.content[0]).toMatchObject({
@@ -283,7 +351,7 @@ for (const managed of [false, true])
         ).toBe(true)
       }
       expect(diagnosticCalls).toHaveLength(3)
-      expect(calls).toHaveLength(3)
+      expect(calls).toHaveLength(4)
       const legacy = await call('irodori_get_photo_preview', { photoId, expectedRevision: 3 })
       expect(legacy.isError).not.toBe(true)
       expect((legacy.content as { type: string }[]).filter((c) => c.type === 'image')).toHaveLength(

@@ -51,6 +51,7 @@ import {
 } from './detail-policy'
 import { createExportGpu } from './gpu'
 import { resizeLinearGpu } from './resize'
+import { reviewHdrPixels } from './hdr-review'
 import { exportResizePolicy, validateExportResizePolicy } from './resize-policy'
 import { outputSharpeningMemoryPlan, sharpenOutputRenditions } from './output-sharpening'
 import { validateExportOutputSharpeningPolicy } from './output-sharpening-policy'
@@ -108,6 +109,7 @@ export async function exportRenditions(
   const mode = process.env.IRODORI_EXPORT_BACKEND ?? 'auto'
   if (!['auto', 'gpu'].includes(mode)) throw new Error('Invalid export renderer backend.')
   if (job.hdr && !job.source.hdr) throw new Error('HDR export requires a supported HDR source.')
+  const hdrView = job.inspection?.hdrView
   const outputMode = outputSharpeningMode(job.options),
     outputSharpening = outputMode !== 'off',
     a = { ...(job.source.processing.adjustments ?? neutralAdjustments) },
@@ -128,6 +130,8 @@ export async function exportRenditions(
       job.primaryPreparedMaskStack?.admission,
     uncroppedAsset = job.source.processing.workingAsset?.hdr,
     channels = job.hdr ? 6 : 3
+  if (hdrView && (!job.hdr || outputSharpening || !admission))
+    throw new Error('HDR inspection requires an admitted HDR rendition without export sharpening.')
   if (detailControls.active && !job.detailAdmission)
     throw new Error('Noise reduction/detail export requires a frozen resource admission.')
   validateRetouchExportPolicy(job)
@@ -239,7 +243,7 @@ export async function exportRenditions(
       ? { width: job.inspection.width, height: job.inspection.height }
       : exportGeometry(region.width, region.height, job.options.size),
     original = geometry.width === region.width && geometry.height === region.height,
-    packed = original && !outputSharpening,
+    packed = original && !outputSharpening && !hdrView,
     pixels = geometry.width * geometry.height
   if (
     ![geometry.width, geometry.height].every((v) => Number.isSafeInteger(v) && v > 0) ||
@@ -271,6 +275,7 @@ export async function exportRenditions(
             curves: !preparedToneCurves(a.curves).identity,
             maskBytes,
             outputSharpening,
+            hdrReview: Boolean(hdrView),
             inputBytes: predictedInputBytes,
           },
           admission,
@@ -440,8 +445,8 @@ export async function exportRenditions(
   }
   if (job.preparedMaskStack && asset?.source.display && !job.primaryPreparedMaskStack)
     throw new Error('Prepared authored HDR requires its independently prepared SDR primary.')
-  const rgb = Buffer.alloc(pixels * 3),
-    half = job.hdr ? new Uint16Array(pixels * 4) : undefined
+  const rgb = Buffer.alloc(hdrView ? 0 : pixels * 3),
+    half = job.hdr && !hdrView ? new Uint16Array(pixels * 4) : undefined
   const linearPath = join(job.directory, 'rendition.f32'),
     linear = packed ? undefined : await open(linearPath, 'wx')
   let contentHeadroom = 1.01
@@ -838,11 +843,37 @@ export async function exportRenditions(
   > = {}
   const outputPath = join(job.directory, 'output-sharpening.f32')
   let outputFile: Awaited<ReturnType<typeof open>> | undefined,
+    review: Awaited<ReturnType<typeof reviewHdrPixels>> | undefined,
     outputDiagnostics: ExportDiagnostics['outputSharpening'],
     resizeMs: number,
     outputSharpeningMs = 0
   try {
-    if (!original) {
+    if (hdrView) {
+      // The unpacked stream already has native crop/region geometry and all committed edits.
+      review = await reviewHdrPixels({
+        path: linearPath,
+        directory: job.directory,
+        sourceWidth: region.width,
+        sourceHeight: region.height,
+        channels: 6,
+        bounds: { x: 0, y: 0, width: region.width, height: region.height },
+        width: geometry.width,
+        height: geometry.height,
+        view: hdrView,
+        target: job.inspection?.reviewTarget,
+        clippingMap: job.inspection?.clippingMap,
+        photoSpots: job.inspection?.hdrPoints
+          ? { points: job.inspection.hdrPoints, origin: region }
+          : undefined,
+        admission: {
+          policy: admission!.policy,
+          reservation: {
+            ramBytes: admission!.reservation.ramBytes + memory!.retainedBytes,
+            vramBytes: admission!.reservation.vramBytes,
+          },
+        },
+      })
+    } else if (!original) {
       if (outputSharpening) outputFile = await open(outputPath, 'wx')
       const resizeAdmission = job.resizeAdmission!
       resizeDiagnostics = await resizeLinearGpu(
@@ -916,7 +947,8 @@ export async function exportRenditions(
     if (outputSharpening && !original) await rm(outputPath, { force: true })
   }
   return {
-    rgb,
+    rgb: review?.rgb ?? rgb,
+    hdrReview: review?.hdrReview,
     half,
     sourceGeometry: job.workingGrid?.source ?? {
       width: sourceWidth,
@@ -932,15 +964,16 @@ export async function exportRenditions(
       detail: detailDiagnostics,
       preparedMaskStack: preparedReader?.identity,
       outputSharpening: outputDiagnostics,
-      resize: original
-        ? undefined
-        : {
-            policy: { ...(job.resizePolicy ?? exportResizePolicy) },
-            input: { width, height },
-            output: { ...geometry },
-            enlarged: geometry.width > width || geometry.height > height,
-            ...resizeDiagnostics,
-          },
+      resize:
+        original || hdrView
+          ? undefined
+          : {
+              policy: { ...(job.resizePolicy ?? exportResizePolicy) },
+              input: { width, height },
+              output: { ...geometry },
+              enlarged: geometry.width > width || geometry.height > height,
+              ...resizeDiagnostics,
+            },
       renderer: 'gpu' as const,
       adapter,
       rendererFallback: undefined,

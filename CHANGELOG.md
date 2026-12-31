@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Console** can now check HDR highlights before and after an edit, even with curves and local masks. Ask it to check a bright area against your display’s reported limits or compare how the HDR and SDR versions of an export look.
 - **About Irodori** now says “Irodori is up to date.” when a check confirms you have the latest version for your platform. A compatibility message appears only when a newer version has system requirements your computer doesn’t meet.
 
 ## 0.3.16 — Clearer popups and finer sky masks

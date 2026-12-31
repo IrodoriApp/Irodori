@@ -8,6 +8,7 @@ import {
   exportHeicEncodePlan,
   exportSdrEncodePlan,
   exportHdrEncodePlan,
+  hdrReviewAllocation,
   requireExportAllocation,
   EXPORT_GPU_LIMIT_BYTES,
   EXPORT_ENCODER_LIMIT_BYTES,
@@ -54,6 +55,30 @@ test('GPU admission distinguishes exact tile storage from optional retained HDR 
   expect(exportGpuAllocation(5500 * 64, true, true, false).baseBytes).toBeLessThan(
     unconstrained.baseBytes,
   )
+})
+
+test('HDR review admits native strips and a reduced overlay before GPU allocation', () => {
+  const a = admission()
+  const plan = () =>
+    hdrReviewAllocation(4096, 2048, 6, { width: 2048, height: 1024 }, 1024, 512, true, a)
+  expect(plan()).toMatchObject({
+    accepted: true,
+    stripBytes: 4096 * 64 * 24,
+    outputBytes: 1024 * 512 * 4,
+  })
+  const initial = plan()
+  for (const [name, budget] of [
+    ['ram', initial.total.ramBytes],
+    ['vram', initial.total.vramBytes],
+  ] as const) {
+    Object.assign(a.policy[name], { effectiveBytes: budget - 1 })
+    expect(plan().accepted).toBe(false)
+    Object.assign(a.policy[name], { effectiveBytes: budget })
+    expect(plan().accepted).toBe(true)
+  }
+  expect(
+    exportRenderMemoryPlan({ ...layout, hdrReview: true }, admission()).gpuBuffers,
+  ).toMatchObject({ stride: 6, deferredBytes: 0 })
 })
 
 test('render phases include other owners and retained inputs without summing retired GPU and resize work', () => {
