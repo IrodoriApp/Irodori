@@ -80,9 +80,13 @@ Dismiss with **Done** or Escape and reopen them from About. A first launch
 without a previous version record (including older apps that never kept one)
 establishes a baseline; it does not report an upgrade.
 
-Versions through 0.3.11 predate this feature. **0.3.13 includes offline notes,
-but no production verification key or live feed.** Unconfigured builds cannot
-check and say so in About. In a [configured release](desktop-integration.md#optional-update-discovery):
+The [0.3.15 downloads for Mac and Linux](install.md) can check a signed list
+for compatible updates. **Installation is manual.** On Linux, update offers
+require Bazzite x86-64 and `/usr/bin/readelf` to check library compatibility.
+
+Versions through 0.3.11 predate in-app notes. The 0.3.13 and 0.3.14 downloads
+include offline notes only. If a build lacks [update checks](desktop-integration.md#optional-update-discovery),
+About explains why it cannot check online.
 
 - Leave **Check for updates automatically** on for quiet checks after startup,
   normally daily, or turn it off on this device. **Check for updates** still works

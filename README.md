@@ -9,8 +9,10 @@ Irodori (彩り, Japanese for “an arrangement of colors”) is a desktop photo
 
 ## Install Irodori
 
-- **[Download for Mac (Apple Silicon)](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.14/Irodori-0.3.14-macos-arm64.zip)** — [0.3.14](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.14) for macOS 26 or later, M-series chip. [Verify, install and open](docs/install.md#macos-download). This build is ad-hoc signed, not notarized by Apple.
-- **[Download for Linux x86-64](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.11/Irodori-0.3.11-linux-x64.tar.zst)** — [0.3.11](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.11), an unsigned portable app tested on Bazzite. [Verify, unpack and launch](docs/install.md#linux-download).
+- **[Download for Mac (Apple Silicon)](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.15/Irodori-0.3.15-macos-arm64.zip)** — [0.3.15](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.15) for macOS 26 or later, M-series chip. [Verify, install and open](docs/install.md#macos-download). This build has an ad-hoc signature. Apple has not notarized it.
+- **[Download for Linux x86-64](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.15/Irodori-0.3.15-linux-x64.tar.zst)** — [0.3.15](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.15), an unsigned portable app tested on Bazzite 45. [Verify, unpack and launch](docs/install.md#linux-download).
+
+Both apps can [check a signed list for updates](docs/using-irodori.md#check-for-updates-and-read-release-notes). You download and install updates manually.
 
 **Sharing edits between devices?** Mac and Linux use the same folder settings. Versions before 0.3.9 cannot read upgraded edits. [Check folder compatibility](docs/install.md#before-upgrading) before opening shared folders in a newer version.
 
@@ -133,7 +135,7 @@ Before exporting the valley, compare the fine branches rather than the empty sky
 
 Open JPEG, PNG, TIFF and supported Sony ARW captures (tested on ZV-1 and ZV-1A). Apple Silicon also supports single photos in the [Sony DSLR-A900 packed 12-bit mode](docs/raw-processing.md#dslr-a900-packed-12-bit-mode). Export individual photos or a batch as SDR or gain-map HDR JPEG. [Sony RAW HDR preview](docs/hdr-processing.md) and [bracket merging](docs/merge-processing.md) are experimental; broader HDR formats are [planned](docs/features/hdr-file-support.md).
 
-**Mac 0.3.14** opens [HEIC and HEIF stills](docs/using-irodori.md#open-your-photos), including supported Apple and ISO HDR gain maps, using your Mac’s built-in codecs. Choose **Export → Custom… → File format → HEIC** for SDR or ISO gain-map HEIC output. The Linux 0.3.11 download does not include HEIC support.
+Both downloads open [HEIC and HEIF stills](docs/using-irodori.md#open-your-photos), including supported Apple and ISO HDR gain maps. macOS supplies the codecs. On Linux, opening HEIC photos requires **libheif** and an HEVC decoder. Previewing or exporting HEIC output also requires an HEVC encoder. Choose **Export → Custom… → File format → HEIC** for SDR or ISO gain-map HEIC output.
 
 See the [photo guide](docs/using-irodori.md) for browsing, comparing, moving edits between devices and using the optional online Console.
 
