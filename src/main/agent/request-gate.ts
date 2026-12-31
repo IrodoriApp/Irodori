@@ -472,14 +472,8 @@ export class AgentRequestGate {
     const presetUse = request.batch?.current?.use ?? request.presetUse
     if (operation === applyBaseTool && !presetUse)
       throw new Error('Start an Agent Preset request with a linked Settings preset first.')
-    if (presetUse) {
-      const action = presetUse.authorize(
-        operation,
-        args,
-        request.batch?.current?.revision ?? request.targets.get(active!)!.revision,
-      )
-      if (action === 'replay') return presetUse.applyBase(args.expectedRevision as number, execute)
-    }
+    if (presetUse?.authorize(operation, args) === 'replay')
+      return presetUse.applyBase(args.expectedRevision as number, execute)
     if (
       operation === 'irodori_inspect_agent_preset_source' ||
       operation === 'irodori_draft_agent_preset'
@@ -549,6 +543,11 @@ export class AgentRequestGate {
       !request.selectionProposals.has(String(args.proposalId))
     )
       throw new Error('This selection proposal does not belong to the current request.')
+    // A concurrent refresh can invalidate the inspection during the revision checks above.
+    presetUse?.requireInspection(
+      operation,
+      request.batch?.current?.revision ?? request.targets.get(active!)!.revision,
+    )
     const result =
       operation === applyBaseTool
         ? await presetUse!.applyBase(args.expectedRevision as number, execute)

@@ -209,7 +209,7 @@ export class AgentPresetRun {
     return this.base.work as Promise<T>
   }
 
-  authorize(operation: string, args: Record<string, unknown>, revision: number) {
+  authorize(operation: string, args: Record<string, unknown>) {
     if (this.attachmentId) throw new Error('The Agent Preset attachment has not been accepted.')
     if (contextTools.has(operation)) return
     if (
@@ -247,6 +247,9 @@ export class AgentPresetRun {
           )
       }
     }
+  }
+
+  requireInspection(operation: string, revision: number) {
     if (
       (editTools.has(operation) || operation === applyBaseTool) &&
       (!this.loaded ||

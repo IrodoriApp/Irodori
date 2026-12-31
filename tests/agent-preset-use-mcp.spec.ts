@@ -1103,9 +1103,18 @@ test('a manual edit during a history read cannot advance the inspected revision'
       return library.getEditHistory(photoId)
     },
   )
+  expect(c.gate.context().active).toEqual({ photoId, revision: 1 })
   const retry = { photoId, expectedRevision: 2, patch: { contrast: 25 } }
-  await turn.denied(update, retry, /revision conflict/i)
-  await turn.success(edits, { photoId })
+  const { requestId } = turn.context
+  // The refresh can invalidate the previous inspection while the write checks its revision.
+  await Promise.all([
+    c.gate.run(edits, { requestId, photoId }, () => library.getEdits(photoId)),
+    expect(
+      c.gate.run(update, { requestId, ...retry }, () =>
+        library.updateEdits(photoId, retry.patch, retry.expectedRevision),
+      ),
+    ).rejects.toThrow(/preview|revision conflict/i),
+  ])
   await turn.denied(update, retry, /preview/i)
   expect((await library.getEdits(photoId)).settings.contrast).toBe(7)
   await turn.success(preview, { photoId, expectedRevision: 2 })
