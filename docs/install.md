@@ -2,7 +2,7 @@
 
 ## Before upgrading
 
-Quit Irodori on all devices that share a photo folder. Mac 0.3.16 and Linux 0.3.15 use the same storage format as 0.3.9. Upgrading from 0.3.8 or earlier migrates the device catalog and writable folder settings for [color controls inside masks](features/local-adjustments.md#masked-creative-color--issue-213). Irodori saves a backup of `Irodori.settings.sqlite` beside the folder database before migrating it. Original photos stay unchanged.
+Quit Irodori on all devices that share a photo folder. The Mac and Linux downloads for 0.3.16 use the same storage format as 0.3.9. Upgrading from 0.3.8 or earlier migrates the device catalog and writable folder settings for [color controls inside masks](features/local-adjustments.md#masked-creative-color--issue-213). Irodori saves a backup of `Irodori.settings.sqlite` beside the folder database before migrating it. Original photos stay unchanged.
 
 **Versions before 0.3.9 cannot read upgraded edits.** Update all devices before reopening a shared folder, or keep a separate copy of the whole folder for older versions.
 
@@ -29,39 +29,39 @@ When you’re ready, [try your first edit](../README.md#try-your-first-edit). Th
 
 ## Linux download
 
-The [v0.3.15 release](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.15) includes an unsigned, portable **Linux x86-64** app tested on Bazzite 45. It requires GLIBC 2.43, GLIBCXX 3.4.30 and CXXABI 1.3.11 or later. You need `sha256sum`, `tar` and `zstd` to verify and unpack it, but no npm, Rust, `camera-runtime` or source download.
+The [v0.3.16 release](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.16) includes an unsigned, portable **Linux x86-64** app tested on Bazzite 45. It requires GLIBC 2.43, GLIBCXX 3.4.30 and CXXABI 1.3.11 or later. You need `sha256sum`, `tar` and `zstd` to verify and unpack it, but no npm, Rust, `camera-runtime` or source download.
 
 To open [HEIC photos](using-irodori.md#open-your-photos), you need your system’s `libheif.so.1` and an HEVC decoder. Exporting a HEIC file or previewing the encoded result also requires an HEVC encoder. You can still export JPEGs without these codecs.
 
 If you’re upgrading, quit Irodori and [check folder compatibility](#before-upgrading) first.
 
-1. Download the [app archive](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.15/Irodori-0.3.15-linux-x64.tar.zst) and [SHA256SUMS](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.15/SHA256SUMS) into the same folder.
+1. Download the [app archive](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.16/Irodori-0.3.16-linux-x64.tar.zst) and its [SHA-256 checksum](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.16/Irodori-0.3.16-linux-x64.tar.zst.sha256) into the same folder.
 2. Open a terminal there and verify the download:
 
    ```sh
-   sha256sum --check --ignore-missing SHA256SUMS
+   sha256sum --check Irodori-0.3.16-linux-x64.tar.zst.sha256
    ```
 
-   Continue only if it prints `Irodori-0.3.15-linux-x64.tar.zst: OK`.
+   Continue only if it prints `Irodori-0.3.16-linux-x64.tar.zst: OK`.
 
 3. Extract into a **new directory** and launch:
 
    ```sh
    mkdir -p "$HOME/.local/opt"
-   mkdir "$HOME/.local/opt/irodori-0.3.15" &&
-     tar --zstd -xf Irodori-0.3.15-linux-x64.tar.zst -C "$HOME/.local/opt/irodori-0.3.15" --strip-components=1 &&
-     "$HOME/.local/opt/irodori-0.3.15/irodori"
+   mkdir "$HOME/.local/opt/irodori-0.3.16" &&
+     tar --zstd -xf Irodori-0.3.16-linux-x64.tar.zst -C "$HOME/.local/opt/irodori-0.3.16" --strip-components=1 &&
+     "$HOME/.local/opt/irodori-0.3.16/irodori"
    ```
 
-   On later launches, run `~/.local/opt/irodori-0.3.15/irodori`. Keep the whole directory together. Unpacking does not install a desktop shortcut or import any photos. When you’re ready, [try your first edit](../README.md#try-your-first-edit).
+   On later launches, run `~/.local/opt/irodori-0.3.16/irodori`. Keep the whole directory together. Unpacking does not install a desktop shortcut or import any photos. When you’re ready, [try your first edit](../README.md#try-your-first-edit).
 
-**Washed-out menus on a Wayland SDR display?** Fully quit Irodori, then run `~/.local/opt/irodori-0.3.15/irodori --sdr-compatibility`. This changes window presentation, not your library, edits or exports. Quit and launch normally for HDR preview. See [launcher options and the older v0.3.1 workaround](desktop-integration.md#wayland-sdr-compatibility).
+**Washed-out menus on a Wayland SDR display?** Fully quit Irodori, then run `~/.local/opt/irodori-0.3.16/irodori --sdr-compatibility`. This changes window presentation, not your library, edits or exports. Quit and launch normally for HDR preview. See [launcher options and the older v0.3.1 workaround](desktop-integration.md#wayland-sdr-compatibility).
 
 ## Model terms for both downloads
 
-The **Mac 0.3.16 download** and the **v0.3.16 source archive** use [EoMT-S for Select Sky](licensing.md#select-sky). The model permits commercial use. See the [credits and licenses](https://github.com/VaclavKlima/Irodori/blob/v0.3.16/assets/app/object-selection/automatic/NOTICE).
+Both **0.3.16 downloads** and the **v0.3.16 source archive** use [EoMT-S for Select Sky](licensing.md#select-sky). The model permits commercial use. See the [credits and licenses](https://github.com/VaclavKlima/Irodori/blob/v0.3.16/assets/app/object-selection/automatic/NOTICE).
 
-The **Linux 0.3.15 download** and other versions through 0.3.15 include [Meta’s Mask2Former weights](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE) for **noncommercial use only**. Older apps may show this warning when offering the upgrade. It applies to their bundled model.
+Versions through **0.3.15** include [Meta’s Mask2Former weights](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE) for **noncommercial use only**. Older apps may show this warning when offering the upgrade. It applies to their bundled model.
 
 ## Build from source
 
