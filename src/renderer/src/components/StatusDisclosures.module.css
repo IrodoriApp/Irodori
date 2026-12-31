@@ -8,6 +8,9 @@
   position: relative;
   height: 100%;
 }
+.trigger {
+  composes: trigger from './ui/Popup.module.css';
+}
 .anchor .trigger {
   display: inline-flex;
   align-items: center;
@@ -18,9 +21,6 @@
   color: var(--muted);
   font-size: 10px;
 }
-.trigger[aria-expanded='true'] {
-  background: var(--surface-raised);
-}
 .trigger:focus-visible {
   outline-offset: -2px;
 }
@@ -29,31 +29,28 @@
   z-index: 20;
   right: 0;
   bottom: 100%;
-  /* The gap remains a pointer target when moving from the indicator to the readings. */
-  padding-bottom: 8px;
+  /* Bridge the 1px status bar border and 8px gap for pointer travel to Performance. */
+  padding-bottom: 9px;
 }
 .alignLeft {
   left: 0;
   right: auto;
 }
 .sheet {
+  composes: surface from './ui/Popup.module.css';
   width: 246px;
   max-height: min(460px, calc(100vh - 90px));
   overflow: auto;
   padding: 10px 12px;
-  background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 24px #0005;
   font-size: 12px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .sheet h2 {
   margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
 }
 .sheet p {
   margin: 8px 0 0;
@@ -84,7 +81,7 @@
 .failure + .failure {
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid var(--line-subtle);
+  border-top: 1px solid var(--popup-divider);
 }
 .failure button {
   margin-top: 6px;
@@ -111,27 +108,26 @@
   border-left: 0;
   padding-inline: 5px;
 }
-.release {
+.below {
   --bottom-gap: calc(27px + var(--console-height, 0px) + var(--editor-gap));
   --top-gap: calc(var(--app-header-height) + var(--editor-gap));
   position: fixed;
   z-index: 20;
   right: var(--editor-gap);
-  bottom: var(--bottom-gap);
+  top: var(--top-gap);
   -webkit-app-region: no-drag;
 }
-.below {
-  bottom: auto;
-  top: var(--top-gap);
-}
-.release .sheet {
+.release {
   display: flex;
   flex-direction: column;
-  width: var(--inspector-width);
-  max-height: calc(100dvh - var(--top-gap) - var(--bottom-gap));
-  border-radius: 5px;
+  width: 312px;
+  overflow: hidden;
   padding: 0;
   line-height: 1.45;
+}
+.below .release {
+  width: var(--inspector-width);
+  max-height: calc(100dvh - var(--top-gap) - var(--bottom-gap));
 }
 .title,
 .actions,
@@ -148,11 +144,33 @@
 }
 .title {
   justify-content: space-between;
-  border-bottom: 1px solid var(--line-subtle);
+  border-bottom: 1px solid var(--popup-divider);
 }
 .title h2 {
   margin: 0;
-  font-size: 14px;
+}
+.position .title {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 14px 10px 11px 13px;
+}
+.position .title h2 {
+  font-size: 16px;
+  line-height: 20px;
+  letter-spacing: -0.25px;
+}
+.position .title button {
+  margin-left: auto;
+  align-self: flex-start;
+  color: var(--muted);
+}
+.version {
+  margin-top: 2px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.version span {
+  color: var(--text);
 }
 .copy {
   overflow: auto;
@@ -163,7 +181,6 @@
   outline-offset: -2px;
 }
 .copy p,
-.copy dl,
 .copy label,
 .links {
   margin: 10px 0;
@@ -172,7 +189,19 @@
 .copy label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
+  margin: 0 0 13px 1px;
+  cursor: pointer;
+}
+.copy [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.copy [role='status'] svg {
+  flex: none;
+  color: var(--success);
 }
 .copy input {
   margin: 0;
@@ -185,7 +214,6 @@
   accent-color: var(--accent);
 }
 .copy strong,
-.copy dd,
 .copy code {
   color: var(--text);
 }
@@ -198,14 +226,15 @@
   padding: 8px;
   border-radius: var(--radius);
   color: var(--warning);
-  background: var(--surface-raised);
+  background: var(--surface);
 }
 .copy [role='alert'] {
   color: var(--error);
   background: var(--error-surface);
 }
 .actions {
-  border-top: 1px solid var(--line-subtle);
+  background: var(--surface);
+  border-top: 1px solid var(--popup-divider);
 }
 .actions button,
 .links button {
@@ -215,4 +244,17 @@
 .actions button:first-child:not(:only-child) {
   margin-right: auto;
   color: var(--muted);
+}
+.position .copy {
+  padding-inline: 15px;
+}
+.position .actions {
+  padding-inline: 9px 14px;
+}
+.position .actions button:first-child:not(:only-child) {
+  color: var(--text);
+}
+.position .actions svg {
+  width: 14px;
+  height: 14px;
 }

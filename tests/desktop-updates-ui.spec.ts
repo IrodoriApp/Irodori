@@ -268,6 +268,72 @@ test.describe('signed fixture in the isolated main process', () => {
   })
 })
 
+test.describe('installed version matches the signed feed', () => {
+  const version = '0.3.10'
+  test.use({
+    desktopUpdates: {
+      launch: () => ({
+        version,
+        highlights: highlights(version),
+        config,
+        signed: signed(feed()).toString('base64'),
+      }),
+    },
+  })
+
+  test('About and What’s new stay above the version button at every Console height', async ({
+    irodori: { app, page },
+  }, info) => {
+    await minimumAdjustmentWindow(app, page)
+    const about = button(page, 'About Irodori')
+    const footer = page.getByRole('contentinfo')
+    const consolePanel = page.getByTestId('console-panel')
+    const expectAnchored = async (name: string) => {
+      const popup = footer.getByRole('region', { name, exact: true })
+      await expect(popup).toBeVisible()
+      const layout = await popup.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        const trigger = document.getElementById('app-version')!.getBoundingClientRect()
+        const bar = element.closest('footer')!.getBoundingClientRect()
+        const target = document.elementFromPoint(box.right - 20, box.bottom - 20)
+        return {
+          width: box.width,
+          rightGap: trigger.right - box.right,
+          bottomGap: bar.top - box.bottom,
+          aboveConsole: element.contains(target),
+        }
+      })
+      expect(layout).toEqual({ width: 312, rightGap: 0, bottomGap: 8, aboveConsole: true })
+    }
+
+    const checkPanels = async (capture = false) => {
+      await activateButton(about)
+      if (capture) {
+        await activateButton(button(page, 'Check for updates'))
+        await expect(footer.getByText('No other compatible update is available.')).toBeVisible()
+      }
+      await expectAnchored('About Irodori')
+      if (capture) await page.screenshot({ path: info.outputPath('about.png'), scale: 'css' })
+      await activateButton(button(page, 'What’s new'))
+      await expectAnchored(`What’s new in ${version}`)
+      if (capture) await page.screenshot({ path: info.outputPath('whats-new.png'), scale: 'css' })
+      await page.keyboard.press('Escape')
+      await expect(about).toBeFocused()
+      await expect(about).toHaveAttribute('aria-expanded', 'false')
+    }
+    await expect(consolePanel).toHaveCSS('height', '180px')
+    await checkPanels()
+    await page.getByRole('separator', { name: 'Resize agent console' }).press('End')
+    await expect.poll(async () => (await consolePanel.boundingBox())!.height).toBeGreaterThan(180)
+    await checkPanels(true)
+    await activateButton(button(page, 'Library'))
+    await checkPanels()
+    await activateButton(page.getByTestId('console-toggle'))
+    await expect(consolePanel).toBeHidden()
+    await checkPanels()
+  })
+})
+
 test.describe('routine managed release without a format change', () => {
   test.use({
     desktopUpdates: {

@@ -91,7 +91,11 @@ section.histogram.histogram {
   outline: 1px solid var(--focus);
   outline-offset: 2px;
 }
+.legendDetails[open] summary {
+  color: var(--accent);
+}
 .legend {
+  composes: surface from './ui/Popup.module.css';
   position: absolute;
   top: 17px;
   right: 0;
@@ -101,11 +105,8 @@ section.histogram.histogram {
   gap: 5px 9px;
   width: 260px;
   padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 9px;
+  color: var(--text);
+  font-size: 10px;
   line-height: 1.4;
 }
 .legend span {

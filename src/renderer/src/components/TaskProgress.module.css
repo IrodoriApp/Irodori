@@ -5,6 +5,7 @@
   height: 100%;
 }
 .indicator {
+  composes: trigger from './ui/Popup.module.css';
   display: flex;
   align-items: center;
   gap: 7px;
@@ -18,8 +19,7 @@
   color: var(--muted);
   font-size: 10px;
 }
-.indicator:hover,
-.indicator[aria-expanded='true'] {
+.indicator:hover {
   background: var(--accent-surface);
 }
 .title {
@@ -52,6 +52,7 @@
   animation: slide 1.4s ease-in-out infinite alternate;
 }
 .popover {
+  composes: surface from './ui/Popup.module.css';
   position: absolute;
   bottom: calc(100% + 9px);
   right: 0;
@@ -59,11 +60,7 @@
   max-height: min(460px, calc(100vh - 90px));
   display: flex;
   flex-direction: column;
-  background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 24px #0005;
   z-index: 10;
   font-size: 12px;
 }
@@ -73,10 +70,11 @@
   align-items: center;
   min-height: 36px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--line-subtle);
+  border-bottom: 1px solid var(--popup-divider);
 }
 .popover header strong {
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
 }
 .popover button {
   background: var(--surface-raised);
@@ -101,7 +99,7 @@
 }
 .task {
   padding: 10px;
-  border-bottom: 1px solid var(--line-subtle);
+  border-bottom: 1px solid var(--popup-divider);
 }
 .task:last-child {
   border-bottom: 0;

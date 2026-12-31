@@ -1,4 +1,11 @@
-import { ArrowDownCircle, ArrowUpCircle, ChevronDown } from 'lucide-react'
+import {
+  ArrowDownCircle,
+  ArrowUpCircle,
+  BookOpen,
+  ChevronDown,
+  CircleCheck,
+  RefreshCw,
+} from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { APP_NAME } from '../../../shared/app-identity'
 import type { AppInfo } from '../../../shared/contracts'
@@ -347,18 +354,15 @@ export function UpdateControl({
 }
 
 function About({
-  info,
   updates,
   showNotes,
   reviewUpdate,
 }: {
-  info: AppInfo
   updates: UpdateView | null
   showNotes: () => void
   reviewUpdate: () => void
 }) {
   const [error, setError] = useState('')
-  const platform = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }[info.platform]
   const checking = updates?.status === 'checking'
   const pending = updates?.offer?.install && updates.offer.install.phase !== 'available'
   const request = (work: Promise<void>) => {
@@ -368,14 +372,13 @@ function About({
   return (
     <>
       <div className={styles.copy}>
-        <dl className={styles.readings}>
-          <dt>Version</dt>
-          <dd data-selectable-text tabIndex={0} aria-label="App version">
-            {info.version}
-          </dd>
-          <dt>Platform</dt>
-          <dd>{platform}</dd>
-        </dl>
+        {updates?.skipped && (
+          <p>{updates.skipped} is skipped. Check again to restore this version.</p>
+        )}
+        <p role={error || updates?.status === 'failed' ? 'alert' : 'status'}>
+          {!error && updates?.status === 'current' && <CircleCheck size={16} aria-hidden="true" />}
+          {error || (updates ? updates.message : 'Updates unavailable.')}
+        </p>
         <label>
           <input
             type="checkbox"
@@ -385,18 +388,19 @@ function About({
           />
           Check for updates automatically
         </label>
-        {updates?.skipped && (
-          <p>{updates.skipped} is skipped. Check again to restore this version.</p>
-        )}
-        <p role={error || updates?.status === 'failed' ? 'alert' : 'status'}>
-          {error || (updates ? updates.message : 'Updates unavailable.')}
-        </p>
       </div>
       <div className={styles.actions}>
-        <Button variant="quiet" disabled={!updates?.notes.length} onClick={showNotes}>
+        <Button
+          variant="quiet"
+          leadingIcon={BookOpen}
+          disabled={!updates?.notes.length}
+          onClick={showNotes}
+        >
           What’s new
         </Button>
         <Button
+          variant="primary"
+          leadingIcon={pending ? ArrowUpCircle : RefreshCw}
           disabled={!updates || updates.status === 'unavailable'}
           aria-disabled={checking}
           aria-busy={checking}
@@ -418,6 +422,7 @@ export function AboutControl({
   ...owner
 }: PanelOwner & { info: AppInfo; updates: UpdateView | null }) {
   const notes = owner.panel === 'notes' && updates
+  const platform = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }[info.platform]
   const show = (next: 'notes' | null) => {
     document.getElementById('app-version')?.focus()
     owner.setPanel(next)
@@ -428,6 +433,17 @@ export function AboutControl({
       id={notes ? 'notes' : 'about'}
       label={`About ${APP_NAME}`}
       title={notes ? `What’s new in ${info.version}` : undefined}
+      subtitle={
+        !notes && (
+          <div className={styles.version}>
+            Version{' '}
+            <span data-selectable-text tabIndex={0} aria-label="App version">
+              {info.version}
+            </span>{' '}
+            · {platform}
+          </div>
+        )
+      }
       trigger={`v${info.version}`}
       testId="app-version"
     >
@@ -451,7 +467,6 @@ export function AboutControl({
         </>
       ) : (
         <About
-          info={info}
           updates={updates}
           showNotes={() => show('notes')}
           reviewUpdate={() => {

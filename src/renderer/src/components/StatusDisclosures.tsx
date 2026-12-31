@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from 'react'
 import type { EditSaveStatus, PerformanceSample } from '../../../shared/status-bar'
+import littleJizo from '../../../../assets/app/icons/generated/icon-64.png'
 import { Button, IconButton } from './ui/Controls'
 import styles from './StatusDisclosures.module.css'
 
@@ -29,10 +30,12 @@ export function Disclosure({
   children,
   testId,
   title = label,
+  subtitle,
 }: PanelOwner & {
   id: Exclude<StatusPanel, 'tasks' | null>
   label: string
   title?: string
+  subtitle?: ReactNode
   trigger: ReactNode
   leadingAction?: ReactNode
   children: ReactNode
@@ -42,9 +45,11 @@ export function Disclosure({
   const button = useRef<HTMLButtonElement>(null)
   const open = panel === id
   const hover = id === 'performance'
-  const release = id === 'update' || id === 'about' || id === 'notes'
+  const version = id === 'about' || id === 'notes'
+  const release = id === 'update' || version
   useLayoutEffect(() => {
-    if (!release || !open) return
+    // Only the header panel must stay inside the inspector above Console.
+    if (id !== 'update' || !open) return
     const consolePanel = document.getElementById('agent-console')
     if (!consolePanel) return
     const measure = () =>
@@ -53,7 +58,7 @@ export function Disclosure({
     observer.observe(consolePanel)
     measure()
     return () => observer.disconnect()
-  }, [open, release])
+  }, [open, id])
   const close = useCallback(
     () => setPanel((current) => (current === id ? null : current)),
     [id, setPanel],
@@ -104,7 +109,7 @@ export function Disclosure({
       {leadingAction}
       <Button
         ref={button}
-        id={id === 'about' || id === 'notes' ? 'app-version' : undefined}
+        id={version ? 'app-version' : undefined}
         variant="quiet"
         className={id === 'update' ? styles.update : styles.trigger}
         aria-label={label}
@@ -119,15 +124,23 @@ export function Disclosure({
       {open && (
         <div
           className={
-            release
-              ? `${styles.release} ${id === 'update' ? styles.below : ''}`
+            id === 'update'
+              ? styles.below
               : `${styles.position} ${id === 'saves' ? styles.alignLeft : ''}`
           }
         >
-          <section id={`status-${id}`} className={styles.sheet} aria-label={title}>
+          <section
+            id={`status-${id}`}
+            className={`${styles.sheet} ${release ? styles.release : ''}`}
+            aria-label={title}
+          >
             {release ? (
               <div className={styles.title}>
-                <h2>{title}</h2>
+                {version && <img src={littleJizo} alt="" width={40} height={40} />}
+                <div>
+                  <h2>{title}</h2>
+                  {subtitle}
+                </div>
                 <IconButton
                   icon={X}
                   label="Close"
