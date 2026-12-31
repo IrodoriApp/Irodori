@@ -143,7 +143,7 @@ test.describe('private Apple Silicon bridge', () => {
   test('only an approved, sealed manual bridge can produce a separate checker', () => {
     const f = prepare()
     expect(() => f.review('ab'.repeat(32))).toThrow(/independently approved ZIP/)
-    for (const target of ['0.3.14', '0.3.15', ...trialVersions])
+    for (const target of ['0.3.14', '0.3.15', '0.3.16', ...trialVersions])
       expect(() => f.review(sha(f.bytes), target)).toThrow(/new stable Mac bridge/)
     expect(existsSync(zip + '.bridge.review')).toBe(false)
     f.review()

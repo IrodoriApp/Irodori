@@ -3,7 +3,7 @@
 **Private, local review only.** [Staging #257](https://github.com/VaclavKlima/Irodori/issues/257)
 and [setup and refresh #258](https://github.com/VaclavKlima/Irodori/issues/258)
 do not enable distribution. The existing [manual ZIP](../../docs/install.md#macos-download)
-and Linux download are unchanged. Mac releases through 0.3.15 cannot enroll.
+and Linux download are unchanged. Mac releases through 0.3.16 cannot enroll.
 Do not rebuild a public tag for deployment, publish these candidates, or add
 a live tap. The [offline trial](rehearsal/README.md) is a different channel.
 
@@ -172,7 +172,7 @@ be replaced, so can its public key, instructions and success message.
 Do not use a checker obtained from the ZIP or alongside it on GitHub.
 
 1. **Review the final ZIP.** Use the sealed bridge wrapper output above,
-   an assigned stable `VERSION` newer than 0.3.15 (not a trial version),
+   an assigned stable `VERSION` newer than 0.3.16 (not a trial version),
    the original `POLICY_SHA256` and the `ZIP_SHA256` from independent
    package qualification. This command checks the exact bytes, strict
    arm64 code seal, version, extraction inventory, compiled public keys
