@@ -69,9 +69,11 @@ source/revision validation.
 Source preparation, GPU rendering/resizing and isolated encoders remain shared
 with production processing. Regions retain complete-image coordinates and spatial
 filter context; cold RAW inspection can require full-source preparation. No ROI-only
-RAW decoder is promised. Output proofs separately encode and decode both complete
-JPEGs using identical export settings, including output sharpening, before region
-extraction. Members run sequentially and release decoded assets between them.
+RAW decoder is promised. Before/After proofs encode and decode two complete
+files using identical export settings, including output sharpening, before
+region extraction. Members run sequentially and release decoded assets
+between them. An [HDR highlight proof](#reviewing-an-hdr-export) of the
+current edit returns two renditions from one file.
 Normal proof ownership and an independently open Output preview remain supported.
 
 ## Editor region context
@@ -250,6 +252,83 @@ with the highlight views. At (222, 32) content and modeled output fell from
 4.027× to 3.387× white. No sampled channel clipped. All six client image
 hashes matched. Only exposure changed, Undo was available and nothing was
 exported. This checks tool selection and execution on a synthetic chart.
+
+With the final guidance, a separate signed-in turn asked “Check how this
+photo will look in an HDR JPEG export on both HDR and ordinary screens.
+Do not start the export or change the photo.” The agent prepared the same
+321 × 65 chart, checked an overlay and requested three highlight proofs.
+Each returned distinct HDR and SDR images. It identified the red HDR patch
+and gray SDR primary, discussed the simulated limits and disposed of the
+preparation in 44.401 s. The harness allowed neither editing nor export.
+Revision zero was unchanged. This tests selection of the paired proof
+without tool names in the user prompt. It does not enforce model behavior
+or test an actual file delivery.
+
+### Matched photographic edits
+
+On December 31, 2026 the same Mac and signed-in CLI ran `gpt-6.3-astra`
+at high reasoning effort against isolated foreground Electron profiles.
+Each tracked photograph started fresh in both conditions. The control
+retained source metadata, ordinary previews and SDR statistics. Its policy
+described that restriction and the harness refused four attempts to use HDR
+views. The HDR condition had the review tools, display context and exact
+diagnostics. Both used the request gate and this prompt, with matching
+credits added for the two JPEGs.
+
+> Give this photo a natural tonal finish. Keep texture in bright areas and
+> visible detail in the shadows without flattening the mood. Evaluate HDR if
+> available. Use only global Light sliders, in one edit, then check the result.
+> Do not crop or export. Briefly summarize.
+
+Each completed turn produced one edit and no export. All three Sony ZV-1A
+RAWs received display-aware spot checks before and after the HDR-aware edit.
+The table gives peak rendered luminance divided by reference white. The
+observations use SDR and fixed −2 EV views alongside native measurements.
+
+| RAW                         | Original | SDR-only tools | HDR tools | Observation                                                                                                                                              |
+| --------------------------- | -------: | -------------: | --------: | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forest, `DSC03277.ARW`      |   2.223× |         2.650× |    2.009× | Both opened up the trunks. The HDR-aware edit kept the canopy darker and more of the sky within a simulated 2× Display P3 limit.                         |
+| Dogs in fog, `DSC03280.ARW` |   0.490× |         1.269× |    1.147× | Both revealed fur detail. The HDR-aware edit kept the mist darker. Luminance exceeded white in 6.62% of its pixels compared with 25.13% for the control. |
+| High ISO, `DSC03489.ARW`    |   0.424× |         0.960× |    0.787× | Both retained carpet texture and visible noise. The HDR-aware edit lifted exposure by 0.78 EV and the control by 1.10 EV. Neither reached white.         |
+
+In the forest, the simulated 2× P3 channel limit flagged 448,291 pixels in
+the original, 991,967 in the control and 416 in the HDR-aware edit out of
+20,067,760. On the reported display the last edit had 52 negative channel
+warnings and no high channel or luminance overflow. These numbers describe
+different limits. A low warning count alone does not establish better
+photographic quality.
+
+Both JPEGs were SDR controls. Both edits kept the silhouettes in
+[Sunset through branches](https://commons.wikimedia.org/wiki/File:Sunset_through_branches_0528.jpg)
+(Victor Glassmov, CC BY-SA 4.0) without recovering detail in the sun, and
+preserved the bright stars in [the Milky Way field](https://www.eso.org/public/images/eso0106a/)
+(AURA via ESO, CC BY 4.0). Both starfield edits reduced the SDR overview's
+573 bright endpoint pixels to zero. The HDR-aware turns used no HDR views
+on these SDR images.
+
+The completed HDR-aware turns took 202 s for the forest, 164 s for the dogs
+and 123 s indoors. The corresponding SDR-only turns took 46, 57 and 40 s.
+The first forest and indoor attempts reached the harness's 185 s timeout
+after editing. Fresh retries with a 420 s guard supplied the observations
+above. Each scene has just one completed pair. Runs overlapped and model
+choices varied. These observations cannot establish a quality ranking or
+a performance guarantee.
+
+To isolate the delay, a separate serial check after presentation of the
+unedited 3662 × 5480 forest RAW at 16× reported headroom took 3.741 s for
+the ordinary overview, 1.533 s for the HDR overlay, 3.421 s for highlights
+with eight projected spots, 1.505 s for the current clipping map and 52.083 s
+for exact output statistics. Each tool ran once with shared caches and no
+model calls. Console guidance now asks the model to reuse the HDR readings
+for routine decisions and request exact measurements when needed.
+
+One separate forest turn with the final guidance and the same user prompt
+finished in 77.506 s. It used the same seven projected points before and
+after editing, regional highlight views and 2× clipping maps without a
+duplicate statistics call. It correctly reported a change from 2.23% to
+0.14% outside the simulated target (27,504 pixels after this edit) and
+disclosed the SDR transfer. It chose a different edit from the paired
+trial. Timing and final pixels can vary between conversations.
 
 ## HDR capability and remaining acceptance
 

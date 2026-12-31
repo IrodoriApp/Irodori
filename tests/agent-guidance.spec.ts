@@ -99,6 +99,7 @@ test('HDR guidance distinguishes rendered brightness from display clipping and d
   expect(workflow).toContain('starting and final revisions')
   expect(workflow).toContain('include active masks, Texture and curves')
   expect(workflow).toContain('native counts in the selected bounds')
+  expect(workflow).toContain('exact measurements or questions the review cannot answer')
   expect(workflow).toContain('content-hdr defaults to an SDR target')
   expect(workflow).toContain('presented photo, revision and targetGeneration')
   expect(workflow).toContain('both frame.mode and workspaceTarget.mode are "hdr"')

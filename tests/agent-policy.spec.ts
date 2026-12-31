@@ -107,6 +107,7 @@ test('managed assistant checks HDR intent and the confirmed result using matched
   expect(instructions).toContain('inspection.hdrView="overlay" then "highlights"')
   expect(instructions).toContain('before editing and after the final confirmed edit')
   expect(instructions).toContain('Compare matching views and hdrReview counts')
+  expect(instructions).toContain('Reuse hdrReview. Skip duplicate statistics. For exact checks use')
   expect(instructions).toContain('Above white alone does not mean clipping')
   expect(instructions).toContain('Use the same views on HDR output proofs')
   expect(instructions).toContain('the SDR transfer and which HDR checks informed the shared edits')

@@ -390,43 +390,54 @@ test('Console can review HDR brightness through a Texture mask and decoded HDR p
       expect(Math.abs(pixels[0] - 188)).toBeLessThan(8)
       expect(Math.abs(pixels[(30 * 32 + 16) * 3] - 71)).toBeLessThan(8)
 
-      const review = await call('irodori_get_output_proof', {
-        photoId,
-        preparationId,
-        proofToken: crypto.randomUUID(),
-        options: { ...defaultExportOptions, output: 'auto', quality: 100, metadata: 'none' },
-        inspection: {
-          region,
-          hdrView: 'highlights',
-          encoding: { format: 'png' },
-          resolutionPercent: 50,
-        },
-      })
-      const pair = { label: 'after', width: 16, height: 30, native: 'export-native', revision: 1 }
-      expect(review.structuredContent).toMatchObject({
-        export: { output: 'hdr' },
-        members: [
-          {
-            ...pair,
-            proofRendition: 'hdr-highlights',
-            hdrReview: { view: 'highlights', domain: 'decoded-hdr-export', nativePixels: 1920 },
+      for (const format of ['jpeg', 'heic'] as const) {
+        const review = await call('irodori_get_output_proof', {
+          photoId,
+          preparationId,
+          proofToken: crypto.randomUUID(),
+          options: {
+            ...defaultExportOptions,
+            format,
+            output: 'auto',
+            quality: 100,
+            metadata: 'none',
           },
-          { ...pair, proofRendition: 'sdr-primary' },
-        ],
-      })
-      expect(review.content.map(({ type }) => type)).toEqual(['text', 'image', 'text', 'image'])
-      for (const [i, role] of ['hdr-highlights', 'sdr-primary'].entries()) {
-        const label = review.content[2 * i],
-          image = review.content[2 * i + 1]
-        expect(label.type === 'text' && JSON.parse(label.text)).toMatchObject({
-          ...pair,
-          proofRendition: role,
+          inspection: {
+            region,
+            hdrView: 'highlights',
+            encoding: { format: 'png' },
+            resolutionPercent: 50,
+          },
         })
-        expect(image.type === 'image' && image.mimeType).toBe('image/png')
-        if (image.type === 'image') {
-          const rgb = await sharp(Buffer.from(image.data, 'base64')).removeAlpha().raw().toBuffer()
-          // Both images must show the masked center in the same part of this nonzero crop.
-          expect(rgb[0]).toBeGreaterThan(rgb[(15 * 16 + 8) * 3] + 45)
+        const pair = { label: 'after', width: 16, height: 30, native: 'export-native', revision: 1 }
+        expect(review.structuredContent).toMatchObject({
+          export: { format, output: 'hdr' },
+          members: [
+            {
+              ...pair,
+              proofRendition: 'hdr-highlights',
+              hdrReview: { view: 'highlights', domain: 'decoded-hdr-export', nativePixels: 1920 },
+            },
+            { ...pair, proofRendition: 'sdr-primary' },
+          ],
+        })
+        expect(review.content.map(({ type }) => type)).toEqual(['text', 'image', 'text', 'image'])
+        for (const [i, role] of ['hdr-highlights', 'sdr-primary'].entries()) {
+          const label = review.content[2 * i],
+            image = review.content[2 * i + 1]
+          expect(label.type === 'text' && JSON.parse(label.text)).toMatchObject({
+            ...pair,
+            proofRendition: role,
+          })
+          expect(image.type === 'image' && image.mimeType).toBe('image/png')
+          if (image.type === 'image') {
+            const rgb = await sharp(Buffer.from(image.data, 'base64'))
+              .removeAlpha()
+              .raw()
+              .toBuffer()
+            // Both images must show the masked center in the same part of this nonzero crop.
+            expect(rgb[0]).toBeGreaterThan(rgb[(15 * 16 + 8) * 3] + 45)
+          }
         }
       }
     } finally {

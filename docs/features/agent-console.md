@@ -324,11 +324,11 @@ Final RAW cases pass in 8–12 seconds, without a new performance qualification.
 `irodori_get_output_proof` shares Custom export's [Output preview](output-proof.md)
 service. Use an owned export preparation, an authorized frozen photo ID, full
 validated export options and a distinct UUID `proofToken`, in addition to the
-current managed `requestId`. The proof uses the actual encoded/decoded JPEG,
-including output sizing and compression, without a destination or preference and
-history writes.
+current managed `requestId`. The proof decodes the actual JPEG or HEIC,
+including output sizing and compression. It requires no destination and
+leaves preferences and edit history unchanged.
 
-The default image response is a clearly labelled SDR overview of the decoded JPEG primary,
+The default image response is a labelled SDR overview of the decoded primary,
 with its own dimensions (longest edge at most 1024) and payload at most 1 MiB.
 Noisy overviews can use a smaller edge to meet that limit; the full output's size
 and quality remain unchanged. Extended inspection can review the decoded HDR
@@ -336,12 +336,12 @@ rendition with the same diagnostic views as photo inspection. For an authorized
 HDR export the assistant is instructed to [review both renditions](detail-inspection.md#reviewing-an-hdr-export)
 before starting. The current highlight proof includes the embedded SDR image
 from the same encoded file. Manual export is unchanged. Full proof assets
-are released before returning the response. Existing
-`irodori_get_photo_preview` behavior remains unchanged.
+are released before returning the response. Ordinary photo previews remain unchanged.
 
 Focused protocol tests cover both editing MCP and the managed Console request
-gate, including foreign preparations, outside targets and ended requests. A live
-signed-in Console client was not exercised. Restart Irodori and Resume/New Console
+gate, including foreign preparations, outside targets and ended requests. See
+the [signed-in HDR checks](detail-inspection.md#signed-in-controls-on-december-31-2026)
+for separate model evidence and limitations. Restart Irodori and Resume/New Console
 to load the updated tool registration in an existing session.
 
 ## Export-only output sharpening
