@@ -21,7 +21,7 @@ export function requireManualPublication(input: string, archives: string) {
     for (const file of [brewFeedName, proofName])
       assert(
         !lstatSync(join(dir, file), { throwIfNoEntry: false }),
-        'Use verify-published with --managed TRUST_DIRECTORY STAGED_DIRECTORY for this release.',
+        'Use mac-brew-distribution.ts to stage both files, then use verify-published with --managed TRUST_DIRECTORY STAGED_DIRECTORY.',
       )
 }
 

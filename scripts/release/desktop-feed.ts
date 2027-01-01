@@ -93,6 +93,7 @@ if (action === 'request' && input && args.length === 2) {
   for (const build of feed.builds)
     await verifyDesktopArchive(join(destination, basename(build.url)), build)
   if (action === 'stage-pages') {
+    requireManualPublication(input, destination)
     await stagePages(extra[0], bytes)
     console.log(`Staged desktop revision ${feed.revision} for GitHub Pages. Nothing was published.`)
   } else if (action === 'verify-published') {

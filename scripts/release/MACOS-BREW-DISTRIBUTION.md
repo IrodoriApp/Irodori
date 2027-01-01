@@ -485,12 +485,12 @@ local tap, cached archives and temporary keys. It did not qualify the editor,
 supervisor handoff, relaunch or an online upgrade.
 
 For the [supervised private test](../../docs/testing.md#private-homebrew-integration),
-the [provisioner](rehearsal/mac-brew-private.ts) builds a fresh checkout
+the [Setup provisioner](mac-brew-runtime-media.ts) builds a fresh checkout
 from the reviewed Git pack and Ruby bottle. The detached owner rechecks
 the Git paths as well as the runtime inventory before running Homebrew.
 The [interruption results](../../docs/macos-update-rollout.md#supervised-private-upgrade-and-recovery)
-cover a real offline cask upgrade and a simulated launch refusal. Only the
-trial and test harness provision the private runtime.
+cover a real offline cask upgrade and a simulated launch refusal. Native
+Setup uses this same provisioner after confirmation.
 
 ## Private Setup app
 

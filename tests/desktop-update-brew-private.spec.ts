@@ -28,6 +28,7 @@ import {
   buildRuntimeMedia,
   homebrewKeyDigest,
   inspectRuntimeMedia,
+  packBrew,
   provisionRuntimeMedia,
 } from '../scripts/release/mac-brew-runtime-media'
 import {
@@ -36,7 +37,6 @@ import {
   setupCatalog,
   type SetupPlan,
 } from '../scripts/release/mac-brew-setup'
-import { packBrew, provisionBrew } from '../scripts/release/rehearsal/mac-brew-private'
 import { candidate } from '../scripts/release/rehearsal/mac-brew-trial-inputs'
 import { brewFeedName, desktopFeedEndpoint } from '../src/main/desktop-updates/discovery/source'
 import { DetachedBrewOwner, verifySupervisor } from '../src/main/desktop-updates/homebrew/channel'
@@ -91,7 +91,7 @@ async function installations(root: string) {
   const expected = await buildRuntimeMedia(inputs, bottle)
   packBrew(other, candidate)
   await provisionRuntimeMedia(inputs, prefix, inventory, expected)
-  await provisionBrew(inputs, shared, inventory, expected)
+  await provisionRuntimeMedia(inputs, shared, inventory, expected)
   await expect(provisionRuntimeMedia(inputs, prefix, inventory, expected)).rejects.toMatchObject({
     code: 'EEXIST',
   })
@@ -192,23 +192,6 @@ async function prepare(root: string, f: BrewFixture, tools: string) {
   expect(readFileSync(f.recipe, 'utf8')).toBe(to.cask)
   return { kit, events, offer, measured }
 }
-
-test('provisioning checks the reviewed pack and Ruby before creating a private prefix', async () => {
-  test.skip(process.platform !== 'darwin' || process.arch !== 'arm64', 'Apple Silicon only.')
-  const inputs = mkdtempSync(join(realpathSync(tmpdir()), 'irodori-inputs-'))
-  const prefix = join(inputs, 'prefix')
-  try {
-    write(join(inputs, 'brew.pack'), 'different')
-    write(join(inputs, 'ruby.tar.gz'), 'unverified')
-    const provision = (pack: string) =>
-      provisionBrew(inputs, prefix, inventory, hash('sha256', pack))
-    await expect(provision('reviewed')).rejects.toThrow('Unexpected Homebrew pack')
-    await expect(provision('different')).rejects.toThrow('Unexpected portable Ruby bottle')
-    expect(existsSync(prefix)).toBe(false)
-  } finally {
-    rmSync(inputs, { recursive: true, force: true })
-  }
-})
 
 test('Setup rechecks its complete runtime media before writing to the account', async () => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64', 'Apple Silicon only.')

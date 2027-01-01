@@ -540,7 +540,7 @@ with the compromised pin removed out of band; never accept feed-directed key rep
 
 ### GitHub distribution
 
-The project site serves only the small signed feed and a link to the installation guide.
+The current project site serves only the small signed feed and a link to the installation guide.
 Keep builds, checksums, notices and corresponding source files on their versioned
 [GitHub Releases](https://github.com/VaclavKlima/Irodori/releases), not on Pages. Never
 select a package via `releases/latest`. No store, paid Apple account or end-user GitHub
@@ -549,6 +549,11 @@ login is required for this distribution path.
 For an approved release, [provision the main-process verification keys](../../docs/desktop-integration.md#optional-update-discovery)
 at build time. The app expects the exact project URL below. A staged feed, a
 local key or a Pages deployment alone does not enable discovery.
+
+The following single-file procedure applies to manual releases. For a managed
+Mac pilot, [stage and verify both files](MACOS-BREW-DISTRIBUTION.md#authenticated-tap-refresh)
+together, including on renewals and Linux additions. The desktop-only command
+refuses local directories containing a managed review or refresh file.
 
 After signing, stage the public site **locally** in a new directory outside the private
 archive directory. This uses the same verification as `verify` above, including every

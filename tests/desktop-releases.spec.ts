@@ -217,7 +217,10 @@ test('a managed publication requires a complete stage and an explicit trust dire
   expect(verify('--managed', '.', 'missing').stderr).toContain('enrollment.der')
   for (const file of ['first-install.signed', 'homebrew-v1.json']) {
     await writeFile(join(directory, file), 'incomplete')
-    expect(verify().stderr).toContain('Use verify-published with --managed')
+    expect(verify().stderr).toContain('verify-published with --managed')
+    expect(cli('stage-pages', name, 'desktop.json', '.', 'partial').stderr).toContain(
+      'stage both files',
+    )
     await rm(join(directory, file))
   }
 })

@@ -174,6 +174,15 @@ export async function review(trust: string, input: string, version: string, stag
     assert(verify(null, payload, signer, signature), 'Invalid or stale upgrade authorization.')
     files.set(path, signature)
   }
+  // Every retained managed identity inside the advertised source range
+  // needs its own signature, including users who skipped an intermediate ZIP.
+  for (const from of identities.keys()) {
+    if (from === version || compareStableVersions(from, build.upgradeFrom) < 0) continue
+    assert(
+      files.has(`Upgrades/${from}-${version}.sig`),
+      `Missing upgrade authorization from ${from}.`,
+    )
+  }
   const kit = staged ? join(staged, 'first-install/supervisor') : join(input, 'kit')
   if (staged) {
     await contents(staged, ['first-install', 'homebrew-irodori', 'pages'])

@@ -379,8 +379,9 @@ separate catalog refresh before launch. Keep the seven-day limit intact.
 
 ## 4. Prove the online path before opening enrollment
 
-Use an isolated Apple Silicon test system with its own supported Homebrew,
-normal Gatekeeper, disposable profile and tracked photo fixtures. Obtain
+Use an isolated Apple Silicon test system with Apple Command Line Tools,
+normal Gatekeeper, a fresh private runtime location, a disposable profile
+and tracked photo fixtures. Obtain
 approval before attended launches or external publication. The existing
 offline trial cannot prove HTTPS delivery.
 

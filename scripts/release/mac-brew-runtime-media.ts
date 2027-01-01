@@ -168,30 +168,11 @@ export async function provisionRuntimeMedia(
   inventory: Inventory,
   packDigest: string,
 ) {
-  await provision(prefix, inventory, () => readRuntimeMedia(directory, packDigest))
-}
-
-// The legacy trial archive has its own file inventory and pinned hashes.
-export async function provisionBrew(
-  inputs: string,
-  prefix: string,
-  inventory: Inventory,
-  packDigest: string,
-) {
-  await privateDirectory(inputs)
-  await provision(prefix, inventory, () => readArchives(inputs, packDigest))
-}
-
-async function provision(
-  prefix: string,
-  inventory: Inventory,
-  read: () => ReturnType<typeof readArchives>,
-) {
   assert(process.platform === 'darwin' && process.arch === 'arm64' && process.getuid!() > 0)
   outsideHomebrew(prefix)
   const parent = await privateDirectory(dirname(prefix))
   const { brewCommit, brewVersion, rubyVersion } = brewRuntimePins
-  const { pack, ruby } = await read()
+  const { pack, ruby } = await readRuntimeMedia(directory, packDigest)
 
   assert.equal(await privateDirectory(dirname(prefix)), parent)
   mkdirSync(prefix, { mode: 0o700 })

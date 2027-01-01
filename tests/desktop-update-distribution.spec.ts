@@ -693,6 +693,7 @@ test.describe('offline Apple Silicon distribution', () => {
     const from = brewIdentity(prior, 'ab'.repeat(32), 'df'.repeat(20))
     writeFileSync(join(f.tap, `Identities/${prior}.signed`), seal(from.payload))
     const pair = `Upgrades/${prior}-${version}.sig`
+    expect(f.review).toThrow(/Missing upgrade authorization from 1\.2\.3/)
     dir(join(f.tap, 'Upgrades'))
     f.cli(
       'mac-brew-upgrade',
