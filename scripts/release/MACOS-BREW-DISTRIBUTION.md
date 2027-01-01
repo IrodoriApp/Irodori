@@ -330,6 +330,12 @@ copy, isolated profile, missing kit or pending transaction must not bypass
 that gate. Never open a rehearsal against a real profile. Rebuild normally
 before reusing `out/`.
 
+For a limited pilot, append `--pilot` to the `mac-brew-candidate.py`
+command above. This selects a distinct pilot notice and rechecks the
+extracted shared editor. The default private notice is intentionally
+ineligible for the Finder signer. Keep the offline trial, Setup bridge and
+ordinary manual wrapper separate. Staging grants no publication permission.
+
 ## Sign and stage
 
 Complete the [release checks](README.md#prepare-and-qualify) separately.
@@ -340,6 +346,19 @@ only. Keep `unpacked/Irodori.app`, the **complete** `inventory.json` with
 `REVISION` and every listed archive in `INPUT`. The newest Mac entry must
 be this ZIP; older manual and Linux entries stay intact. The cask currently
 requires Apple Silicon and macOS 26.0. Stop on any discrepancy.
+
+**Configured Finder signer.** Use the [pilot kit](MACOS-FEED-SIGNER.md#upgrade-a-configured-kit)
+and keep all desktop revisions on that signer. Before requesting the desktop
+signature, have the enrollment owner [approve the exact ZIP and arm64 CDHash](MACOS-RELEASE-KEYS.md#sign-a-reviewed-release)
+with `mac-brew-enrollment.ts`. This produces `$INPUT/tap/Identities/$VERSION.signed`
+independently of discovery. The signer needs this file only for a new shared
+download. Prepare and [review the complete request](MACOS-FEED-SIGNER.md#new-downloads)
+with every historical archive. Copy the verified `desktop-rN.signed` to a
+new `$INPUT/desktop-v1.signed`. Skip the three offline commands below and
+continue with the transition checks. Never sign the same revision twice.
+
+**Separate offline rehearsal with disposable keys only.** Use the following
+commands only when there is no configured desktop signer for the policy.
 
 ```sh
 openssl pkey -in "$SECURE/desktop.pem" | node scripts/release/desktop-feed.ts sign \

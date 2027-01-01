@@ -372,6 +372,46 @@ All 17 cases in `desktop-update-brew-private` and
 case took 28.00 seconds and recovery took 17.26 seconds. Typecheck, lint
 and formatting passed with unrelated nested `.delta` checkouts excluded.
 
+### Organization pilot rehearsal on January 1, 2027
+
+The original Finder signer refused every ZIP containing the managed
+supervisor. The earlier rehearsal had used the offline desktop command.
+The [optional pilot signer](../scripts/release/MACOS-FEED-SIGNER.md#upgrade-a-configured-kit)
+requires independently built supervisor pins, the owner's policy, a
+pilot-labeled shared editor and an enrollment signature for the exact ZIP.
+The owner reviews the enrollment CDHash alongside the archive digest.
+Signing discovery alone cannot authorize an installation or upgrade.
+
+On Apple Silicon macOS 27.2.1, rebuilding the previous signer from the
+0.3.16 tag matched all eight installed files. Two pilot builds with the
+existing public keys produced identical supervisors and signer kits.
+An isolated upgrade preserved the authenticated revision 4 receipt, four
+reservations and the previous kit. No production key was used to sign.
+
+In a separate rehearsal, an in-memory test vault signed a baseline with
+the five real historical archives and the existing release notes. The
+signer logic then accepted one new shared editor per revision using test
+keys. Revisions 5, 6 and 7 retained six, seven and eight downloads in
+total. The client verified A → B, B → C and A → C. A refresh to revision
+8 preserved all eight downloads. Both transitions to C verified again
+with new signatures. Pairing the previous managed file with the renewed
+desktop feed failed. These checks used local responses and a test approval
+callback. No owner approval dialog or live upgrade was exercised.
+
+Disposable Homebrew installed the generated Setup cask from a local
+cache. The simulated 0.3.15 profile retained its real revision 4 watermark,
+skipped 0.3.16 and automatic-check opt-out. Cancel created no installation.
+After confirmation, removing Setup preserved the settings byte for byte,
+the editor's 16,622 entries, receipt, quarantine and all 17 notice and
+source files. Production verification rejected the test installer and all
+three pilot discovery feeds. The editor was never opened or registered.
+
+The seven selected targets plus routine checks passed 1,300 cases with
+zero failures in 124.20 seconds. The 36 Linux-only RAW cases were skipped
+(exit 2). Type checking, lint and formatting passed with unrelated nested
+`.delta` checkouts excluded from lint and formatting. The final native
+reviewer wording was compiled in both matching kit builds.
+
 ## 2. Make the first installation repeatable
 
 Do this alongside the runtime work. Start with macOS 27 on Apple Silicon.
