@@ -134,7 +134,7 @@ test('the offline signer stages only a fixed recipe and an independent enrollmen
   expect(result.cdhash).toBe(cdhash)
   expect(result.cask).toBe(readFileSync(join(destination, 'Casks/irodori.rb'), 'utf8'))
   expect(result.cask).toContain(
-    'url "https://github.com/VaclavKlima/Irodori/releases/download/v1.2.3/Irodori-1.2.3-macos-arm64.zip"',
+    'url "https://github.com/IrodoriApp/Irodori/releases/download/v1.2.3/Irodori-1.2.3-macos-arm64.zip"',
   )
   expect(result.cask).toContain(`sha256 "${archive}"`)
   expect(result.cask).toContain('app "Irodori.app"')

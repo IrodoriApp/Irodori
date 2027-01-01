@@ -94,10 +94,16 @@ separate reviewed session.
 
 Use only after owner approval. On each host use an authenticated `gh` CLI
 with write access to **a separate, owner-only, initialized private repository**
-on GitHub.com. Set `IRODORI_RELEASE_QUEUE=VaclavKlima/REPO` with its exact
-name and export it. Keep Actions, collaborators and public access off. Never
+on GitHub.com. Set `IRODORI_RELEASE_QUEUE=IrodoriApp/REPO` with its exact
+name and export it. The CLI checks the organization and queue repository IDs.
+Keep Actions, collaborators and public access off. Never
 use the application repository or a fork. The tool does not provision this
 repository or install a worker. Only explicit exchange commands contact it.
+
+Use the organization-aware CLI on both hosts and start a fresh session for
+the next release. The retained pre-transfer draft appears as read-only history.
+Leave its original request, asset and local receipts unchanged. An older
+session cannot resume a new request under the organization name.
 
 1. **Mac:** `npm run release:resume -- queue` records the Linux request as
    a private draft. Keep a separate copy of the approved commit and request
@@ -273,14 +279,14 @@ Both download audits verify the pinned manifest, parts and notices and reject
 extra files, including obsolete sky chunks. Review any new model before changing
 these pins.
 
-Published downloads through 0.3.15 retain [Meta’s noncommercial terms](https://github.com/VaclavKlima/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE).
+Published downloads through 0.3.15 retain [Meta’s noncommercial terms](https://github.com/IrodoriApp/Irodori/blob/v0.3.15/assets/app/object-selection/automatic/NOTICE).
 Use each release’s tagged tools and notices for historical package audits. Leave existing
 downloads and tags unchanged. In the first EoMT release, mention the model change in
 the first changelog bullet so users checking from an older app see it before upgrading.
 
 ## Signed desktop metadata (v1)
 
-[Release metadata #221](https://github.com/VaclavKlima/Irodori/issues/221) is local tooling,
+[Release metadata #221](https://github.com/IrodoriApp/Irodori/issues/221) is local tooling,
 not an updater or permission to publish. Existing downloads require a manual upgrade.
 The [verification contract](../../src/main/desktop-updates/discovery/releases.ts) needs no Electron, network,
 user profile or library. Run `npm run verify -- --target desktop-releases` for disposable-key,
@@ -467,7 +473,7 @@ verified against the original build pins, may request `./node owner.mjs --recove
 from the kit in a clean environment. This may reopen an already installed
 candidate. It never issues another upgrade. Preserve uncertain state for
 review; see [recovery](../../docs/desktop-update-research.md#private-homebrew-supervisor).
-The [public release gate](https://github.com/VaclavKlima/Irodori/issues/224)
+The [public release gate](https://github.com/IrodoriApp/Irodori/issues/224)
 remains closed. This staging recipe is not authorization for an attended run.
 
 For the [isolated packaged editor trial](rehearsal/README.md), use the
@@ -508,7 +514,7 @@ after rollout and retire the old pin in a subsequent trusted build. Old-only cli
 manual upgrade after cutover. On compromise stop publishing and distribute a trusted replacement
 with the compromised pin removed out of band; never accept feed-directed key replacement.
 
-### Consumer contract for [#222](https://github.com/VaclavKlima/Irodori/issues/222)
+### Consumer contract for [#222](https://github.com/IrodoriApp/Irodori/issues/222)
 
 - Cap the entire response at 256 KiB. The first 64 bytes are the Ed25519 signature over the
   remaining exact UTF-8 JSON bytes (`schema: "irodori-desktop-v1"`); no reserialization.
@@ -540,9 +546,18 @@ with the compromised pin removed out of band; never accept feed-directed key rep
 
 ### GitHub distribution
 
+Use `IrodoriApp/Irodori` and the organization Pages address below. Before
+the next signing, [upgrade the existing signer](MACOS-FEED-SIGNER.md#upgrade-a-configured-kit)
+with the reviewed organization-aware code. Preserve the previous receipt,
+revision reservations and keys. The five builds in signed revision 4 keep
+their exact original URLs in signed history. New entries use the organization.
+The current reader opens the corresponding organization URLs directly so
+the downloader still allows just one redirect to the release asset service.
+Older clients do not follow the move. No transition release is planned.
+
 The current project site serves only the small signed feed and a link to the installation guide.
 Keep builds, checksums, notices and corresponding source files on their versioned
-[GitHub Releases](https://github.com/VaclavKlima/Irodori/releases), not on Pages. Never
+[GitHub Releases](https://github.com/IrodoriApp/Irodori/releases), not on Pages. Never
 select a package via `releases/latest`. No store, paid Apple account or end-user GitHub
 login is required for this distribution path.
 
@@ -579,7 +594,7 @@ node scripts/release/desktop-feed.ts stage-pages /private/desktop-v1.signed /tru
 
    ```sh
    curl --fail --silent --show-error --proto '=https' --location --max-redirs 0 \
-     https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed -o /staging/served.signed &&
+     https://irodoriapp.github.io/Irodori/updates/desktop-v1.signed -o /staging/served.signed &&
      cmp /private/desktop-v1.signed /staging/served.signed &&
      node scripts/release/desktop-feed.ts verify /staging/served.signed /trusted/desktop.json /private
    ```
@@ -598,7 +613,7 @@ node scripts/release/desktop-feed.ts stage-pages /private/desktop-v1.signed /tru
    qualified inventory. Do not roll back the revision or replace an existing release tag.
 
 V1 offers **manual installation only**. Existing Mac downloads are ad-hoc signed;
-macOS may require user approval. [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224)
+macOS may require user approval. [Mac qualification #224](https://github.com/IrodoriApp/Irodori/issues/224)
 now targets [Homebrew-managed copies](../../docs/desktop-update-research.md).
 Use the [fetch-only probe](../../docs/testing.md#homebrew-download-only) to
 compare GitHub bytes with reviewed signed metadata in a disposable cache.

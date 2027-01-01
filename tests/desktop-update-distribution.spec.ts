@@ -165,7 +165,7 @@ test('first-install planning is read-only and respects version, OS, migration, c
     inspectFirstInstall(home, os, listing, target, digest, current)
   expect(await existingVersion(home)).toBe('new')
   const plan = await inspect('new')
-  expect(plan.cask).toBe('vaclavklima/irodori/irodori')
+  expect(plan.cask).toBe('irodoriapp/irodori/irodori')
   expect(plan.tap).toBe(join(prefix, tapDirectory))
   expect(plan.runtime.prefix).toBe(prefix)
   expect(existsSync(dirname(prefix))).toBe(false)
@@ -517,7 +517,7 @@ test.describe('offline Apple Silicon distribution', () => {
     expect(existsSync(tap)).toBe(false)
     writeFileSync(proof, original)
     expect(verify()).toContain('Verified Setup')
-    const url = `https://github.com/VaclavKlima/Irodori/releases/download/setup-${version}-macos-${macOS}-${record.sha256}/${basename(archive)}`
+    const url = `https://github.com/IrodoriApp/Irodori/releases/download/setup-${version}-macos-${macOS}-${record.sha256}/${basename(archive)}`
     expect(stage()).toContain(url)
     expect(readdirSync(tap)).toEqual(['Casks'])
     expect(readdirSync(join(tap, 'Casks'))).toEqual(['irodori-setup.rb'])

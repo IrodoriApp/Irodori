@@ -29,7 +29,7 @@ import { hashFile } from '../../src/main/export/files.ts'
 import { skyModelCredit } from '../../src/shared/sky-model-license.ts'
 import { desktopHistory } from './desktop-highlights.ts'
 import { buildCandidate } from './desktop-release-build.ts'
-import { privateQueue } from './desktop-release-queue.ts'
+import { privateQueue, releaseRepository } from './desktop-release-queue.ts'
 
 type Platform = DesktopTarget['platform']
 const labels = { darwin: 'macOS arm64', linux: 'Bazzite x86-64' }
@@ -101,7 +101,7 @@ function prepare(commit: string, selection: string) {
   assert(notes.length <= 256 * 1024, 'Release notes too long.')
   const request = encode({
     schema: 'irodori-release-request-v1',
-    repository: 'VaclavKlima/Irodori',
+    repository: releaseRepository,
     commit,
     version,
     selection,

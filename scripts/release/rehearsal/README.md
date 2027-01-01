@@ -1,8 +1,8 @@
 # Private Homebrew editor trial
 
 **Preparation is not permission to launch.** This offline trial for
-[#224](https://github.com/VaclavKlima/Irodori/issues/224) builds on the
-[native Setup and automatic refresh trial](https://github.com/VaclavKlima/Irodori/issues/259).
+[#224](https://github.com/IrodoriApp/Irodori/issues/224) builds on the
+[native Setup and automatic refresh trial](https://github.com/IrodoriApp/Irodori/issues/259).
 Never publish the handoff, tap, ZIPs, feeds or keys.
 Use a fresh disposable **Standard** account on an Apple Silicon Mac with
 macOS 27, local APFS, normal Gatekeeper and the Xcode command line tools.
@@ -99,7 +99,7 @@ Rebuild normally before using
    prompts separately. Confirm it shows a new installation of **0.251.1**
    in `~/IrodoriTrial/Applications/Irodori (Homebrew)` and the private runtime
    at `~/IrodoriTrial/.irodori-updates/homebrew` with the single cask
-   `vaclavklima/irodori/irodori`. Choose **Cancel**. After Setup quits,
+   `irodoriapp/irodori/irodori`. Choose **Cancel**. After Setup quits,
    `trial before-install` must still pass. Reopen that exact Setup app;
    only if you approve this plan, choose **Install**. Keep the editor closed.
    After Setup reports success and quits, run `trial installed`. Require a
@@ -183,7 +183,7 @@ installer and relaunches separately.
 
 ## Attended native Setup and automatic refresh — December 26, 2026
 
-[Trial #259](https://github.com/VaclavKlima/Irodori/issues/259) used the
+[Trial #259](https://github.com/IrodoriApp/Irodori/issues/259) used the
 `cb0fea1` kit in a Standard account on an Apple M4 Pro, macOS 27.2.1
 (26B131), APFS, with Gatekeeper enabled and private Homebrew 7.0.18.
 Unlike the earlier command-line trial below, Setup installed the first
@@ -229,7 +229,7 @@ remain unqualified.
 
 ## Disk rehearsal — December 20, 2026
 
-The following two reports describe the earlier [#251](https://github.com/VaclavKlima/Irodori/issues/251)
+The following two reports describe the earlier [#251](https://github.com/IrodoriApp/Irodori/issues/251)
 kit with command-line installation and manually staged recipes. They are
 not evidence of attended native Setup or automatic refresh.
 
@@ -294,5 +294,5 @@ December 20 archives or keys.
 We did not time the restarts or confirm whether What’s New stayed open
 across app switching. The local recipe refresh, disposable keys and unchanged
 storage formats do not qualify production HTTPS delivery, publisher trust,
-migration or rollback. [Mac release qualification](https://github.com/VaclavKlima/Irodori/issues/224)
+migration or rollback. [Mac release qualification](https://github.com/IrodoriApp/Irodori/issues/224)
 remains open.

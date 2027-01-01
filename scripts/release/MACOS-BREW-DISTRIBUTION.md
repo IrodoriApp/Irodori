@@ -1,7 +1,7 @@
 # Mac distribution preparation
 
-**Private, local review only.** [Staging #257](https://github.com/VaclavKlima/Irodori/issues/257)
-and [setup and refresh #258](https://github.com/VaclavKlima/Irodori/issues/258)
+**Private, local review only.** [Staging #257](https://github.com/IrodoriApp/Irodori/issues/257)
+and [setup and refresh #258](https://github.com/IrodoriApp/Irodori/issues/258)
 do not enable distribution. The existing [manual ZIP](../../docs/install.md#macos-download)
 and Linux download are unchanged. Mac releases through 0.3.16 cannot enroll.
 Do not rebuild a public tag for deployment, publish these candidates, or add
@@ -32,7 +32,7 @@ release, not the tap, Pages or supervisor.
 | Output              | Contents                                                                                                                                                                                      |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pages/`            | Signed manual v1 feed at `updates/desktop-v1.signed`, matching signed Mac evidence in `updates/homebrew-v1.json` and the [project site](README.md#github-distribution) files                  |
-| `homebrew-irodori/` | Proposed `VaclavKlima/homebrew-irodori` tree: one `Casks/irodori.rb`, retained signed identities, explicitly signed forward transitions if any, Git byte-preservation rules                   |
+| `homebrew-irodori/` | Private editor tap tree: one `Casks/irodori.rb`, retained signed identities, explicitly signed forward transitions if any, Git byte-preservation rules                                        |
 | `first-install/`    | Independent `first-install.signed` and the external, pinned `supervisor/` kit. No trust file, registration, installation or activation. Keep private pending distribution and license review. |
 
 ## Trust and keys
@@ -123,7 +123,7 @@ revision floors.
 
 ## Offline manual Setup bridge
 
-The [transitional build #261](https://github.com/VaclavKlima/Irodori/issues/261)
+The [transitional build #261](https://github.com/IrodoriApp/Irodori/issues/261)
 is a **separate manual editor**, not the shared or trial build. Existing
 downloads cannot authenticate it. A future rollout needs a new, reviewed
 release **before** the first managed version. Include both in the signed
@@ -625,7 +625,7 @@ quarantine. Check the actual served file against the approved bytes before
 offering the command.
 
 The **future** command has the form
-`brew install --cask --appdir="$HOME/Applications" OWNER/TAP/irodori-setup`.
+`brew install --cask --appdir="$HOME/Applications" irodoriapp/apps/irodori-setup`.
 The [qualified name](https://docs.brew.sh/Tap-Trust#installing-from-a-tap)
 limits Homebrew trust to this item. A short name on a fresh machine would
 require [official catalog acceptance](https://docs.brew.sh/Acceptable-Casks#platform-compatibility-and-macos-security-protections).
@@ -662,7 +662,7 @@ uses its own profile, bundle identity and local transport.
    the extracted Homebrew 7.0.18 and portable Ruby 4.0.10 tree before use.
    An existing parent, including a link, stops Setup. No fallback to a
    system installation is allowed. Setup creates a local tap without a remote. The only trust
-   entry is `vaclavklima/irodori/irodori` in the supervisor's private XDG
+   entry is `irodoriapp/irodori/irodori` in the supervisor's private XDG
    configuration. It checks the recipe and cache before invoking Homebrew
    with auto-update and network transports disabled, keeping Homebrew's own
    extraction sandbox. It verifies the receipt, strict seal, supervisor
@@ -721,7 +721,7 @@ inventory before relaunch and admission. No pending download implies restart.
 
 ## Public release gates
 
-**Stop here.** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224)
+**Stop here.** [Mac qualification #224](https://github.com/IrodoriApp/Irodori/issues/224)
 still requires the following before a public rollout:
 
 1. Establish publisher identity and independent authentication of the first
@@ -773,7 +773,7 @@ trial transport or supervisor. The wrapper rejected the shared candidate.
   plus `desktop-update-distribution`, `heic`, `native-hdr-mask-capability`,
   `export-encoder-selection`, `saved-fit-queue`, `fit-reopen` and
   `resource-settings`: all ten stages passed, 1,322 passed, 0 failed in
-  181.55 s; exit 2 for 36 [Linux-only](https://github.com/VaclavKlima/Irodori/issues/223)
+  181.55 s; exit 2 for 36 [Linux-only](https://github.com/IrodoriApp/Irodori/issues/223)
   `native-raw-executable` skips. The first attempt lacked process inspection
   and used a symlinked temporary path; all five failures passed individually
   with `ps` available and a canonical temporary path before the combined
@@ -814,7 +814,7 @@ rehearsal copy with a 0755 kit was rejected; restoring 0700 passed review.
 
 ### Setup signature and runtime rehearsal
 
-[Local verification #260](https://github.com/VaclavKlima/Irodori/issues/260),
+[Local verification #260](https://github.com/IrodoriApp/Irodori/issues/260),
 M4 Pro, macOS 27.2.1 (26B131), APFS, Gatekeeper enabled:
 
 - The tagged 7.0.18 sources and verified 4.0.10 arm64 bottle produced
@@ -836,14 +836,14 @@ M4 Pro, macOS 27.2.1 (26B131), APFS, Gatekeeper enabled:
 - `npm run verify` with `desktop-update-distribution`, `desktop-update-handoff`,
   `desktop-update-supervisor`, `desktop-update-enrollment`, `desktop-update-brew`,
   `desktop-releases` and `desktop-updates` passed all four stages in 87.77 s:
-  1,263 passed, 0 failed, 36 [Linux-only RAW skips](https://github.com/VaclavKlima/Irodori/issues/223)
+  1,263 passed, 0 failed, 36 [Linux-only RAW skips](https://github.com/IrodoriApp/Irodori/issues/223)
   (exit 2). The supervisor refusal after backup preserved the old receipt
   without starting a writer. These checks do not qualify a downloaded
   installer, a production signer or two live HTTPS upgrades.
 
 ### Offline bridge rehearsal
 
-[Bridge #261](https://github.com/VaclavKlima/Irodori/issues/261), same Mac,
+[Bridge #261](https://github.com/IrodoriApp/Irodori/issues/261), same Mac,
 Gatekeeper enabled. A private derivative of the 0.3.14 tree used three
 disposable public pins and a revision floor of 5. No version, tag, public
 ZIP, installed app or Homebrew change.
@@ -864,12 +864,12 @@ ZIP, installed app or Homebrew change.
   plus `desktop-updates-ui`, `app-identity`, `desktop-integration` and
   `sunflower-fidelity`: 110/110 requested cases passed. Including routine
   checks, all six stages passed in 122.24 s, 1,278 passed, zero failures.
-  Exit 2 for 36 [Linux-only RAW skips](https://github.com/VaclavKlima/Irodori/issues/223).
+  Exit 2 for 36 [Linux-only RAW skips](https://github.com/IrodoriApp/Irodori/issues/223).
   The [first download and attended checks](#public-release-gates) are still open.
 
 ### First-download rehearsal
 
-[Local preparation #262](https://github.com/VaclavKlima/Irodori/issues/262),
+[Local preparation #262](https://github.com/IrodoriApp/Irodori/issues/262),
 Apple M4 Pro, macOS 27.2.1 (26B131), Gatekeeper enabled:
 
 - OpenSSL 4.1.0 restored three disposable encrypted PKCS#8 keys in memory.

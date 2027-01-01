@@ -88,7 +88,7 @@ test('public build input accepts a revision floor and independent Ed25519 pins, 
 test('streams only the bounded signed response without redirects, credentials or identity', async () => {
   const signal = AbortSignal.timeout(2000)
   const bytes = await fetchDesktopFeed(signal, async (url, init) => {
-    expect(url).toBe('https://vaclavklima.github.io/Irodori/updates/desktop-v1.signed')
+    expect(url).toBe('https://irodoriapp.github.io/Irodori/updates/desktop-v1.signed')
     expect(init).toEqual({
       signal,
       redirect: 'error',

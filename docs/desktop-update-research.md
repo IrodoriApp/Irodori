@@ -4,12 +4,12 @@
 explicitly managed Apple Silicon installs, qualify Homebrew Cask instead of
 replacing a signed app bundle ourselves. Never silently adopt an existing
 copy, install Homebrew, claim a user's downloads or require administrator access.
-[Bazzite](https://github.com/VaclavKlima/Irodori/issues/223) has a separate
+[Bazzite](https://github.com/IrodoriApp/Irodori/issues/223) has a separate
 installation decision. Windows is not a supported download.
 
-The [published 0.3.11 builds](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.11)
-predate discovery. Mac [0.3.13](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.13)
-and [0.3.14](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.14)
+The [published 0.3.11 builds](https://github.com/IrodoriApp/Irodori/releases/tag/v0.3.11)
+predate discovery. Mac [0.3.13](https://github.com/IrodoriApp/Irodori/releases/tag/v0.3.13)
+and [0.3.14](https://github.com/IrodoriApp/Irodori/releases/tag/v0.3.14)
 include offline notes but not online checks or enrollment. All require
 manual upgrades. No live feed, production key, public cask or in-app
 installation is enabled by this work.
@@ -68,7 +68,7 @@ remain open.
 
 ## Homebrew enrollment
 
-[Enrollment #242](https://github.com/VaclavKlima/Irodori/issues/242) registers
+[Enrollment #242](https://github.com/IrodoriApp/Irodori/issues/242) registers
 an **already installed** copy. It does not install Homebrew, add or trust a tap,
 run `brew`, download an offer, or change the manual v1 workflow. The proposed
 tap is not live. No current public package can enroll.
@@ -86,7 +86,7 @@ is never offered to the user's existing Homebrew.
 2. The [private Setup app](../scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-app)
    verifies its bundled Homebrew and Ruby inputs. Only after approval does it
    create `~/.irodori-updates/homebrew` and install the exact
-   `vaclavklima/irodori/irodori` cask in the per-user app directory
+   `irodoriapp/irodori/irodori` cask in the per-user app directory
    `~/Applications/Irodori (Homebrew)`. Setup leaves any manual copy alone.
    The user may trash the old app after checking the new copy and its edits.
    The private cask and download must be authenticated **before**
@@ -129,7 +129,7 @@ the binding only after successful health checks.
 
 ## Private Homebrew handoff
 
-[#243](https://github.com/VaclavKlima/Irodori/issues/243) connects the existing
+[#243](https://github.com/IrodoriApp/Irodori/issues/243) connects the existing
 update controls and shutdown coordinator to an **optional main-process owner**.
 The public entry does not provide one. Even a provisioned build with a registered
 copy and two signed identities needs a [separately approved transition](../scripts/release/README.md#homebrew-upgrade-authorization)
@@ -161,7 +161,7 @@ for the exact discovery revision and starting version.
 
 ## Private Homebrew supervisor
 
-[#247](https://github.com/VaclavKlima/Irodori/issues/247) implements this
+[#247](https://github.com/IrodoriApp/Irodori/issues/247) implements this
 handoff for a separately built, explicitly provisioned Mac pair. **No
 shipping installer.** [The private build](../scripts/release/README.md#private-homebrew-supervisor)
 pins one kit outside both app trees: worker Node, a self-contained
@@ -258,7 +258,7 @@ for the separate packaging and signing trials.
 
 ### Native replacement without Homebrew
 
-**January 1, 2027 · [#224](https://github.com/VaclavKlima/Irodori/issues/224).**
+**January 1, 2027 · [#224](https://github.com/IrodoriApp/Irodori/issues/224).**
 Three consecutive replacements and a reversal worked on disk. No editor
 ran in this comparison. In a [separate VM test](#native-relaunch-in-an-isolated-mac),
 macOS blocked the native update after an approved first launch. The
@@ -267,7 +267,7 @@ the same release without a second prompt. Keep public ZIPs manual.
 
 On an M4 Pro, macOS 27.2.1 (26B131), local APFS, Gatekeeper enabled, the
 test downloaded four public arm64 ZIPs over HTTPS into a private directory.
-The [0.3.13 baseline](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.13)
+The [0.3.13 baseline](https://github.com/IrodoriApp/Irodori/releases/tag/v0.3.13)
 matched its published checksum and GitHub asset digest. For 0.3.14–0.3.16,
 the release verifier checked sizes and hashes against signed desktop revision
 4 using the public key in 0.3.15. All three entries specified manual
@@ -310,7 +310,7 @@ and produced the expected 0.3.16 inventory and code hash.
   both 0.3.16 copies (exit 3).
 - Neither copy had a user-approved starting installation. These diagnostic
   checks cannot predict the prompt after an approved first launch. The
-  [earlier attended cask trial](https://github.com/VaclavKlima/Irodori/issues/237)
+  [earlier attended cask trial](https://github.com/IrodoriApp/Irodori/issues/237)
   used different local builds and reported a changed signer. Homebrew
   [checks signer continuity](https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/cask/upgrade.rb#L325-L348)
   before transferring approval. The earlier success does not establish a
@@ -487,32 +487,32 @@ restoration of edits or recovery of both the app and its receipt.
 
 December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
 
-- [Direct bundle exchange](https://github.com/VaclavKlima/Irodori/issues/224)
+- [Direct bundle exchange](https://github.com/IrodoriApp/Irodori/issues/224)
   failed at Gatekeeper relaunch. The original required an explicit repair.
-  [Stock Sparkle](https://github.com/VaclavKlima/Irodori/issues/230) did
-  not preserve quarantine, and [Finder](https://github.com/VaclavKlima/Irodori/issues/229)
+  [Stock Sparkle](https://github.com/IrodoriApp/Irodori/issues/230) did
+  not preserve quarantine, and [Finder](https://github.com/IrodoriApp/Irodori/issues/229)
   required manual installation. None is a fallback for a failed cask update.
-- [Private editor trial decision #234](https://github.com/VaclavKlima/Irodori/issues/234):
+- [Private editor trial decision #234](https://github.com/IrodoriApp/Irodori/issues/234):
   **stop before launching the editor with Sparkle 2.11.0**. In 17 loopback
   information checks, the delegate vetoed nine differences from the signed
   offer; no ZIP was requested. The [stock installer](https://github.com/sparkle-project/Sparkle/blob/bef2743ccad93e1c04e70c44cd80252d90d2637f/Autoupdate/AppInstaller.m#L754-L771)
   can advance on ordinary quit and start cleanup before editor health.
   Reconsider only if one owner can retain the verified download, preserve
   quarantine, require fresh restart consent and recover independently.
-- [One-click prototype #235](https://github.com/VaclavKlima/Irodori/issues/235):
+- [One-click prototype #235](https://github.com/IrodoriApp/Irodori/issues/235):
   one trusted action reached strict shutdown in the hidden editor. A failed
   save kept it open; retry did not install. Two isolated roots on this Mac
   staged the **same** 821,525,799-byte editor ZIP with separate enrollment
   records. Only inert fixtures exercised the APFS exchange, interruption
   and recovery. No packaged editor was launched in this experiment.
-- [Attended Homebrew upgrades #236](https://github.com/VaclavKlima/Irodori/issues/236):
+- [Attended Homebrew upgrades #236](https://github.com/IrodoriApp/Irodori/issues/236):
   a disposable Electron app, not Irodori, needed initial approval in a
   Standard account. With Homebrew 7.0.18, both loopback upgrades retained
   quarantine on 607/607 entries and reopened without another Gatekeeper
   prompt. Click to ready took 45.565 s and 10.158 s. The first included
   declining Python’s local network request. Homebrew removed its backups
   before app health; the independent copies were verified, not restored.
-- [Two private editor upgrades](https://github.com/VaclavKlima/Irodori/issues/237)
+- [Two private editor upgrades](https://github.com/IrodoriApp/Irodori/issues/237)
   via isolated Homebrew 7.0.18 reopened automatically after one initial
   approval. Both retained quarantine on all 16,623 entries, RAW edits, five
   history snapshots, checkpoint, workspace, SDR preference and originals.
@@ -520,22 +520,22 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   (0.3.10 → 0.3.11) with **local ZIPs**. The retired `mac-brew-package.ts`
   built the kit; `brew-helper.py` ran `prepare`, `install 0.3.9` and
   `report 0.3.11` after quit. Both accounts removed their test trees.
-  A [separate rehearsal](https://github.com/VaclavKlima/Irodori/issues/237#issuecomment-7874608849)
+  A [separate rehearsal](https://github.com/IrodoriApp/Irodori/issues/237#issuecomment-7874608849)
   restored the preceding app and receipt after simulated launcher non-dispatch,
   not after ambiguous dispatch or data access.
-- [Download qualification](https://github.com/VaclavKlima/Irodori/issues/238)
+- [Download qualification](https://github.com/IrodoriApp/Irodori/issues/238)
   verified the real 0.3.6 ZIP through the private cache without installing
   it. A separate benchmark reduced median full verification from 4.080 to
   2.688 s per private bundle, not per restart. The experiments used
   disposable keys and do not establish production publisher identity.
-- [Handoff qualification](https://github.com/VaclavKlima/Irodori/issues/243)
+- [Handoff qualification](https://github.com/IrodoriApp/Irodori/issues/243)
   exercised one actual Homebrew 7.0.18 upgrade of inert fixtures, 1.2.3 → 1.2.4.
   The ZIP stream was local; the harness supplied registration and observed a
   separate test process exit. Both the replacement and independent APFS backup
   matched their receipts, files, modes and arm64 signatures, with quarantine on
   9/9 entries each. Neither was launched. [Regression tests](testing.md#homebrew-handoff)
   cover the running copy separately with a simulated cask operation.
-- [Supervisor qualification](https://github.com/VaclavKlima/Irodori/issues/247)
+- [Supervisor qualification](https://github.com/IrodoriApp/Irodori/issues/247)
   used disposable keys, an inert signed source, a fixture source receipt and
   a 13,948-byte local target ZIP. A tagged Homebrew 7.0.18 in a private prefix
   fetched from cache (890 ms) and upgraded 1.2.3 → 1.2.4 (1,629 ms). With
@@ -548,7 +548,7 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   did not reach admission before the test timeout. Only a **locally built,
   unquarantined** non-GUI process completed the health exchange. This is not
   evidence of Gatekeeper acceptance or a successful packaged editor restart.
-- [Integrated trial preparation #251](https://github.com/VaclavKlima/Irodori/issues/251)
+- [Integrated trial preparation #251](https://github.com/IrodoriApp/Irodori/issues/251)
   brings the three private changes onto `563d69d`. The [trial kit](../scripts/release/rehearsal/README.md)
   uses the actual editor and native supervisor with a separate bundle ID,
   isolated paths, three synthetic versions of the same HEIC-enabled tree
@@ -565,8 +565,8 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   checkpoint, workspace, SDR preference and photo hashes. This was not
   a live tap, public release, migration or failure-recovery trial.
 - **GitHub download, December 26:** the [fetch-only probe](testing.md#homebrew-download-only)
-  verified the [0.3.14 Mac ZIP](https://github.com/VaclavKlima/Irodori/releases/download/v0.3.14/Irodori-0.3.14-macos-arm64.zip)
-  (821,347,205 bytes) against the [release checksum](https://github.com/VaclavKlima/Irodori/issues/254)
+  verified the [0.3.14 Mac ZIP](https://github.com/IrodoriApp/Irodori/releases/download/v0.3.14/Irodori-0.3.14-macos-arm64.zip)
+  (821,347,205 bytes) against the [release checksum](https://github.com/IrodoriApp/Irodori/issues/254)
   in 22.954 s. Homebrew 7.0.18 reused the same quarantined cache file in
   2.199 s. The probe used a disposable signed manual inventory with history
   from the release tag `efd79c9`. It did not extract, install or launch the
@@ -591,13 +591,13 @@ December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
   Redo. Only the RAW revision counter differed; the saved edits, snapshots,
   checkpoint, workspace, SDR and originals matched.
 
-[Cleanup #240](https://github.com/VaclavKlima/Irodori/issues/240) retired the
+[Cleanup #240](https://github.com/IrodoriApp/Irodori/issues/240) retired the
 direct adapter and account-specific handoff tools. The pre-cleanup worktree
 is preserved in the original local clone on `archive/desktop-update-research-240`
 (`da21d08`). Inspect it with `git show archive/desktop-update-research-240:docs/desktop-update-research.md`;
 do not merge it into the release branch or publish its trial builds.
 
-**Next gate:** [Mac qualification #224](https://github.com/VaclavKlima/Irodori/issues/224)
+**Next gate:** [Mac qualification #224](https://github.com/IrodoriApp/Irodori/issues/224)
 requires independent authentication of the initial bridge release and its
 publisher, plus review of the supervisor and Homebrew runtime. Then qualify
 the [downloaded Setup app and signed HTTPS service](../scripts/release/MACOS-BREW-DISTRIBUTION.md#public-release-gates)

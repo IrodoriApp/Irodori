@@ -85,7 +85,7 @@ if (signing) {
     assert(!tap.startsWith(root + sep), 'Stage the Setup tap separately.')
   const os = record.macOS === '27' ? 'golden_gate' : 'tahoe'
   const tag = `setup-${version}-macos-${record.macOS}-${record.sha256}`
-  const url = `https://github.com/VaclavKlima/Irodori/releases/download/${tag}/${setupArchiveName(version)}`
+  const url = `https://github.com/IrodoriApp/Irodori/releases/download/${tag}/${setupArchiveName(version)}`
   // Check the signed record before Homebrew downloads or extracts anything.
   // Let Homebrew compare the actual ZIP with the authenticated digest.
   const cask = `cask "irodori-setup" do
@@ -105,7 +105,7 @@ if (signing) {
   url "${url}"
   name "Irodori Setup"
   desc "Install Irodori with in-app updates"
-  homepage "https://github.com/VaclavKlima/Irodori"
+  homepage "https://github.com/IrodoriApp/Irodori"
   depends_on arch: :arm64
   depends_on macos: :${os}
   depends_on maximum_macos: :${os}

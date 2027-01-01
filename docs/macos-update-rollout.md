@@ -1,8 +1,8 @@
 # One-click updates for Irodori on Apple Silicon
 
-Proposed delivery plan for [#224](https://github.com/VaclavKlima/Irodori/issues/224).
-Reviewed against [main at dfae109](https://github.com/VaclavKlima/Irodori/tree/dfae109a97917628bd77c00c9f9f3e44890e43bf)
-on December 31, 2026. The [public release requirements](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/MACOS-BREW-DISTRIBUTION.md#public-release-gates)
+Proposed delivery plan for [#224](https://github.com/IrodoriApp/Irodori/issues/224).
+Reviewed against [main at dfae109](https://github.com/IrodoriApp/Irodori/tree/dfae109a97917628bd77c00c9f9f3e44890e43bf)
+on December 31, 2026. The [public release requirements](https://github.com/IrodoriApp/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/MACOS-BREW-DISTRIBUTION.md#public-release-gates)
 remain open. No version numbers are reserved.
 
 **The [managed pilot](#managed-pilot-preparation) is staged locally.**
@@ -84,18 +84,18 @@ No browser, Terminal, second click or manual relaunch on that path.
 Keep the option to download now and restart later. A migration requires visible
 warnings and a separate restart decision. Ordinary quit never installs an update.
 People who prefer the ZIP or lack the required Apple tools keep manual
-updates. [Linux installation](https://github.com/VaclavKlima/Irodori/issues/223)
+updates. [Linux installation](https://github.com/IrodoriApp/Irodori/issues/223)
 is separate. Preserve its published downloads and signed checks.
 
 ## What we can reuse
 
-- The [attended Mac trial](https://github.com/VaclavKlima/Irodori/issues/259)
+- The [attended Mac trial](https://github.com/IrodoriApp/Irodori/issues/259)
   installed a separate copy and completed two local updates with edits restored.
   The transfers used local files, disposable keys and unchanged storage formats.
 - Signed desktop revision 4 verified with the key in 0.3.15 and listed
   0.3.14–0.3.16 for manual installation. The desktop list alone cannot
   authorize an install. None of those releases can register.
-- Keep the [existing installer and recovery design](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/docs/desktop-update-research.md).
+- Keep the [existing installer and recovery design](https://github.com/IrodoriApp/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/docs/desktop-update-research.md).
   Homebrew owns the app and receipt. The independent supervisor controls saved
   shutdown, relaunch, recovery and cleanup. The renderer never runs commands.
 
@@ -123,7 +123,7 @@ An inert cask upgrade between those versions passed in a disposable prefix.
 2. For a shared installation, agree on how to add support for another
    [Homebrew update](https://docs.brew.sh/Manpage#environment). Homebrew can
    update itself during unrelated package installs. Today the
-   [verifier](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/src/main/desktop-updates/homebrew/feed.ts#L94-L109)
+   [verifier](https://github.com/IrodoriApp/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/src/main/desktop-updates/homebrew/feed.ts#L94-L109)
    rejects even a signed change to the compiled runtime. I propose a versioned,
    bounded list of independently qualified Homebrew and Ruby combinations.
    Require explicit owner approval and bind the list to the exact signed
@@ -381,7 +381,7 @@ Qualify the macOS 26 installer on that OS before offering it there.
    independent recovery evidence for all three roles with the owner. Complete
    any missing offline restore check. Review redistribution of the supervisor,
    dependencies, catalog and notices. Designate an independent way to deliver
-   the [first-download checker](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download).
+   the [first-download checker](https://github.com/IrodoriApp/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download).
    Trusted media works for a supervised trial. Public delivery needs an
    authenticated channel independent of GitHub and the build credentials.
 2. For the manual route, prepare a **new transitional editor** newer than 0.3.16. The checker verifies
@@ -410,7 +410,7 @@ occupied destinations and interrupted setup have tested recovery instructions.
 
 ## 3. Automate the release work
 
-Extend the [resumable release manager](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/README.md#resumable-release-preparation).
+Extend the [resumable release manager](https://github.com/IrodoriApp/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/README.md#resumable-release-preparation).
 Add explicit modes for the transitional editor, shared editor and per-OS
 Setup. Keep ordinary packaging and its refusal of private builds intact.
 Build a separate reviewed distribution path. Rehearsal files stay private.
@@ -441,7 +441,7 @@ A client seeing mixed files during deployment should keep
 editing and retry safely.
 
 **Renewals are part of the feature.** Track actual expiries in release status.
-The [offline Setup package](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-app)
+The [offline Setup package](https://github.com/IrodoriApp/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-app)
 expires at the earlier of feed expiry or seven days after catalog generation.
 This limits new installations. The desktop list and independent first-download
 review each last at most 30 days. Automate preparation, reminders and live
@@ -494,7 +494,7 @@ in #224. A successful local trial alone leaves public activation blocked.
 ## Verification by change
 
 Batch only affected targets with `npm run verify`, one `--target` per ID.
-Use the [testing guide](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/docs/testing.md#homebrew-supervisor).
+Use the [testing guide](https://github.com/IrodoriApp/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/docs/testing.md#homebrew-supervisor).
 
 - Runtime and ownership — `desktop-update-distribution`, `desktop-update-brew`,
   `desktop-update-enrollment`, `desktop-update-handoff`, `desktop-update-supervisor`.

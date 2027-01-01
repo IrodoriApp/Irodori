@@ -54,7 +54,7 @@ must pin the same draft before upload and refuse a replacement on retry. The man
 never contact GitHub, build a real package or sign anything. `desktop-releases`
 does sign synthetic feeds with disposable test keys and checks trial rejection
 at ordinary signing and Pages staging. Real Bazzite packaging
-and hosted exchange require [separate verification](https://github.com/VaclavKlima/Irodori/issues/265).
+and hosted exchange require [separate verification](https://github.com/IrodoriApp/Irodori/issues/265).
 
 The explicit Node target `desktop-update-helper` builds the [offline Rust
 prototype](../native/irodori-update-helper/README.md) with locked, cached Cargo
@@ -309,7 +309,7 @@ references, experiment code and toolchains stay outside production bundles.
 
 ## Native RAW startup and retirement
 
-For [issue #94](https://github.com/VaclavKlima/Irodori/issues/94), select
+For [issue #94](https://github.com/IrodoriApp/Irodori/issues/94), select
 `native-raw-retirement`, `native-raw-source`, `native-raw-owner-lifecycle`,
 `native-raw-pipe`, `native-raw-executable`, `native-raw-preparation` and
 `desktop-package --foreground`. The explicit-only retirement target compiles

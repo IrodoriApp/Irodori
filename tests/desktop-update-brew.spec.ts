@@ -49,6 +49,27 @@ function downloadFolder() {
   return realpathSync(downloads)
 }
 
+test('the historical Mac probe skips the owner redirect and keeps the original cache key', async () => {
+  const version = '0.3.16'
+  const original = { ...release, version, ...desktopAsset(version, 'darwin') }
+  const requests: string[] = []
+  const { path } = await stageBrewDownload(
+    original,
+    downloadFolder(),
+    new AbortController().signal,
+    () => {},
+    async (url) => {
+      requests.push(String(url))
+      return requests.length === 1 ? redirect() : response()
+    },
+  )
+  expect(requests).toEqual([
+    'https://github.com/IrodoriApp/Irodori/releases/download/v0.3.16/Irodori-0.3.16-macos-arm64.zip',
+    cdn,
+  ])
+  expect(path).toContain(sha(original.url) + '--')
+})
+
 test('trial notes and local transfers are limited to the exact next private editor', async () => {
   expect(brewTrial).toBe(false)
   const changelog = readFileSync('CHANGELOG.md', 'utf8')

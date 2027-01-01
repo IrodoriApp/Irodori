@@ -51,7 +51,7 @@ export function signedRefresh(
     Buffer.from(
       JSON.stringify({
         schema: 'irodori-brew-first-install-v1',
-        tap: 'vaclavklima/irodori',
+        tap: 'irodoriapp/irodori',
         version: next,
         discovery: { revision, issuedAt, expiresAt, digest },
         config,
@@ -130,7 +130,7 @@ function setup(root: string, runtime: 'stub' | 'provisioned') {
   const saved = join(meta, version, '20261220010101.000/Casks')
   const receipt = join(meta, 'INSTALL_RECEIPT.json')
   const settings = join(meta, 'config.json')
-  const tap = join(prefix, 'Library/Taps/vaclavklima/homebrew-irodori')
+  const tap = join(prefix, 'Library/Taps/irodoriapp/homebrew-irodori')
   const recipe = join(tap, 'Casks/irodori.rb')
   const identities = join(tap, 'Identities')
   const pins = join(prefix, 'var/homebrew/pinned_casks')
@@ -165,7 +165,7 @@ function setup(root: string, runtime: 'stub' | 'provisioned') {
     uninstall_flight_blocks: false,
     runtime_dependencies: {},
     uninstall_artifacts: [{ app: ['Irodori.app'] }],
-    source: { tap: 'vaclavklima/irodori', path: recipe, tap_git_head: 'a1'.repeat(20), version },
+    source: { tap: 'irodoriapp/irodori', path: recipe, tap_git_head: 'a1'.repeat(20), version },
   }
   writeFileSync(receipt, JSON.stringify(tab))
   writeFileSync(settings, JSON.stringify({ explicit: { appdir: apps } }))

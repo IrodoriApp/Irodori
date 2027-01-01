@@ -15,6 +15,7 @@ import {
 import { skyModelCredit } from '../../shared/sky-model-license'
 import {
   compareStableVersions,
+  currentDesktopAsset,
   desktopChanges,
   verifyDesktopFeed,
   type DesktopBuild,
@@ -454,7 +455,8 @@ export class DesktopUpdates {
     const build = this.requireOffer(id)
     if (this.managed) throw new Error('Review the managed update instead.')
     if (link !== 'release' && link !== 'download') throw new Error('Invalid update link.')
-    return this.options.openExternal(link === 'release' ? build.releaseUrl : build.url)
+    const asset = currentDesktopAsset(build.version, build.platform)
+    return this.options.openExternal(link === 'release' ? asset.releaseUrl : asset.url)
   }
 
   get managed() {

@@ -200,7 +200,7 @@ function prepare(f: BrewFixture) {
       const args = brewCommand(action, dirname(f.bundle))
       expect(path).toBe(cache)
       return async () => {
-        const item = 'vaclavklima/irodori/irodori'
+        const item = 'irodoriapp/irodori/irodori'
         events.push(args[0])
         if (args[0] === 'fetch') {
           expect(args).toEqual(['fetch', '--cask', item])

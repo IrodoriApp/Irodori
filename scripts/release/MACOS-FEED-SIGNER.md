@@ -74,6 +74,12 @@ or you are restoring a different machine. Never initialize over prior state.
 
 ## Upgrade a configured kit
 
+After the repository transfer, use a kit built from the reviewed
+[organization-aware release tools](README.md#github-distribution). Check the
+last signed receipt and reservations in place. Never reset them to change
+the GitHub owner. The new reader preserves the five original build records
+and requires organization URLs for new downloads.
+
 Before adding the first EoMT-S download, use a signer built with the
 version-aware archive check. It requires the original Select Sky notice
 through version 0.3.15 and the EoMT-S credit in later downloads. Older

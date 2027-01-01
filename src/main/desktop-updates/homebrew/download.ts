@@ -4,7 +4,12 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { BigIntStats } from 'node:fs'
 import { link, lstat, open, realpath, statfs, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { desktopAsset, verifyDesktopArchive, type DesktopBuild } from '../discovery/releases.ts'
+import {
+  currentDesktopAsset,
+  desktopAsset,
+  verifyDesktopArchive,
+  type DesktopBuild,
+} from '../discovery/releases.ts'
 
 // GitHub's temporary asset URLs carry credentials. Follow exactly one hop for
 // this repository, and never surface the Location or a transport exception.
@@ -35,7 +40,8 @@ async function* archiveBytes(
   progress: (received: number) => void,
   request: typeof fetch,
 ) {
-  const response = await archiveResponse(build.url, signal, request).catch(() => {
+  const { url } = currentDesktopAsset(build.version, build.platform)
+  const response = await archiveResponse(url, signal, request).catch(() => {
     signal.throwIfAborted()
     throw new Error('Could not fetch the GitHub release archive.')
   })
