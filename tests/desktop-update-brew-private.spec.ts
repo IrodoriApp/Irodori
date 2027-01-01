@@ -82,6 +82,14 @@ const bottle = join(
 const write = (file: string, value: string | Buffer) =>
   writeFileSync(file, value, { flag: 'wx', mode: 0o600 })
 
+function noticeNames() {
+  return [
+    'Homebrew-LICENSE.txt',
+    'Ruby-COPYING',
+    ...readdirSync('assets/app/licenses/mac-setup').filter((name) => !name.startsWith('.')),
+  ].sort()
+}
+
 // Reset only the second disposable installation. Keep its extra tag and
 // objects out of the installation used by the detached owner.
 async function installations(root: string) {
@@ -211,19 +219,23 @@ test('Setup rechecks its complete runtime media before writing to the account', 
     for (const name of readdirSync(media)) chmodSync(join(media, name), 0o644)
     const key = await inspectRuntimeMedia(media, digest)
     expect(hash('sha256', key)).toBe(homebrewKeyDigest)
+    expect(readdirSync(media).sort()).toEqual(
+      ['homebrew-1.pem', 'ruby.tar.gz', 'brew.pack', ...noticeNames()].sort(),
+    )
+    expect(readFileSync(join(media, 'Ruby-LEGAL')).length).toBeGreaterThan(16_384)
     await expect(inspectRuntimeMedia(media, '00'.repeat(32))).rejects.toThrow(
       'Unexpected Homebrew pack',
     )
     for (const [name, reason] of [
       ['homebrew-1.pem', 'Unexpected Homebrew catalog key'],
-      ['Homebrew-LICENSE.txt', 'Unexpected runtime notice'],
-      ['Ruby-COPYING', 'Unexpected runtime notice'],
+      ...noticeNames().map((name) => [name, 'Unexpected runtime notice']),
       ['brew.pack', 'Unexpected Homebrew pack'],
       ['ruby.tar.gz', 'Unexpected portable Ruby bottle'],
     ]) {
       const path = join(media, name)
       const original = join(root, name)
       renameSync(path, original)
+      await expect(provision()).rejects.toThrow('Unexpected staging contents')
       write(path, 'different')
       await expect(provision()).rejects.toThrow(reason)
       unlinkSync(path)
@@ -416,7 +428,17 @@ test('ordinary Setup arrives by cask and installs only after approval into an is
         pack,
       ),
     ).toBe(true)
+    const notices = noticeNames().map((name) => ({
+      name,
+      digest: hash('sha256', readFileSync(join(media, 'runtime', name))),
+    }))
     remove()
+    for (const runtime of [prefix, managedBrewPrefix(previous)]) {
+      const directory = join(runtime, 'share/irodori-notices')
+      expect(readdirSync(directory).sort()).toEqual(noticeNames())
+      for (const notice of notices)
+        expect(hash('sha256', readFileSync(join(directory, notice.name)))).toBe(notice.digest)
+    }
     expect(readFileSync(settings)).toEqual(before)
     await verifyBrewRuntime(prefix, inventory)
     const installed = await inspectInstalledBrewCopy({ home, prefix, key, version: next })

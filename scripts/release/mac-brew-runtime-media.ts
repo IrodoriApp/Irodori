@@ -17,7 +17,28 @@ import { brewRuntimePins } from '../../src/main/desktop-updates/homebrew/runtime
 import { contents } from './mac-brew-review.ts'
 
 export const homebrewKeyDigest = 'ef2d2c9e0219d485df9f07fff7b037feadc36c93085be9ffefb1390f31a3de1d'
+// The bottle omits BSDL and LEGAL referenced by COPYING. Keep the
+// supplemental texts and their source index bound to the reviewed inputs.
+const noticeLimit = 64 * 1024
+const supplementalNotices = {
+  'Bootsnap-LICENSE': '14ef0d1564ac9e8068dcd77c91cba0a9f2b922e2175df474a522bf831915c5c6',
+  'ELFTools-LICENSE': 'afb11426e09da40a1ae4f8fa17ddcc6b6a52d14df04c29bc5bcd06eb8730624d',
+  'JSON-BSDL': '36a9a6e7347214bbba599a412617204e65bff065dcbe5c46f5cb454c80de9eb0',
+  'JSON-COPYING': 'f5eb1b2956d5f7a67b2e5722a3749bc2fe86f9c580f2e3f5a08519cf073b5864',
+  'JSON-LEGAL': '52d0a020667b04369a77dd83d46305388443e119154e80beb280a5cbda7ef33b',
+  'LibYAML-License': 'c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29',
+  'Mozilla-MPL-2.0': 'fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85',
+  'OpenSSL-LICENSE': '7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a',
+  'Prism-LICENSE': 'b471020939ffa8ec28125e4e31c29ef56dee40aa5403640f8311374cc5b413fc',
+  'Ruby-BSDL': '36a9a6e7347214bbba599a412617204e65bff065dcbe5c46f5cb454c80de9eb0',
+  'Ruby-LEGAL': 'a74812486cffbdc55141a5d9f165d782cbb202660d827622ec966237d4717b99',
+  'SOURCES.txt': '86f5604fe5d98c76f13a2f3642141c1f135e4b7b89fa7217ebca8d34a7ec5fa7',
+  'Sorbet-LICENSE': '774055facbf2f1dfd1c48fd9c6f8818531ce19d7409386515196ea2ae48f0776',
+  'Sorbet-NOTICE': '768a269e297a131cc99f8e64bc6826f6a7d4ba02655999bc9e2e860797b5815a',
+  'SyntaxSuggest-LICENSE': '884a63c49510fc2f440e6fbbcbd42662f1c77ffccd25eb291f7f3d4fa0e07a17',
+}
 const notices = {
+  ...supplementalNotices,
   'Homebrew-LICENSE.txt': 'f80329e58613ad669c0e73cb132d8060b9b2c55e339c73848068e4d1567f4627',
   'Ruby-COPYING': '4ebe48076b3ee165fbb9350aa8a9552f8043c8ed8a7edca2089133d33c1ea45f',
 }
@@ -126,6 +147,11 @@ export async function buildRuntimeMedia(directory: string, rubyBottlePath: strin
       maxBuffer: 16_384,
     }),
   )
+  for (const name of Object.keys(supplementalNotices)) {
+    const source = resolve('assets/app/licenses/mac-setup', name)
+    const { bytes } = await readBrewFile(source, noticeLimit)
+    write(directory, name, bytes)
+  }
   await inspectRuntimeMedia(directory, packDigest)
   return packDigest
 }
@@ -149,13 +175,15 @@ async function readRuntimeMedia(directory: string, packDigest: string) {
   await contents(directory, ['brew.pack', 'ruby.tar.gz', 'homebrew-1.pem', ...Object.keys(notices)])
   const { bytes: key } = await readBrewFile(join(directory, 'homebrew-1.pem'), 4096)
   assert.equal(hash('sha256', key), homebrewKeyDigest, 'Unexpected Homebrew catalog key.')
+  const verifiedNotices = new Map<string, Buffer>()
   for (const [name, digest] of Object.entries(notices)) {
-    const { bytes } = await readBrewFile(join(directory, name))
-    assert.equal(hash('sha256', bytes), digest, 'Unexpected runtime notice.')
+    const { bytes } = await readBrewFile(join(directory, name), noticeLimit)
+    assert.equal(hash('sha256', bytes), digest, `Unexpected runtime notice: ${name}.`)
+    verifiedNotices.set(name, bytes)
   }
   const archives = await readArchives(directory, packDigest)
   assert.equal(await mediaIdentity(directory), id, 'Runtime media changed.')
-  return { ...archives, key }
+  return { ...archives, key, verifiedNotices }
 }
 
 export async function inspectRuntimeMedia(directory: string, packDigest: string) {
@@ -172,7 +200,7 @@ export async function provisionRuntimeMedia(
   outsideHomebrew(prefix)
   const parent = await privateDirectory(dirname(prefix))
   const { brewCommit, brewVersion, rubyVersion } = brewRuntimePins
-  const { pack, ruby } = await readRuntimeMedia(directory, packDigest)
+  const { pack, ruby, verifiedNotices } = await readRuntimeMedia(directory, packDigest)
 
   assert.equal(await privateDirectory(dirname(prefix)), parent)
   mkdirSync(prefix, { mode: 0o700 })
@@ -206,6 +234,11 @@ export async function provisionRuntimeMedia(
     'Library/Taps',
   ])
     mkdirSync(join(prefix, dir), { recursive: true, mode: 0o700 })
+  // The user can uninstall the Setup cask after installation. Keep the
+  // validated bytes with the runtime, without reopening the source files.
+  const destination = join(prefix, 'share/irodori-notices')
+  mkdirSync(destination, { mode: 0o700 })
+  for (const [name, bytes] of verifiedNotices) write(destination, name, bytes)
   await verifyBrewRuntime(prefix, inventory)
   assert.equal(await privateDirectory(prefix), created)
 }

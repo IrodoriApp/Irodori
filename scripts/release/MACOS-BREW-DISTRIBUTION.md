@@ -521,7 +521,7 @@ The builder copies only named public trust files, verified stage files,
 the exact Mac ZIP, catalog, independently built verifier and runtime, app
 icon and notices. The [runtime packager](mac-brew-runtime-media.ts) exports
 only the reviewed Git commit, trees and blobs, the verified bottle, the
-catalog public key and Homebrew and Ruby notices. It embeds both the pack
+catalog public key and runtime notices. It embeds both the pack
 digest and approved review digest, ad-hoc signs Setup,
 archives it, then verifies the extracted seal and embedded distribution.
 The [installer](mac-brew-setup.ts) verifies the Homebrew JWS against the
@@ -529,6 +529,16 @@ pinned `homebrew-1` key, OS tag and a seven-day age limit. The earlier of
 catalog or feed expiry limits setup. A refresh of either requires rebuilding
 and rechecking the installer. This is **not Apple notarization**. Never
 distribute the build tree.
+
+The packager extracts Homebrew's license and Ruby's COPYING from the pinned
+inputs. The [source list](../../assets/app/licenses/mac-setup/SOURCES.txt)
+identifies the supplemental notices, including the BSDL and LEGAL files
+referenced by Ruby. Setup checks the exact file list and each SHA-256
+before provisioning. It keeps the verified texts and source list under
+`~/.irodori-updates/homebrew/share/irodori-notices` so they survive removal
+of the external Setup cask. Recheck the component inventory, notices, sources
+and redistribution terms whenever updating the runtime. These packaging
+checks do not establish redistribution approval.
 
 ### Authenticate Setup before opening
 
