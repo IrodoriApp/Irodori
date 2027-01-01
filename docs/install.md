@@ -8,7 +8,7 @@ Quit Irodori on all devices that share a photo folder. The Mac and Linux downloa
 
 Back up the whole photo folder first, including `Irodori.settings.sqlite` and any `.irodori` directories. Keep the working app until the new copy opens normally. Restoring an older app does not undo a database migration.
 
-Install the download for your platform manually. Both apps check a signed list for compatible updates after startup. To [turn off automatic checks or check manually](using-irodori.md#check-for-updates-and-read-release-notes), click the version in the status bar. Checking never downloads or installs an update.
+**Use [Releases](https://github.com/IrodoriApp/Irodori/releases) to check for updates.** Versions 0.3.15 and 0.3.16 still contact the old update address, which stopped working after the move to IrodoriApp. Download the package for your platform and follow the steps below. You can [turn off automatic checks](using-irodori.md#check-for-updates-and-read-release-notes) in **About Irodori**.
 
 ## macOS download
 
