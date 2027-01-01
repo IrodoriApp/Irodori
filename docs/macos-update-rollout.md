@@ -5,7 +5,13 @@ Reviewed against [main at dfae109](https://github.com/VaclavKlima/Irodori/tree/d
 on December 31, 2026. The [public release requirements](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/MACOS-BREW-DISTRIBUTION.md#public-release-gates)
 remain open. No version numbers are reserved.
 
-**Keep public installs manual. Continue testing Homebrew.** On January 1,
+**The [managed pilot](#managed-pilot-preparation) is staged locally.**
+Setup now provisions a private Homebrew installation for the regular Mac
+build. Only registered copies use it. Public updates remain manual until
+the [online qualification](#4-prove-the-online-path-before-opening-enrollment)
+and release approvals are complete.
+
+**Why use Homebrew?** On January 1,
 2027, two fresh offline macOS 27.3.1 guests used the same public downloads
 and an approved first launch of 0.3.15. Both installers verified 0.3.16 and
 the backup. macOS blocked the [native restart](desktop-update-research.md#native-relaunch-in-an-isolated-mac).
@@ -93,6 +99,10 @@ is separate. Preserve its published downloads and signed checks.
   shutdown, relaunch, recovery and cleanup. The renderer never runs commands.
 
 ## 1. Prove that the updater can survive a Homebrew update
+
+The pilot uses a dedicated installation. The shared-installation proposal
+below records the original alternatives. Replacing the private Homebrew
+and Ruby versions safely still needs a separate rehearsal.
 
 **Local checkpoint, December 31.** The [offline rehearsal](../scripts/release/MACOS-BREW-DISTRIBUTION.md#rehearse-a-runtime-change-offline)
 reproduced the 6,000-entry failure with clean tagged inputs. The revised
@@ -294,6 +304,39 @@ the package version, the Homebrew target passed again (1,226 total in
 55.27 seconds). Both batches passed typecheck, lint and formatting and
 reported incomplete for 36 Linux-only RAW cases on macOS. Static checks
 excluded unrelated nested copies under `.delta`.
+
+### Managed pilot preparation
+
+On January 1, 2027, the regular Setup path on Apple Silicon macOS 27.2.1
+installed an inert signed app with real Homebrew in an isolated directory.
+The test checked cancellation, refusal of an occupied destination and
+the installed receipt, quarantine and seal. Setup provisions
+`~/.irodori-updates/homebrew` after confirmation. The editor and detached
+supervisor use this same private installation. Recipients still need
+Apple Command Line Tools and a Standard account.
+
+Separately, three full editor ZIPs and the first Setup ZIP were built
+locally with disposable signing keys and synthetic versions. Each editor
+inventory contained 16,622 entries. The publisher and client verified
+both consecutive transitions and the direct upgrade past the middle
+version. The publication check used local responses at both expected
+URLs. The new verifier accepted Setup with the test policy for simulated
+0.3.15 and 0.3.16 inputs. The public policy rejected its signature. Those
+released apps still need the transitional verifier. These packages were
+never launched or published. The VM restarts above used earlier trial
+packages with a preinstalled runtime.
+
+Two independent supervisor builds with the existing public keys matched
+byte for byte. The live desktop list verified at revision 4 with manual
+downloads. The Homebrew endpoint returned HTTP 404. No production signing,
+distribution approval, online upgrade or recovery test is implied.
+
+The nine desktop update and release targets passed 115 focused cases
+(1,309 total in 139.71 seconds). After tightening publication checks
+and consolidating the private runtime tests, the three affected targets
+passed 34 focused cases (1,248 total in 100.02 seconds). Typecheck, lint
+and formatting passed. Both runs reported 36 Linux-only RAW skips on macOS
+and exited 2. Static checks excluded unrelated nested checkouts in `.delta`.
 
 ## 2. Make the first installation repeatable
 
