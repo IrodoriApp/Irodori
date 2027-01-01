@@ -208,6 +208,20 @@ test('only the exact verified live feed sets a deadline seven days before expira
   expect(cli('verify-published', 'feed-7.signed', 'public.der', '.').stderr).toContain('Usage:')
 })
 
+test('a managed publication requires a complete stage and an explicit trust directory', async () => {
+  const { name } = await generate([await archive('1.0.0', mac)])
+  expect(cli('config', '1', 'public.der', 'desktop.json').status).toBe(0)
+  const verify = (...args: string[]) => cli('verify-published', name, 'desktop.json', '.', ...args)
+  for (const args of [['--managed'], ['--managed', 'trust'], ['--other', 'trust', 'stage']])
+    expect(verify(...args).stderr).toContain('Usage:')
+  expect(verify('--managed', '.', 'missing').stderr).toContain('enrollment.der')
+  for (const file of ['first-install.signed', 'homebrew-v1.json']) {
+    await writeFile(join(directory, file), 'incomplete')
+    expect(verify().stderr).toContain('Use verify-published with --managed')
+    await rm(join(directory, file))
+  }
+})
+
 test('the Mac reminder reuses its own task, refuses conflicts and confirms the saved alarm', async () => {
   // Exercise the JXA script with an in-memory object model only, never Reminders.
   const source = await readFile('scripts/release/mac-reminders-automation.js', 'utf8')

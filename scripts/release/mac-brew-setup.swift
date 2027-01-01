@@ -3,11 +3,18 @@
 import AppKit
 
 struct Plan: Decodable {
+    struct Runtime: Decodable {
+        let prefix: String
+        let brewVersion: String
+        let rubyVersion: String
+    }
+
     let challenge: String
     let version: String
     let current: String
     let destination: String
     let cask: String
+    let runtime: Runtime
     let notice: String
     let warnings: [String]
 }
@@ -88,7 +95,8 @@ final class Setup: NSObject, NSApplicationDelegate {
         let prior = plan.current == "new" ? "New installation." : "Current version: \(plan.current). Your manual copy will be kept."
         dialog.informativeText = [
             prior, plan.destination,
-            "Setup will trust only \(plan.cask) in a private configuration and add an update helper to your profile. Updates require separate registration and your approval.",
+            "Setup will install a private copy of Homebrew \(plan.runtime.brewVersion) and Ruby \(plan.runtime.rubyVersion) in \(plan.runtime.prefix). It will leave your other Homebrew installations alone.",
+            "Setup will trust only \(plan.cask) and add an update helper to your profile. Updates require separate registration and your approval.",
             "Quit Irodori on all devices and back up shared photo folders first.",
         ].joined(separator: "\n\n")
         let details = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: plan.warnings.isEmpty ? 48 : 136))

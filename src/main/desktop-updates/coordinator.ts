@@ -30,6 +30,8 @@ const downloadIntentLifetime = 10 * 60_000
 const unavailable = 'Update checks are not configured for this build.'
 const storageFailure = 'Update settings could not be read or saved. Checks are disabled.'
 const invalidFeed = 'Could not verify the release list. Check the date and time or try again later.'
+const registrationGuidance =
+  'To check for updates, choose Irodori → Homebrew registration… → Register this copy.'
 const noUpdateMessages = {
   current: 'Irodori is up to date.',
   unknown: 'Could not confirm the latest version of Irodori for this system.',
@@ -73,6 +75,8 @@ export class DesktopUpdates {
   private stopped = false
   private timer?: ReturnType<typeof setTimeout>
   private checking?: Check
+  private awaitingRegistration = false
+  private reviewingRegistration = false
   private preferenceWrites = 0
   private active?: {
     build: DesktopBuild
@@ -159,9 +163,10 @@ export class DesktopUpdates {
     this.view.skipped = this.store.current.skipped
     if (config) {
       try {
+        this.awaitingRegistration = (await installer?.needsRegistration?.()) ?? false
         this.source = desktopUpdateSource(config)
-        this.view.status = 'idle'
-        this.view.message = ''
+        this.view.status = this.awaitingRegistration ? 'unavailable' : 'idle'
+        this.view.message = this.awaitingRegistration ? registrationGuidance : ''
         this.schedule()
       } catch {
         this.view.message = unavailable
@@ -218,7 +223,7 @@ export class DesktopUpdates {
 
   private schedule() {
     clearTimeout(this.timer)
-    if (!this.source || this.stopped || this.checking) return
+    if (!this.source || this.stopped || this.checking || this.awaitingRegistration) return
     const { checkedAt, trusted } = this.store.current
     const phase = this.view.offer?.install?.phase
     const automatic = this.automaticEnabled && !this.operation && (!phase || phase === 'available')
@@ -270,7 +275,37 @@ export class DesktopUpdates {
     }
   }
 
+  // Only the native menu can change registration. Do not let a check publish
+  // an old offer or a transfer bind to a marker while it is being replaced.
+  async reviewRegistration(review: () => Promise<boolean | undefined>) {
+    await this.opening
+    const phase = this.view.offer?.install?.phase
+    if (
+      !this.opening ||
+      this.stopped ||
+      this.reviewingRegistration ||
+      this.checking ||
+      this.operation ||
+      (phase && phase !== 'available')
+    )
+      return false
+    this.reviewingRegistration = true
+    try {
+      const registered = await review()
+      if (registered === undefined || !this.managed || !this.source || this.stopped) return true
+      this.awaitingRegistration = !registered
+      if (registered) this.update('idle')
+      else this.update('unavailable', registrationGuidance)
+    } finally {
+      this.reviewingRegistration = false
+      this.schedule()
+    }
+    if (!this.awaitingRegistration) await this.check(false)
+    return true
+  }
+
   async check(manual = true) {
+    if (this.awaitingRegistration || this.reviewingRegistration) return
     if (this.stopped || !this.source || this.operation || (!manual && !this.automaticEnabled))
       return
     if (this.checking) {
@@ -390,7 +425,7 @@ export class DesktopUpdates {
 
   private requireOffer(id: string) {
     this.expire()
-    if (this.stopped || !this.active || id !== this.view.offer?.id)
+    if (this.stopped || this.reviewingRegistration || !this.active || id !== this.view.offer?.id)
       throw new Error('This update is no longer available.')
     return this.active.build
   }

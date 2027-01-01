@@ -126,6 +126,37 @@ the 0.3.13 and 0.3.14 notes, saved history, checkpoint and Redo on restart.
 It still simulates the installer. Do not run `desktop-package` on a trial:
 that target supplies an isolated profile switch, which these builds must refuse.
 
+### Private Homebrew integration
+
+```sh
+npm run verify -- --target desktop-update-brew-private
+```
+
+In addition to the [supervisor prerequisites](#homebrew-supervisor), use
+the local Homebrew Git tags 7.0.18 and 7.0.22 in `/opt/homebrew`. Supply
+the following read-only inputs under `~/Library/Caches/Homebrew` or set
+`IRODORI_BREW_INPUTS` to another directory with the same structure.
+
+- `portable-ruby-4.0.10.arm64_big_sur.bottle.tar.gz` matching the pinned SHA-256
+- `api/internal/packages.arm64_golden_gate.jws.json` for macOS 27, or
+  `api/internal/packages.arm64_tahoe.jws.json` for macOS 26, with a valid
+  Homebrew signature and generation time less than seven days old
+
+The Setup case packages the regular Mac installer with a signed non-GUI
+fixture and disposable keys. It authenticates the extracted media, cancels
+once, rejects a destination occupied during confirmation and provisions
+the private runtime and application in a temporary home. It runs the
+installer worker directly without opening the native confirmation dialog.
+
+The recovery case reconstructs two independent checkouts and runs only
+the pinned private Homebrew offline. It checks refusal before shutdown,
+changes the other checkout during the upgrade, interrupts the native
+watcher and resumes a partially completed rollback. The source receipt,
+feed transport and launch refusal are fixtures. The target receipt, app
+inventory, quarantine, process exit and APFS exchanges are real. No
+installed editor, real library or host Homebrew command is used. See the
+[recorded limits](macos-update-rollout.md#supervised-private-upgrade-and-recovery).
+
 ### Homebrew distribution staging
 
 Add `--target desktop-update-distribution` to the [supervisor checks](#homebrew-supervisor).

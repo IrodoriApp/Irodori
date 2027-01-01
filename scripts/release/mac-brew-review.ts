@@ -259,13 +259,14 @@ export async function review(trust: string, input: string, version: string, stag
   assert(payload.length <= maxDesktopFeedBytes - 64)
   assert(Date.now() < expiresAt, 'Expired during review.')
   const result = { payload, signer, files, wire, kit, record, feed, build, archive }
+  let refresh: Buffer | undefined
   if (staged) {
     const proof = await bytes(join(staged, 'first-install', proofName), maxDesktopFeedBytes)
     authenticate(result, proof)
-    const refresh = await bytes(join(staged, 'pages/updates', brewFeedName), maxDesktopFeedBytes)
+    refresh = await bytes(join(staged, 'pages/updates', brewFeedName), maxDesktopFeedBytes)
     assert(refresh.equals(brewFeed(proof, version, files)), 'Changed Homebrew refresh evidence.')
   }
-  return result
+  return { ...result, refresh }
 }
 
 export type Review = Awaited<ReturnType<typeof review>>

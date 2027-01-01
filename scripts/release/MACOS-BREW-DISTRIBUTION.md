@@ -399,8 +399,10 @@ node "$tool" preflight "$TRUST" "$INPUT" "$VERSION" "$OUT" "$CURRENT"
 ```
 
 This repeats `verify`, then checks the console user, product OS version,
-space, Gatekeeper, fixed prefix, [Homebrew runtime](#runtime-inventory),
-destinations, profile locks and recorded version/revision. It prints a plan,
+space, Gatekeeper, unused private runtime location, destinations, profile
+locks and recorded version/revision. The printed plan identifies the pinned
+[runtime](#runtime-inventory). Setup also checks the bundled files and tools.
+The plan is a preview,
 not consent. A newer manual app may never have opened the profile; both must
 qualify and the plan includes changes since the last successful launch when
 known. Review every intervening migration warning and the exact
@@ -430,8 +432,8 @@ Compare the count and hash with `brewRuntimePins.inventory`. The check
 reads the wrapper, Homebrew sources, vendored code and selected Ruby tree,
 including Git-ignored files. It hashes paths, entry types, owner permission
 bits, literal link targets and file contents. Group/world writes, special
-files and hard-linked files are refused. The standard admin-writable `bin`
-container is allowed, not an admin-writable wrapper. Inactive versioned
+files and hard-linked files are refused, including admin-writable `bin`
+and Caskroom directories. Inactive versioned
 Ruby directories and unrelated packages are not inputs.
 
 Setup checks before and after consent. Setup and the worker check before
@@ -445,11 +447,58 @@ This is a point-in-time comparison, not a lock on a mutable prefix, an
 audit of other taps, Git configuration, caches or system tools, or permission
 to redistribute the runtime.
 
+### Rehearse a runtime change offline
+
+On Apple Silicon, use an unprivileged account with both Homebrew tags and
+their objects already available in `/opt/homebrew`. Supply the original
+arm64 portable Ruby bottle. For example, from the project root:
+
+```sh
+node scripts/release/rehearsal/mac-brew-runtime.ts \
+  "$HOME/Library/Caches/Homebrew/portable-ruby-4.0.10.arm64_big_sur.bottle.tar.gz"
+```
+
+The [rehearsal](rehearsal/mac-brew-runtime.ts) checks both commits and the
+bottle digest against the reviewed inputs, reconstructs the trees in fresh
+temporary directories and compares the full inventories. It runs neither
+Homebrew nor Ruby. A candidate digest in this tool grants no install authority.
+
+On December 31, 2026, macOS 27.2.1 arm64 produced the following results with
+Ruby 4.0.10. Bytes cover regular files. Times are single inventory calls,
+excluding extraction.
+
+| Homebrew | Entries |      Bytes |   Time | Runtime policy |
+| -------- | ------: | ---------: | -----: | -------------- |
+| 7.0.18   |   5,751 | 53,834,091 | 291 ms | Approved       |
+| 7.0.22   |   6,010 | 54,303,520 | 335 ms | Refused        |
+
+The original 6,000-entry limit rejected the clean second tree. The new
+8,192-entry limit leaves room for growth while retaining the 6,000-child
+directory limit, 16 MiB file limit, 64 MiB total and full digest comparison.
+The boundary test changes the last file and rejects entry 8,193.
+
+A separate disposable cask exercise installed an inert 1.2.3 fixture with
+7.0.18, changed the checkout to 7.0.22 and confirmed the production verifier
+refused it. A direct offline Homebrew upgrade to fixture 1.2.4 then passed
+receipt, bundle seal, inventory and quarantine checks. This exercise used a
+local tap, cached archives and temporary keys. It did not qualify the editor,
+supervisor handoff, relaunch or an online upgrade.
+
+For the [supervised private test](../../docs/testing.md#private-homebrew-integration),
+the [provisioner](rehearsal/mac-brew-private.ts) builds a fresh checkout
+from the reviewed Git pack and Ruby bottle. The detached owner rechecks
+the Git paths as well as the runtime inventory before running Homebrew.
+The [interruption results](../../docs/macos-update-rollout.md#supervised-private-upgrade-and-recovery)
+cover a real offline cask upgrade and a simulated launch refusal. Only the
+trial and test harness provision the private runtime.
+
 ## Private Setup app
 
 The [packager](mac-brew-setup-package.ts) builds a **separate, offline**
 `Irodori Setup.app`. It does not install or open it. Build on the target
-macOS major version with Swift and the pinned Homebrew installation.
+macOS major version with Swift and the pinned Homebrew Git tag available in
+the builder's `/opt/homebrew`. Its working tree may be at another revision.
+Supply the original pinned portable Ruby bottle as `$INPUT/ruby.tar.gz`.
 In addition to the signed stage, supply the original Homebrew **signed**
 catalog for this OS in `INPUT`, not a parsed cache or payload sidecar.
 Use `arm64_tahoe` for 26 or `arm64_golden_gate` for 27. Use an empty
@@ -457,6 +506,8 @@ destination. For example, on macOS 27:
 
 ```sh
 catalog=packages.arm64_golden_gate.jws.json
+test ! -e "$INPUT/ruby.tar.gz" &&
+  cp "$HOME/Library/Caches/Homebrew/portable-ruby-4.0.10.arm64_big_sur.bottle.tar.gz" "$INPUT/ruby.tar.gz"
 test ! -e "$INPUT/$catalog" &&
   curl -q --fail --proto '=https' --max-time 90 --max-filesize 40000000 --compressed \
     "https://formulae.brew.sh/api/internal/$catalog" -o "$INPUT/$catalog"
@@ -466,7 +517,10 @@ node scripts/release/mac-brew-setup-package.ts \
 
 The builder copies only named public trust files, verified stage files,
 the exact Mac ZIP, catalog, independently built verifier and runtime, app
-icon and notices. It embeds the approved review digest, ad-hoc signs Setup,
+icon and notices. The [runtime packager](mac-brew-runtime-media.ts) exports
+only the reviewed Git commit, trees and blobs, the verified bottle, the
+catalog public key and Homebrew and Ruby notices. It embeds both the pack
+digest and approved review digest, ad-hoc signs Setup,
 archives it, then verifies the extracted seal and embedded distribution.
 The [installer](mac-brew-setup.ts) verifies the Homebrew JWS against the
 pinned `homebrew-1` key, OS tag and a seven-day age limit. The earlier of
@@ -517,18 +571,18 @@ channel for delivering the verifier or publisher identity.
 
 ### Recipient workflow for an approved private trial
 
-This section describes the **shared** candidate. For a separate Standard
-account without its own `/opt/homebrew`, use only the [offline Setup trial](rehearsal/README.md).
-Do not grant access to another user's Homebrew installation.
+This section describes the **shared editor ZIP** for manual and managed users.
+The private runtime belongs to one account. The separate [offline Setup trial](rehearsal/README.md)
+uses its own profile, bundle identity and local transport.
 
 1. Use only a designated Apple Silicon test account with local APFS, the
-   reviewed `/opt/homebrew` 7.0.18 checkout, portable Ruby 4.0.10, Apple
-   command-line tools (including `/usr/bin/python3`), Gatekeeper and enough
+   Apple Command Line Tools (including Git, Python and the matching macOS SDK),
+   Gatekeeper and enough
    space for setup, the ZIP and a 6 GiB reserve. After the operator's
    [independent verification](#authenticate-setup-before-opening), the
-   Setup app itself needs no external Node or Terminal. Setup will **not**
-   install Homebrew or request administrator access. Don't use a normal
-   account for synthetic releases.
+   Setup app itself needs no external Node, Homebrew or Terminal. It runs as
+   the active user. Installing the Apple tools and approving the initial
+   launch may require an administrator. Keep synthetic releases isolated.
 2. Verify the installer independently, back up shared folders and quit
    Irodori everywhere. Open **Irodori Setup** and review the current and
    offered versions, location, cask and warnings. Setup checks the normal
@@ -536,8 +590,11 @@ Do not grant access to another user's Homebrew installation.
    cannot establish a supported starting version, stop. Check any other
    manual copies separately. **Cancel** is the default. Only **Install**
    answers this review. A closed pipe, stale or partial response is not consent.
-3. Setup repeats verification, takes the installation lock, creates only
-   fresh managed locations and a local tap without a remote. The only trust
+3. Setup repeats verification and takes the installation lock. It creates
+   `~/.irodori-updates/homebrew` under a fresh, owner-only parent. It verifies
+   the extracted Homebrew 7.0.18 and portable Ruby 4.0.10 tree before use.
+   An existing parent, including a link, stops Setup. No fallback to a
+   system installation is allowed. Setup creates a local tap without a remote. The only trust
    entry is `vaclavklima/irodori/irodori` in the supervisor's private XDG
    configuration. It checks the recipe and cache before invoking Homebrew
    with auto-update and network transports disabled, keeping Homebrew's own
@@ -548,12 +605,25 @@ Do not grant access to another user's Homebrew installation.
 4. On success, open **only** `~/Applications/Irodori (Homebrew)/Irodori.app`
    and respect macOS approval. Use **Irodori → Homebrew registration… →
    Register this copy** separately. If setup stops after acquiring the lock,
-   keep the lock, tap, profile, cache and receipt for review. Do not retry
+   keep the lock, private runtime, tap, profile, cache and receipt for review. Do not retry
    blindly, remove the lock or launch a partially installed app.
 
 ## Authenticated tap refresh
 
 For each new signed discovery revision stage both Pages files together.
+After a separately approved deployment, verify the live pair with the
+approved stage and all corresponding release archives still available.
+
+```sh
+node scripts/release/desktop-feed.ts verify-published \
+  "$INPUT/desktop-v1.signed" "$TRUST/desktop.json" "$INPUT" --managed "$TRUST" "$OUT"
+```
+
+The verifier authenticates the local proofs, compares both HTTPS responses
+byte for byte and only then schedules the desktop feed reminder. Setup's
+shorter catalog lifetime still needs its own renewal. A desktop-only check
+cannot establish that a managed release is available.
+
 Only the **registered shared build**, after selecting a compatible,
 non-skipped offer, requests the second file. The endpoint is fixed and
 identical across versions. It is not a Git pull, `brew update` or a request

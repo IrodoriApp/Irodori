@@ -79,8 +79,9 @@ tap is not live. No current public package can enroll.
    on migrated settings. Wait if the new version is older than the installed
    version, lacks compatible sources, or the destination or cask is occupied.
 2. The [private Setup app](../scripts/release/MACOS-BREW-DISTRIBUTION.md#private-setup-app)
-   requires a reviewed Homebrew installation and the exact
-   `vaclavklima/irodori/irodori` cask with an explicit per-user app directory,
+   verifies its bundled Homebrew and Ruby inputs. Only after approval does it
+   create `~/.irodori-updates/homebrew` and install the exact
+   `vaclavklima/irodori/irodori` cask in the per-user app directory
    `~/Applications/Irodori (Homebrew)`. Do not adopt, move, overwrite or delete
    a manual copy. The cask and download must be authenticated **before**
    Homebrew evaluates anything. Use the [read-only preflight](../scripts/release/MACOS-BREW-DISTRIBUTION.md#first-install-review)
@@ -93,6 +94,14 @@ tap is not live. No current public package can enroll.
    version and location. **Cancel** is the default. **Register this copy**
    records an opt-in for this installation only. Use the same command to
    **Forget registration** without affecting the cask or application data.
+
+When registration is missing, the managed editor shows registration
+instructions and pauses automatic and manual checks. Registering the copy
+triggers a check if automatic checks are enabled and respects skipped
+versions. Forgetting registration clears the offer. The editor refuses
+registration changes during checks and transfers. A pending transfer saved across
+sessions also prevents forgetting the copy. The presence of a registration
+file alone never authorizes an update.
 
 [Main](../src/main/desktop-updates/homebrew/enrollment.ts) checks the active desktop owner,
 normal profile, direct Caskroom link, exact tap, explicit destination and
@@ -240,6 +249,235 @@ These are historical results, not current installation instructions. See the
 [private rehearsal runbook](../scripts/release/rehearsal/README.md) for the
 isolated test account and [distribution evidence](../scripts/release/MACOS-BREW-DISTRIBUTION.md#local-evidence--december-26-2026)
 for the separate packaging and signing trials.
+
+### Native replacement without Homebrew
+
+**January 1, 2027 · [#224](https://github.com/VaclavKlima/Irodori/issues/224).**
+Three consecutive replacements and a reversal worked on disk. No editor
+ran in this comparison. In a [separate VM test](#native-relaunch-in-an-isolated-mac),
+macOS blocked the native update after an approved first launch. The
+[matched Homebrew trial](#homebrew-relaunch-in-an-isolated-mac) reopened
+the same release without a second prompt. Keep public ZIPs manual.
+
+On an M4 Pro, macOS 27.2.1 (26B131), local APFS, Gatekeeper enabled, the
+test downloaded four public arm64 ZIPs over HTTPS into a private directory.
+The [0.3.13 baseline](https://github.com/VaclavKlima/Irodori/releases/tag/v0.3.13)
+matched its published checksum and GitHub asset digest. For 0.3.14–0.3.16,
+the release verifier checked sizes and hashes against signed desktop revision
+4 using the public key in 0.3.15. All three entries specified manual
+installation. The signed file's SHA-256 was
+`d1fb9bef6fb5f7d3c8eda71f049f4619da046d58b31781f64bf93c79ddeda5b4`.
+
+The test marked the ZIPs as web downloads through Foundation, extracted with
+quarantine enabled and compared each [archive and bundle inventory](../scripts/release/mac-brew-inventory.py).
+All four releases used the same bundle ID, no Team ID and distinct ad-hoc
+code hashes. The native test used
+[FileManager replacement](https://developer.apple.com/documentation/foundation/filemanager/replaceitemat%28_%3Awithitemat%3Abackupitemname%3Aoptions%3A%29)
+on one volume with `usingNewMetadataOnly` and `withoutDeletingBackupItem`.
+It checked the new bundle and retained backup against their own pre-switch
+inventories, strict nested code signatures, file identities of the bundle
+and executable, and exact quarantine bytes by path on every non-link.
+
+| Transition      | Incoming entries | Quarantined non-links | Replacement call |
+| --------------- | ---------------: | --------------------: | ---------------: |
+| 0.3.13 → 0.3.14 |           16,624 |                16,610 |            10 ms |
+| 0.3.14 → 0.3.15 |           16,624 |                16,610 |             9 ms |
+| 0.3.15 → 0.3.16 |           16,621 |                16,607 |             8 ms |
+
+These are single helper calls, excluding transfer, extraction, checks and
+startup. The test restored 0.3.15 before any launch or data access and
+reapplied 0.3.16. An APFS exchange of 0.3.13 and 0.3.14 and its reversal
+also passed. These checks cover deliberate reversal only. Crash recovery,
+save and shutdown, migration and restart remain untested here.
+
+**Same downloads, different installers.** A separate offline Homebrew
+7.0.18 comparison installed 0.3.15 and upgraded to 0.3.16 from the same
+ZIPs with a disposable home, prefix, cache and local cask. It kept the
+[outer directory](https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/cask/artifact/moved.rb#L263-L273).
+FileManager replaced it. Both replaced the executable, preserved quarantine
+and produced the expected 0.3.16 inventory and code hash.
+
+- [Apple's distribution check](https://developer.apple.com/forums/thread/706442)
+  returned exit 70 for both methods. The native candidates carried an
+  ad-hoc signature warning and a fatal missing notarization ticket.
+  Independent uncached `spctl --assess --type execute` checks rejected
+  both 0.3.16 copies (exit 3).
+- Neither copy had a user-approved starting installation. These diagnostic
+  checks cannot predict the prompt after an approved first launch. The
+  [earlier attended cask trial](https://github.com/VaclavKlima/Irodori/issues/237)
+  used different local builds and reported a changed signer. Homebrew
+  [checks signer continuity](https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/cask/upgrade.rb#L325-L348)
+  before transferring approval. The earlier success does not establish a
+  cause or a general exception for Homebrew.
+
+**Other routes.** [Apple's replacement guidance](https://developer.apple.com/documentation/security/updating-mac-software)
+addresses code-signing cache integrity. It provides no publisher identity.
+[Notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+requires a suitable Developer ID signature. The
+[fee waiver](https://developer.apple.com/help/account/membership/fee-waivers/)
+excludes individuals and single-person businesses. Open-source licensing
+alone does not qualify a project.
+
+A source review of [Sparkle 2.11.2](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.2)
+found that the stock installer still [tries to remove quarantine](https://github.com/sparkle-project/Sparkle/blob/2.11.2/Autoupdate/SUPlainInstaller.m#L48-L55),
+can [install on ordinary quit after dismissal](https://github.com/sparkle-project/Sparkle/blob/2.11.2/Sparkle/SPUUserDriver.h#L208-L224)
+and [starts cleanup after requesting relaunch](https://github.com/sparkle-project/Sparkle/blob/2.11.2/Autoupdate/AppInstaller.m#L848-L866).
+An external backup alone cannot satisfy the consent and quarantine rules.
+
+**What would change the decision.** A reviewed installer must first preserve
+the [consent and recovery requirements](#consent-and-recovery). Before a
+visible trial, obtain separate approval and prove isolation even if launch
+arguments are lost. Public builds share the normal [profile](../src/main/app-identity.ts).
+Use fresh disposable accounts or VM snapshots, no other Irodori copy and
+only tracked fixtures. Test each method independently with the same releases
+and an operator-approved baseline. Record the first and subsequent prompts,
+exact running version and path, quarantine, saved edits and recovery on denial.
+Stop at a new approval requirement, a translocated launch or ambiguous state.
+Never replace a Homebrew-managed app from a separate installer.
+
+### Native relaunch in an isolated Mac
+
+**Replacement passed. Automatic relaunch failed.** Approving 0.3.15 once
+did not let the native installer reopen 0.3.16 without another security
+decision in this test.
+
+On January 1, 2027, a separate offline macOS 27.3.1 (26C91) guest on
+Apple Silicon had Gatekeeper enabled, an empty account and no other
+Irodori installation. The host verified the public arm64 ZIPs for 0.3.15
+and 0.3.16 against signed desktop revision 4 and attached them on read-only
+media. The guest used Foundation's
+[quarantine properties](https://developer.apple.com/documentation/foundation/urlresourcekey/quarantinepropertieskey)
+to mark both ZIPs as web downloads with the original GitHub URLs and
+extracted them with `ditto --qtn`. This simulated download provenance.
+The guest did not exercise a browser, online checks or a shipping updater.
+
+In preliminary copies, Launch Services reported activity while macOS was
+still verifying 0.3.15. A programmatic move into the user's Applications
+folder produced a temporary App Translocation path during assessment.
+macOS then displayed **“Irodori” Not Opened**. Neither an open request nor an
+entry in the running-app list establishes a successful launch. The test
+discarded those copies without granting an exception.
+
+On a fresh copy, Finder moved the extracted 0.3.15 app into a new folder
+which the operator named `~/Applications`.
+The helper rechecked the complete inventory, strict nested code signature
+and 16,610 quarantine marks. macOS blocked the first launch. The callback
+reported status zero with no bundle identity and PID −1. With the owner's
+permission, test automation completed **Open Anyway** only for that copy
+in the guest. The empty editor displayed 0.3.15. The helper verified the live
+executable under `~/Applications/Irodori.app` and code hash
+`73bfa913c2c8c104ed137376406c9614bfa696b0`, observed normal quit and
+checked that the executable was no longer in use.
+
+After a separate test confirmation, the native helper used the FileManager
+options above. It verified the installed 0.3.16 tree and strict nested
+signature, code hash `0eb1ff01f4881d2a92b35f9ca1be58d8d15cc349`, all
+16,607 quarantine values byte for byte and the retained 0.3.15 backup.
+The helper requested the exact installed URL through Launch Services with
+application substitution disabled. A temporary path appeared during
+assessment. macOS showed **“Irodori” Not Opened** again. After **Done**,
+the callback had no bundle identity, installed path or usable PID. No
+0.3.16 approval, retry or rollback followed. The VM shut down cleanly.
+
+This rules out a prompt-free update for this pair and method under the
+tested conditions. A verified backup alone does not demonstrate recovery.
+
+### Homebrew relaunch in an isolated Mac
+
+**0.3.16 opened without a second security prompt.** On January 1, 2027,
+a fresh offline macOS 27.3.1 (26C91) guest used the same public ZIPs,
+signed revision 4, read-only media, simulated web-download quarantine
+and Launch Services checks as the [native trial](#native-relaunch-in-an-isolated-mac).
+Gatekeeper stayed enabled. Homebrew managed both versions from the start
+in `~/Applications`. It never took over a Finder installation.
+
+The test used Homebrew 7.0.18 in a private prefix, portable Ruby 4.0.10,
+a local tap, a preloaded signed catalog and a separate Apple-signed Git
+executable for the experiment. No Xcode or Command Line Tools installation
+was needed in the guest. The harness placed each quarantined ZIP in the
+download cache and checked each cask receipt against its local tap commit,
+version and app path. Timings cover the offline scripts including receipt
+checks and initial runtime setup, excluding the full app checks and launch.
+
+| Guest operation   |   Time | Verified entries | Quarantined non-links | First launch of that version |
+| ----------------- | -----: | ---------------: | --------------------: | ---------------------------- |
+| Install 0.3.15    | 17.0 s |           16,624 |                16,610 | Blocked until Open Anyway    |
+| Upgrade to 0.3.16 | 19.4 s |           16,621 |                16,607 | Opened without intervention  |
+
+Both installations passed strict nested signature and inventory checks.
+Every quarantine value matched the corresponding ZIP's timestamp, agent
+and event ID. The flags were `0081` on each ZIP and `0181` on the installed
+app directory and executable before launch.
+
+- **First open.** macOS blocked 0.3.15. The callback reported status zero,
+  no identity and PID −1. With the owner's permission, test automation used
+  **Open Anyway** only for this copy. The empty editor displayed 0.3.15.
+  The helper confirmed the installed executable path and live code hash.
+  The directory and executable now had flags `01c1`. After normal quit and
+  confirmed exit, the helper made a separate APFS backup and verified it
+  before and after the upgrade, including every quarantine value.
+- **Upgrade.** Homebrew retained the app directory's file ID and replaced
+  the executable. It [warned that the signer changed](https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/cask/upgrade.rb#L474-L493).
+  Independently, 0.3.16 failed the 0.3.15 designated code requirement
+  (−67050). Each version matched its own expected code hash.
+- **Relaunch.** Launch Services returned the correct bundle ID, installed
+  path and a new PID. The helper matched that process to the 0.3.16 code
+  hash above. The editor displayed **What’s new in 0.3.16** and the version
+  in its status bar. The directory and executable still had flags `0181`.
+  The editor quit normally and the VM powered off cleanly.
+
+The two methods gave different launch results. This comparison does not
+isolate the cause or show that Homebrew transferred approval. In particular,
+the running 0.3.16 copy lacked the `01c1` flags seen on the approved baseline.
+The [next trial](#two-consecutive-homebrew-upgrades) tested an upgrade
+from that state without granting another exception.
+
+### Two consecutive Homebrew upgrades
+
+**Both updates reopened the editor without another security prompt.**
+On January 1, 2027, a fresh offline macOS 27.3.1 (26C91) VM kept the same
+account, profile, private Homebrew 7.0.18 installation, local tap and app
+path for all three versions. Gatekeeper stayed enabled. The public Apple
+Silicon ZIPs matched signed revision 4. The test repeated the [cask and
+quarantine checks](#homebrew-relaunch-in-an-isolated-mac) with verbose
+logging and simulated web-download quarantine.
+
+| Guest operation | Script time | Verified entries | Quarantined non-links | First launch of that version |
+| --------------- | ----------: | ---------------: | --------------------: | ---------------------------- |
+| Install 0.3.14  |      17.7 s |           16,624 |                16,610 | Blocked until Open Anyway    |
+| 0.3.14 → 0.3.15 |      20.0 s |           16,624 |                16,610 | Opened without intervention  |
+| 0.3.15 → 0.3.16 |      19.6 s |           16,621 |                16,607 | Opened without intervention  |
+
+Times include receipt checks and initial runtime setup where applicable.
+They exclude downloads, full inventory checks, backups and relaunch.
+Only 0.3.14 received **Open Anyway**, with the owner's permission. Its live
+code hash was `739d5ae7e1c9f6f8285bae153fb54042c3d78580`. The app directory
+and executable flags changed from `0181` to `01c1` on approval.
+
+- **First upgrade.** Homebrew warned of a signer change. The directory
+  and executable flags stayed `0181` through launch and quit of 0.3.15.
+  The second upgrade therefore started from a copy that had never
+  received **Open Anyway**.
+- **Second upgrade.** Homebrew [reported](https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/cask/upgrade.rb#L474-L501)
+  “irodori wasn't quarantine approved so not approving now. macOS may
+  prompt at next launch.” The running 0.3.16 copy still had flags `0181`.
+  This run does not establish why macOS allowed either launch.
+
+After each normal exit, the operator started the next update in the lab
+helper. Both upgrades retained the directory ID, replaced the executable
+and passed receipt, inventory, quarantine and strict signature checks.
+Each new app failed its predecessor's designated requirement (−67050).
+Both backups passed revalidation. Launch Services opened each expected
+version at `~/Applications/Irodori.app` with the correct live code hash.
+The editor displayed the matching version and release notes both times.
+The editor quit normally and the guest powered off cleanly.
+
+The lab used an empty library. The [non-trial supervisor](../native/irodori-update-helper/src/brew/main.rs)
+now uses `~/.irodori-updates/homebrew` and a [different managed app path](../native/irodori-update-helper/src/brew/supervisor.rs).
+This run did not exercise the editor's update handoff, HTTPS delivery,
+restoration of edits or recovery of both the app and its receipt.
+
+### Earlier trials
 
 December 2026, Apple M4 Pro, macOS 27.2.1, APFS, Gatekeeper enabled:
 
