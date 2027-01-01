@@ -73,6 +73,11 @@ an **already installed** copy. It does not install Homebrew, add or trust a tap,
 run `brew`, download an offer, or change the manual v1 workflow. The proposed
 tap is not live. No current public package can enroll.
 
+The [one-command pilot](macos-update-rollout.md#one-command-setup-pilot)
+uses a separate cask to deliver **Setup only**. The user must independently
+trust that tap before Homebrew loads its Ruby. The private editor cask below
+is never offered to the user's existing Homebrew.
+
 1. **Before a first transition**, check the exact release and [shared-folder
    warnings](install.md#before-upgrading), back up the entire folder, finish
    saving and quit the ZIP copy on all devices. Never start an older editor
@@ -82,8 +87,9 @@ tap is not live. No current public package can enroll.
    verifies its bundled Homebrew and Ruby inputs. Only after approval does it
    create `~/.irodori-updates/homebrew` and install the exact
    `vaclavklima/irodori/irodori` cask in the per-user app directory
-   `~/Applications/Irodori (Homebrew)`. Do not adopt, move, overwrite or delete
-   a manual copy. The cask and download must be authenticated **before**
+   `~/Applications/Irodori (Homebrew)`. Setup leaves any manual copy alone.
+   The user may trash the old app after checking the new copy and its edits.
+   The private cask and download must be authenticated **before**
    Homebrew evaluates anything. Use the [read-only preflight](../scripts/release/MACOS-BREW-DISTRIBUTION.md#first-install-review)
    before considering installation. Enrollment cannot secure it retroactively.
    Open the managed copy at its exact path, not

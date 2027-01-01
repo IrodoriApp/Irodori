@@ -482,15 +482,24 @@ test.describe('offline Apple Silicon distribution', () => {
     expect(() => issue()).toThrow(/EEXIST/)
     unlinkSync(archive + '.review')
     expect(verify()).toContain(`Verified Setup ${version}`)
+    const tap = join(root, 'setup-tap')
+    const stage = (dest = tap, digest = sha(payload)) =>
+      f.cli('mac-brew-setup-signature', ['stage-cask', ...args, digest, dest])
+    expect(() => stage(tap, 'aa'.repeat(32))).toThrow(/Setup review changed/)
+    expect(() => stage(join(f.trust, 'tap'))).toThrow(/separately/)
+    expect(() => stage(join(directory, 'tap'))).toThrow(/separately/)
+    expect(existsSync(tap)).toBe(false)
     expect(() => verify([directory, directory, version, review])).toThrow(/separate trust/)
     expect(() => verify([f.trust, directory, trialVersions[0], review])).toThrow(/managed release/)
     expect(() => verify([f.trust, directory, version, 'cd'.repeat(32)])).toThrow(/first-install/)
     writeFileSync(archive, Buffer.alloc(data.length))
     expect(() => verify()).toThrow(/digest mismatch/)
+    expect(() => stage()).toThrow(/digest mismatch/)
     writeFileSync(archive, data)
     const original = readFileSync(proof)
     writeFileSync(proof, seal(payload))
     expect(() => verify()).toThrow(/Invalid Setup signature/)
+    expect(() => stage()).toThrow(/Invalid Setup signature/)
     for (const patch of [
       { schema: 'irodori-brew-first-install-v1' },
       { extra: 'unexpected' },
@@ -503,9 +512,26 @@ test.describe('offline Apple Silicon distribution', () => {
       const bad = Buffer.from(JSON.stringify({ ...JSON.parse(payload.toString()), ...patch }))
       writeFileSync(proof, Buffer.concat([sign(null, bad, setup.privateKey), bad]))
       expect(() => verify()).toThrow()
+      expect(() => stage(tap, sha(bad))).toThrow()
     }
+    expect(existsSync(tap)).toBe(false)
     writeFileSync(proof, original)
     expect(verify()).toContain('Verified Setup')
+    const url = `https://github.com/VaclavKlima/Irodori/releases/download/setup-${version}-macos-${macOS}-${record.sha256}/${basename(archive)}`
+    expect(stage()).toContain(url)
+    expect(readdirSync(tap)).toEqual(['Casks'])
+    expect(readdirSync(join(tap, 'Casks'))).toEqual(['irodori-setup.rb'])
+    const cask = readFileSync(join(tap, 'Casks/irodori-setup.rb'), 'utf8')
+    expect(cask).toContain(`url "${url}"`)
+    expect(cask).toContain(original.toString('base64'))
+    expect(cask).toContain(publicKey.toString('base64'))
+    expect(cask).toContain(`version "${version},${record.issuedAt}"`)
+    const os = macOS === '27' ? 'golden_gate' : 'tahoe'
+    expect(cask).toContain(`depends_on macos: :${os}`)
+    expect(cask).toContain(`depends_on maximum_macos: :${os}`)
+    expect(cask).toContain('app "Irodori Setup.app"')
+    expect(cask).not.toMatch(/Irodori\.app|postflight|preflight|installer |sudo|zap |system /)
+    expect(() => stage()).toThrow(/EEXIST/)
     expect(readdirSync(directory).sort()).toEqual([basename(archive), basename(proof)])
   })
 

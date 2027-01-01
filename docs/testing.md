@@ -143,10 +143,14 @@ the following read-only inputs under `~/Library/Caches/Homebrew` or set
   Homebrew signature and generation time less than seven days old
 
 The Setup case packages the regular Mac installer with a signed non-GUI
-fixture and disposable keys. It authenticates the extracted media, cancels
-once, rejects a destination occupied during confirmation and provisions
-the private runtime and application in a temporary home. It runs the
-installer worker directly without opening the native confirmation dialog.
+fixture and disposable keys. A separate disposable Homebrew installs only
+the [Setup cask](../scripts/release/MACOS-BREW-DISTRIBUTION.md#stage-the-one-command-setup-pilot)
+from a local tap and offline cache. The test checks a tampered proof,
+expiry, single-item trust, quarantine and the installed seal. It exercises
+cancellation and an occupied destination, then installs into a fresh home
+and one with only the previous editor's preferences. Removing the Setup
+cask must leave the private editor and update settings intact. The test
+calls the worker directly without opening the native confirmation dialog.
 
 The recovery case reconstructs two independent checkouts and runs only
 the pinned private Homebrew offline. It checks refusal before shutdown,

@@ -16,8 +16,10 @@ a live tap. The [offline trial](rehearsal/README.md) is a different channel.
 3. For managed builds, [prepare the shared ZIP](#prepare-one-shared-candidate)
    and [review, sign and stage](#sign-and-stage) the matching files.
 4. For a first installation, [review the destination](#first-install-review)
-   and [authenticate Setup](#authenticate-setup-before-opening). For an
-   already registered installation, use [authenticated refresh](#authenticated-tap-refresh).
+   and [authenticate Setup](#authenticate-setup-before-opening). For the
+   [one-command pilot](#stage-the-one-command-setup-pilot), then stage the
+   separate Setup cask. For an already registered installation, use
+   [authenticated refresh](#authenticated-tap-refresh).
 
 [Historical rehearsal results](#local-evidence--december-26-2026) are not
 instructions or approval to launch, install or publish.
@@ -569,6 +571,61 @@ the archive changes afterwards. Never clear quarantine. This is a private
 operator check, not an automatic Finder check or an established public
 channel for delivering the verifier or publisher identity.
 
+### Stage the one-command Setup pilot
+
+**Local only. No public tap or Setup release exists.** For people who already
+have Homebrew, a separate tap can deliver **Irodori Setup**. Its only app
+artifact is the installer. Never publish the internal `Casks/irodori.rb` for
+this purpose. Installing the editor directly with system Homebrew would
+give that installation control over the editor and omit the private runtime,
+supervisor and registered receipt.
+
+After verifying the signed Setup ZIP above, use the two independently
+approved review digests. Give the tool a new directory outside the trust
+and download trees, with an existing canonical parent.
+
+```sh
+node scripts/release/mac-brew-setup-signature.ts stage-cask \
+  "$TRUST" "$DOWNLOAD" "$VERSION" "$REVIEW_SHA256" "$SETUP_REVIEW_SHA256" \
+  "$WORK/setup-tap"
+```
+
+The tool checks the key, signature, canonical review, approved target,
+minimum revision, lifetime and archive bytes. It writes one
+`Casks/irodori-setup.rb` and prints the proposed immutable asset URL.
+The tag includes the editor version, macOS major and ZIP digest. Keep
+these assets separate from editor releases and out of the latest-release
+selector. Each catalog renewal needs a fresh review, signature, URL and
+cask version. Withdraw stale offers. A renewal must advance the issue time.
+
+**Approve the tap independently before using it.** A tap can execute Ruby
+as the user. Someone who can replace it can replace its verification code
+and key. Require a separately administered distribution channel and compare
+the exact generated file and key against an independent build. A repository
+under the same release credentials alone is insufficient. Leave the manual
+bridge available until this route qualifies. Staging never pushes, signs,
+taps, approves macOS prompts or runs the installer.
+
+The generated cask checks the embedded Setup signature and approved review
+digest when Homebrew loads it. It disables installation outside the signed
+time window and requires Apple Silicon and the exact catalog OS major.
+Homebrew verifies the ZIP with the signed SHA-256 before extraction.
+Setup rechecks the signed media and catalog before installation. Preserve
+quarantine. Check the actual served file against the approved bytes before
+offering the command.
+
+The **future** command has the form
+`brew install --cask --appdir="$HOME/Applications" OWNER/TAP/irodori-setup`.
+The [qualified name](https://docs.brew.sh/Tap-Trust#installing-from-a-tap)
+limits Homebrew trust to this item. A short name on a fresh machine would
+require [official catalog acceptance](https://docs.brew.sh/Acceptable-Casks#platform-compatibility-and-macos-security-protections).
+No such acceptance is assumed. A Mac without Homebrew can use independently
+verified Setup directly. Both routes require Apple's command-line tools.
+
+Open **Irodori Setup** and follow the steps below. The command never
+consents to installation, registration or future updates. Removing the
+Setup cask later leaves the editor and updater intact.
+
 ### Recipient workflow for an approved private trial
 
 This section describes the **shared editor ZIP** for manual and managed users.
@@ -604,7 +661,12 @@ uses its own profile, bundle identity and local transport.
    The manual copy is not moved, adopted or replaced.
 4. On success, open **only** `~/Applications/Irodori (Homebrew)/Irodori.app`
    and respect macOS approval. Use **Irodori → Homebrew registration… →
-   Register this copy** separately. If setup stops after acquiring the lock,
+   Register this copy** separately. Check the library and edits. The user
+   can then move the old manual `~/Applications/Irodori.app` to the Trash.
+   Keep the managed app, Application Support, photo folders and their edits.
+   If the old bundle is already gone, Setup uses the saved last launch
+   and revision. Never clear a profile to get past a failed check.
+   If setup stops after acquiring the lock,
    keep the lock, private runtime, tap, profile, cache and receipt for review. Do not retry
    blindly, remove the lock or launch a partially installed app.
 

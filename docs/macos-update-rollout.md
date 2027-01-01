@@ -6,8 +6,9 @@ on December 31, 2026. The [public release requirements](https://github.com/Vacla
 remain open. No version numbers are reserved.
 
 **The [managed pilot](#managed-pilot-preparation) is staged locally.**
-Setup now provisions a private Homebrew installation for the regular Mac
-build. Only registered copies use it. Public updates remain manual until
+The [one-command pilot](#one-command-setup-pilot) delivers Setup through
+the user's Homebrew. Setup provisions a separate private Homebrew for the
+editor. Only registered copies use it. Public updates remain manual until
 the [online qualification](#4-prove-the-online-path-before-opening-enrollment)
 and release approvals are complete.
 
@@ -312,8 +313,9 @@ installed an inert signed app with real Homebrew in an isolated directory.
 The test checked cancellation, refusal of an occupied destination and
 the installed receipt, quarantine and seal. Setup provisions
 `~/.irodori-updates/homebrew` after confirmation. The editor and detached
-supervisor use this same private installation. Recipients still need
-Apple Command Line Tools and a Standard account.
+supervisor use this same private installation. Recipients need Apple
+Command Line Tools. Regular Setup runs as the active non-root console
+user without elevation. Only the isolated trial requires a Standard account.
 
 Separately, three full editor ZIPs and the first Setup ZIP were built
 locally with disposable signing keys and synthetic versions. Each editor
@@ -322,7 +324,7 @@ both consecutive transitions and the direct upgrade past the middle
 version. The publication check used local responses at both expected
 URLs. The new verifier accepted Setup with the test policy for simulated
 0.3.15 and 0.3.16 inputs. The public policy rejected its signature. Those
-released apps still need the transitional verifier. These packages were
+released apps cannot verify Setup themselves. These packages were
 never launched or published. The VM restarts above used earlier trial
 packages with a preinstalled runtime.
 
@@ -338,6 +340,38 @@ passed 34 focused cases (1,248 total in 100.02 seconds). Typecheck, lint
 and formatting passed. Both runs reported 36 Linux-only RAW skips on macOS
 and exited 2. Static checks excluded unrelated nested checkouts in `.delta`.
 
+### One-command Setup pilot
+
+For people who already have Homebrew, offer a single [fully qualified
+Setup cask](../scripts/release/MACOS-BREW-DISTRIBUTION.md#stage-the-one-command-setup-pilot)
+once a trusted tap is available. The user opens **Irodori Setup**, confirms
+**Install**, then opens the managed editor and chooses **Register this copy**.
+After checking the library and edits, they may trash the old manual app
+once. Keep the profile and photo folders. Subsequent **Update & restart**
+operations do not need Terminal or another Setup download.
+
+On January 1, 2027, an isolated Homebrew 7.0.18 on Apple Silicon macOS
+27.2.1 installed the full 0.260.1 test Setup using the generated cask,
+a local tap and cached archive. Trust was limited to the named cask.
+The installed Setup seal and quarantine verified. With the old app absent
+and a simulated 0.3.15 profile, the worker installed the full editor in
+22.95 seconds. The saved update settings, including the last launch and
+the user's opt-out, were byte-identical. Removing the external Setup cask left the editor, all 16,622
+entries, receipt, quarantine and preferences intact. A changed cached
+archive was refused offline. A clean archive installed successfully again.
+
+This used disposable keys and a synthetic feed, without a prior trusted
+revision. A real release must advance the live revision and preserve
+existing download history. No client fetched a tap or ZIP over HTTPS.
+Neither app was launched. Native consent, Gatekeeper decisions, registration
+and online upgrades remain to be tested together.
+
+All 17 cases in `desktop-update-brew-private` and
+`desktop-update-distribution` passed. The full selection took 110.11 seconds
+(1,248 passed, zero failed, 36 Linux-only RAW skips, exit 2). The Setup
+case took 28.00 seconds and recovery took 17.26 seconds. Typecheck, lint
+and formatting passed with unrelated nested `.delta` checkouts excluded.
+
 ## 2. Make the first installation repeatable
 
 Do this alongside the runtime work. Start with macOS 27 on Apple Silicon.
@@ -350,7 +384,7 @@ Qualify the macOS 26 installer on that OS before offering it there.
    the [first-download checker](https://github.com/VaclavKlima/Irodori/blob/dfae109a97917628bd77c00c9f9f3e44890e43bf/scripts/release/MACOS-BREW-DISTRIBUTION.md#authenticate-the-first-manual-download).
    Trusted media works for a supervised trial. Public delivery needs an
    authenticated channel independent of GitHub and the build credentials.
-2. Prepare a **new transitional editor** newer than 0.3.16. The checker verifies
+2. For the manual route, prepare a **new transitional editor** newer than 0.3.16. The checker verifies
    its ZIP locally without Terminal. This editor works offline and cannot find
    its own successor. Have a verified, strictly newer Setup package and clear
    download instructions ready before directing anyone to the transition.
@@ -360,8 +394,8 @@ Qualify the macOS 26 installer on that OS before offering it there.
    profile, space, bundled Homebrew, command-line tools and conflicts.
    Respect Gatekeeper. Test Cancel, Install, first open and **Register this copy**
    separately. Confirm the new copy runs from
-   `~/Applications/Irodori (Homebrew)/Irodori.app`. Keep the original ZIP app
-   intact and use only the managed copy after registration. Never open older
+   `~/Applications/Irodori (Homebrew)/Irodori.app`. Test with and without the
+   old manual app. Use only the managed copy after registration. Never open older
    code on migrated data.
 4. Cover fresh installs and people who skip the transitional release. The
    selector prefers the newest compatible app. Keep an independent entry

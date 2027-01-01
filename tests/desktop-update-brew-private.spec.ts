@@ -45,7 +45,9 @@ import {
   brewCache,
   brewLock,
   supervisorEnvironment,
+  supervisorRoot,
 } from '../src/main/desktop-updates/homebrew/files'
+import { brewArchiveFilename } from '../src/main/desktop-updates/homebrew/download'
 import { BrewInstaller } from '../src/main/desktop-updates/homebrew/installer'
 import { managedBrewPrefix } from '../src/main/desktop-updates/homebrew/layout'
 import {
@@ -54,7 +56,7 @@ import {
   brewToken,
   tapDirectory,
 } from '../src/main/desktop-updates/homebrew/proof'
-import { verifyBrewRuntime } from '../src/main/desktop-updates/homebrew/runtime'
+import { prepareBrew, verifyBrewRuntime } from '../src/main/desktop-updates/homebrew/runtime'
 import { brewRuntimePins, offlineCurl } from '../src/main/desktop-updates/homebrew/runtime-pins'
 import { DesktopUpdateStore } from '../src/main/desktop-updates/store'
 import { setupArchiveName } from '../src/main/desktop-updates/setup/proof'
@@ -241,7 +243,93 @@ test('Setup rechecks its complete runtime media before writing to the account', 
   }
 })
 
-test('ordinary Setup packages its tools and installs only after approval into an isolated home', async () => {
+// A disposable stand-in for the user's Homebrew. Keep its trust, Caskroom
+// and downloads separate from the editor's runtime and the real account.
+async function deliverSetup(
+  root: string,
+  output: string,
+  catalog: string,
+  stage: (tap: string) => void,
+) {
+  const home = join(root, 'external')
+  const prefix = join(home, 'brew')
+  const apps = join(home, 'Applications')
+  const profile = join(home, 'Library/Application Support/Irodori')
+  const supervisor = supervisorRoot(profile)
+  const downloads = brewCache(profile)
+  const xdg = join(home, 'xdg')
+  for (const path of [
+    apps,
+    join(supervisor, 'xdg/homebrew'),
+    join(xdg, 'homebrew'),
+    join(downloads, 'downloads'),
+    join(downloads, 'api/internal'),
+    join(downloads, 'Cask'),
+  ])
+    dir(path)
+  const runtime = join(output, 'unpacked/Irodori Setup.app/Contents/Resources/media/runtime')
+  const pack = hash('sha256', readFileSync(join(runtime, 'brew.pack')))
+  await provisionRuntimeMedia(runtime, prefix, inventory, pack)
+  copyFileSync(join(cache, 'api/internal', catalog), join(downloads, 'api/internal', catalog))
+  write(join(supervisor, 'offline.curlrc'), offlineCurl)
+  write(
+    join(supervisor, 'xdg/homebrew/trust.json'),
+    JSON.stringify({ trustedcasks: [`${brewTap}/${brewToken}`] }),
+  )
+  const { env } = await prepareBrew(home, prefix, downloads, AbortSignal.timeout(60_000), inventory)
+  const tap = join(prefix, 'Library/Taps/irodori-pilot/homebrew-apps')
+  const item = 'irodori-pilot/apps/irodori-setup'
+  dir(dirname(tap))
+  stage(tap)
+  const file = join(tap, 'Casks/irodori-setup.rb')
+  const recipe = readFileSync(file, 'utf8')
+  const url = /^ {2}url "([^"]+)"$/m.exec(recipe)![1]
+  const cached = join(downloads, 'downloads', brewArchiveFilename(url))
+  copyFileSync(join(output, setupArchiveName(next)), cached)
+  dir(join(tap, 'Identities'))
+  initializeTap(tap, next)
+  // Use only the temporary offline tools. The external user starts with
+  // no tap trust and grants it by naming the single Setup cask.
+  const brew = (...args: string[]) =>
+    execFileSync(join(prefix, 'bin/brew'), args, {
+      cwd: home,
+      env: { ...env, XDG_CONFIG_HOME: xdg },
+      timeout: 90_000,
+      stdio: 'pipe',
+    })
+  const install = () => brew('install', '--cask', `--appdir=${apps}`, item)
+  writeFileSync(
+    file,
+    recipe.replace(
+      /proof = "(.)([^"]+)"/,
+      (_, first, rest) => `proof = "${first === 'A' ? 'B' : 'A'}${rest}"`,
+    ),
+  )
+  expect(install).toThrow(/Invalid Irodori Setup approval/)
+  writeFileSync(file, recipe.replace('Time.now.to_r', 'Time.now.to_r + 8 * 86400'))
+  expect(install).toThrow(/disabled/)
+  expect(readdirSync(apps)).toEqual([])
+  writeFileSync(file, recipe)
+  install()
+  expect(JSON.parse(readFileSync(join(xdg, 'homebrew/trust.json'), 'utf8'))).toEqual({
+    trustedcasks: [item],
+  })
+  expect(readdirSync(apps)).toEqual(['Irodori Setup.app'])
+  const app = join(apps, 'Irodori Setup.app')
+  execFileSync('/usr/bin/codesign', ['--verify', '--strict', '--deep', app])
+  execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', app])
+  return {
+    media: join(app, 'Contents/Resources/media'),
+    pack,
+    remove() {
+      brew('uninstall', '--cask', item)
+      expect(readdirSync(apps)).toEqual([])
+      expect(readdirSync(join(prefix, 'Caskroom'))).toEqual([])
+    },
+  }
+}
+
+test('ordinary Setup arrives by cask and installs only after approval into an isolated home', async () => {
   test.skip(process.platform !== 'darwin' || process.arch !== 'arm64', 'Apple Silicon only.')
   test.setTimeout(240_000)
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'irodori-first-'))
@@ -278,8 +366,9 @@ test('ordinary Setup packages its tools and installs only after approval into an
 
     // Exercise the real worker with the extracted media and a temporary
     // destination. Never start the native entry that selects the logged-in user.
-    const media = join(output, 'unpacked/Irodori Setup.app/Contents/Resources/media')
-    const pack = hash('sha256', readFileSync(join(media, 'runtime/brew.pack')))
+    const { media, pack, remove } = await deliverSetup(root, output, catalog, (tap) =>
+      f.cli('mac-brew-setup-signature', ['stage-cask', ...args, approval, tap]),
+    )
     const home = join(root, 'home')
     const prefix = managedBrewPrefix(home)
     const profile = join(home, 'Library/Application Support/Irodori')
@@ -304,6 +393,31 @@ test('ordinary Setup packages its tools and installs only after approval into an
     unlinkSync(dirname(prefix))
     expect(existsSync(profile)).toBe(false)
     expect(await install(async () => true)).toBe(true)
+    await expect(install(async () => true)).rejects.toThrow()
+
+    // A second user removed the manual app. The existing profile still
+    // determines the upgrade path and retains its update preferences.
+    const previous = join(root, 'previous')
+    const priorProfile = join(previous, 'Library/Application Support/Irodori')
+    dir(priorProfile)
+    await new DesktopUpdateStore(priorProfile).save({ lastLaunch: '0.3.15', automatic: false })
+    const settings = join(priorProfile, 'desktop-updates.json')
+    const before = readFileSync(settings)
+    expect(
+      await installManagedCopy(
+        media,
+        next,
+        { home: previous, prefix: managedBrewPrefix(previous) },
+        async (plan) => {
+          expect(plan.current).toBe('0.3.15')
+          return true
+        },
+        digest,
+        pack,
+      ),
+    ).toBe(true)
+    remove()
+    expect(readFileSync(settings)).toEqual(before)
     await verifyBrewRuntime(prefix, inventory)
     const installed = await inspectInstalledBrewCopy({ home, prefix, key, version: next })
     expect(installed.release.sha256).toBe(hash('sha256', f.zip))
@@ -314,7 +428,6 @@ test('ordinary Setup packages its tools and installs only after approval into an
       join(brewCache(profile), 'downloads'),
     ])
       expect(existsSync(path)).toBe(false)
-    await expect(install(async () => true)).rejects.toThrow()
   } finally {
     rmSync(root, { force: true, recursive: true })
   }

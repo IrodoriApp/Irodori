@@ -77,8 +77,10 @@ final class Setup: NSObject, NSApplicationDelegate {
                 switch self.worker.terminationStatus {
                 case 0:
                     guard let plan = self.approved else { NSApp.terminate(nil); return }
+                    let cleanup = plan.current == "new" ? "" :
+                        "\n\nAfter you check your library and edits, you can move the old manual app to the Trash. Keep your photo folders and settings."
                     self.finish("Irodori \(plan.version) is installed.",
-                        "Open \(plan.destination) in Finder. Follow macOS approval prompts. To opt in to updates, choose Irodori → Homebrew registration… → Register this copy.")
+                        "Open \(plan.destination) in Finder. Follow macOS approval prompts. To enable in-app updates, choose Irodori → Homebrew registration… → Register this copy." + cleanup)
                 case 2:
                     NSApp.terminate(nil)
                 default:
@@ -92,7 +94,7 @@ final class Setup: NSObject, NSApplicationDelegate {
         progress.orderOut(nil)
         let dialog = NSAlert()
         dialog.messageText = "Install Irodori \(plan.version) with Homebrew?"
-        let prior = plan.current == "new" ? "New installation." : "Current version: \(plan.current). Your manual copy will be kept."
+        let prior = plan.current == "new" ? "New installation." : "Previous version \(plan.current). Setup won’t remove any older copies."
         dialog.informativeText = [
             prior, plan.destination,
             "Setup will install a private copy of Homebrew \(plan.runtime.brewVersion) and Ruby \(plan.runtime.rubyVersion) in \(plan.runtime.prefix). It will leave your other Homebrew installations alone.",
